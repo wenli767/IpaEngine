@@ -1430,6 +1430,37 @@ Sys do_fcntl(const uint64_t* a) {
       guest[len] = '\0';
       return copy_out(arg, guest, len + 1) ? Sys::ok() : Sys::fail(d::EFAULT_);
     }
+    case 42: {  // F_PREALLOCATE, Darwin fstore_t (sys/fcntl.h)
+      struct Fstore { uint32_t flags; int32_t posmode; int64_t offset, length, bytesalloc; } store;
+      static_assert(sizeof(Fstore) == 32);
+      Hold guard(fd_slot(fd));
+      int access = fcntl(fd, F_GETFL);
+      if (access < 0) return Sys::fail(d::err(errno));
+      // XNU checks for write access before it reads the argument, and answers EBADF.
+      if ((access & O_ACCMODE) == O_RDONLY) return Sys::fail(d::EBADF_);
+      if (!copy_in(&store, arg, sizeof store)) return Sys::fail(d::EFAULT_);
+      if (is_log_file(fd)) return Sys::fail(d::EPERM_);
+      if (d::is_read_only_fd(fd)) return Sys::fail(d::EROFS_);
+      struct stat st;
+      if (fstat(fd, &st)) return Sys::fail(d::err(errno));
+      if (!S_ISREG(st.st_mode) || fd_is_disk(fd, &st)) return Sys::fail(d::EINVAL_);
+      // F_PEOFPOSMODE=3, F_VOLPOSMODE=4. XNU only checks the mode and ignores flags it does
+      // not know (F_ALLOCATECONTIG, F_ALLOCATEALL, F_ALLOCATEPERSIST): Linux gives no control
+      // over contiguity, and fallocate is all or nothing, which is what F_ALLOCATEALL asks.
+      // Linux cannot choose volume extents: use the file's offset for VOL and its logical EOF
+      // for PEOF.
+      if ((store.posmode != 3 && store.posmode != 4) || store.offset < 0 || store.length < 0)
+        return Sys::fail(d::EINVAL_);
+      int64_t base = store.posmode == 3 ? st.st_size : 0;
+      if (store.offset > INT64_MAX - base) return Sys::fail(d::EINVAL_);
+      int64_t start = base + store.offset;
+      if (store.length > INT64_MAX - start) return Sys::fail(d::EINVAL_);
+      // Reserve real blocks without changing the file's size or contents.
+      if (store.length && fallocate(fd, FALLOC_FL_KEEP_SIZE, start, store.length) != 0)
+        return Sys::fail(d::err(errno));
+      store.bytesalloc = store.length;
+      return copy_out(arg, &store, sizeof store) ? Sys::ok() : Sys::fail(d::EFAULT_);
+    }
     case 99: {  // F_PUNCHHOLE, fpunchhole_t from Darwin sys/fcntl.h
       struct Range { uint32_t flags, reserved; int64_t offset, length; } range;
       Hold guard(fd_slot(fd));
