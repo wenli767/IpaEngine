@@ -1,10 +1,12 @@
 # Builds a side-by-side test APK ("IpaEngine Test", ma7moud3ly.ipaengine.test) as docs/building.md
 # does by hand, with iDroid v0.11.0's prebuilt parts, and checks it. Signed with a key made for
-# the run. By hand only.
+# the run. By hand or a push to the fix branch.
 name: Test APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/fcntl-f-preallocate]
 
 permissions:
   contents: read
