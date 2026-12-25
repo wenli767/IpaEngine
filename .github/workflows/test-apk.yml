@@ -1,0 +1,76 @@
+# Builds a side-by-side test APK ("IpaEngine Test", ma7moud3ly.ipaengine.test) as docs/building.md
+# does by hand, with iDroid v0.11.0's prebuilt parts, and checks it. Signed with a key made for
+# the run. By hand or a push to the fix branch.
+name: Test APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/fcntl-f-preallocate]
+
+permissions:
+  contents: read
+
+env:
+  IDROID_TAG: v0.11.0
+  IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
+  APP_ID: ma7moud3ly.ipaengine.test
+  APP_NAME: IpaEngine Test
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - name: iDroid's prebuilt parts
+        run: |
+          [ "$(git -C upstream/idroid rev-parse HEAD)" = "$(git -C upstream/idroid rev-parse "$IDROID_TAG^{commit}")" ] ||
+            { echo "::error::upstream/idroid is not at $IDROID_TAG"; exit 1; }
+          APK=$RUNNER_TEMP/iDroid-$IDROID_TAG.apk
+          curl -fsSL --retry 3 -o "$APK" \
+            "https://github.com/tiann/iDroid/releases/download/$IDROID_TAG/iDroid-$IDROID_TAG.apk"
+          echo "$IDROID_SHA256  $APK" | sha256sum -c -
+          sh tools/overlay/prebuilt.sh "$APK"
+
+      - name: Build image
+        run: docker build -q -t ipa-apk-builder tools/apk-builder
+
+      - name: Build
+        run: |
+          set -o pipefail
+          sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
+
+      - name: Verify the APK
+        run: |
+          set -e
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            $BT/apksigner verify --verbose --print-certs /o/ipa-engine.apk
+            $BT/aapt2 dump badging /o/ipa-engine.apk | grep -E "^package|application-label:|native-code"' | tee verify.txt
+          grep -q "^package: name='$APP_ID'" verify.txt
+          grep -q "application-label:'$APP_NAME'" verify.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          # The APK's kernel is the one built from this tree, which holds F_PREALLOCATE.
+          unzip -p out/ipa-engine.apk lib/arm64-v8a/libikernel.so | sha256sum | cut -d' ' -f1 > apk-kernel.sha
+          sha256sum out/tree/build/android/ikernel | cut -d' ' -f1 > built-kernel.sha
+          cmp apk-kernel.sha built-kernel.sha
+          grep -q 'case 42: {  // F_PREALLOCATE' overlay/kernel/bsd.cpp
+          echo "libikernel.so sha256 $(cat apk-kernel.sha)" >> verify.txt
+
+      - name: Collect
+        run: |
+          mkdir -p dist
+          cp out/ipa-engine.apk "dist/IpaEngine-Test-$(git rev-parse --short HEAD).apk"
+          cp verify.txt dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: IpaEngine-Test
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
