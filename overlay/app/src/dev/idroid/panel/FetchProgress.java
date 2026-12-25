@@ -16,10 +16,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * A dialog over iOS while the lazy store gets the parts of iOS a start needs (files/store.progress,
- * written by fwprep store): a bar with the percentage and the MB done. It also shows when the
- * store cannot reach its source. Hide closes it until the next error. While the start screen
- * shows, that has the progress (StartScreen) and the dialog stays away.
+ * What the lazy store does, over iOS (files/store.progress, written by fwprep store): a small label
+ * while it downloads (FetchBadge), and a dialog when it cannot reach its source. Hide closes the
+ * dialog until the next error. While the start screen shows, that has the progress (StartScreen)
+ * and both stay away.
  */
 final class FetchProgress {
     /** A failed fetch this recent (ms) shows the dialog's error line. */
@@ -74,15 +74,18 @@ final class FetchProgress {
     }
 
     private final Activity activity;
+    private final FetchBadge badge;
     private final Handler main = new Handler(Looper.getMainLooper());
     private AlertDialog dialog;
     private ProgressBar bar;
     private TextView line, error;
     private boolean hidden;
     private boolean failed;  // at the last look
+    private boolean shown;   // iOS's app is on screen, no start screen
 
     private FetchProgress(Activity a) {
         activity = a;
+        badge = new FetchBadge(a);
     }
 
     /** Starts watching the store for `a` until stop. */
@@ -109,15 +112,21 @@ final class FetchProgress {
     private void update() {
         State s = read(activity);
         if (s == null || BootAnimation.showing() || activity.isFinishing() || activity.isDestroyed()) {
+            shown = false;
+            badge.reset();
             if (dialog != null) dialog.dismiss();
             dialog = null;
             return;
         }
+        if (!shown) WebParts.appShown(activity);
+        shown = true;
         long done = s.done, total = s.total;
-        boolean failing = s.failing(), fetching = s.prefetching();
+        boolean failing = s.failing();
         if (failing && !failed) hidden = false;  // a new loss of the connection
         failed = failing;
-        if (hidden || (!fetching && !failing)) {
+        if (failing) badge.hide();
+        else badge.update(s);
+        if (hidden || !failing) {
             if (dialog != null) dialog.dismiss();
             dialog = null;
             return;

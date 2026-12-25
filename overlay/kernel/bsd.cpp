@@ -68,6 +68,7 @@
 #include "lock.h"
 #include "memobj.h"
 #include "path.h"
+#include "prealloc.h"
 #include "rlimit.h"
 #include "sandbox.h"
 #include "shm.h"
@@ -1447,6 +1448,18 @@ Sys do_fcntl(const uint64_t* a) {
         return Sys::fail(d::EINVAL_);
       if (!range.length || range.offset >= st.st_size) return Sys::ok();
       return host(fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, range.offset, range.length));
+    }
+    case prealloc::kCommand: {
+      prealloc::Store store;
+      Hold guard(fd_slot(fd));
+      struct stat st;
+      if (fstat(fd, &st) != 0) return Sys::fail(d::err(errno));
+      if (fd_is_disk(fd, &st) || is_log_file(fd)) return Sys::fail(d::EINVAL_);
+      if (d::is_read_only_fd(fd)) return Sys::fail(d::EROFS_);
+      if (!copy_in(&store, arg, sizeof store)) return Sys::fail(d::EFAULT_);
+      const int error = prealloc::reserve(fd, &store);
+      if (!copy_out(arg, &store, sizeof store) && !error) return Sys::fail(d::EFAULT_);
+      return error ? Sys::fail(d::err(error)) : Sys::ok();
     }
     case 48:   // F_NOCACHE
     case 44:   // F_RDADVISE

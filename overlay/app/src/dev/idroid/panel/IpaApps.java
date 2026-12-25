@@ -244,10 +244,11 @@ final class IpaApps {
     }
 
     /**
-     * Uninstalls `app`: stops iOS if it runs, deletes the app's bundle container and its data
-     * containers, and asks ipa-board to rebuild Launch Services' database at the next boot
-     * (root/private/var/idroid/ls-rebuild). App mode falls back to "no app" if it named it,
-     * and a pinned shortcut turns grey. Not on the main thread; false if a file stays.
+     * Uninstalls `app`: stops iOS if it runs, deletes the app's bundle container, the data
+     * containers and the preferences of the app and its extensions, and asks ipa-board to
+     * rebuild Launch Services' database at the next boot (root/private/var/idroid/ls-rebuild).
+     * App mode falls back to "no app" if it named it, and a pinned shortcut turns grey.
+     * Not on the main thread; false if a file stays.
      */
     static boolean uninstall(Context c, App app) {
         if (Kernel.panelAnswers(c)) Kernel.restart(c);
@@ -255,18 +256,24 @@ final class IpaApps {
         File bundles = new File(root(c), "private/var/containers/Bundle/Application");
         if (container == null || !bundles.equals(container.getParentFile())) return false;
         Bitmap icon = icon(app);  // for its shortcut
+        List<String> others = new ArrayList<>();
+        for (App a : list(c)) if (!a.id.equals(app.id)) others.add(a.id);
         boolean ok = FirmwareInstall.deleteTree(container);
-        File[] data = new File(root(c), "private/var/mobile/Containers/Data/Application").listFiles();
-        if (data != null) for (File d : data) {
-            File meta = new File(d, ".com.apple.mobile_container_manager.metadata.plist");
-            if (!meta.isFile() || meta.length() > (1 << 20)) continue;
-            try {
-                Map<String, String> m = IpaPayload.read(Files.readAllBytes(meta.toPath()));
-                if (m != null && app.id.equals(m.get("MCMMetadataIdentifier"))) ok &= FirmwareInstall.deleteTree(d);
-            } catch (IOException | RuntimeException e) {
-                android.util.Log.w("IpaApps", "cannot read " + meta, e);
+        for (String kind : new String[] { "Application", "PluginKitPlugin" }) {
+            File[] data = new File(root(c), "private/var/mobile/Containers/Data/" + kind).listFiles();
+            if (data != null) for (File d : data) {
+                File meta = new File(d, ".com.apple.mobile_container_manager.metadata.plist");
+                if (!meta.isFile() || meta.length() > (1 << 20)) continue;
+                try {
+                    Map<String, String> m = IpaPayload.read(Files.readAllBytes(meta.toPath()));
+                    String id = m == null ? null : m.get("MCMMetadataIdentifier");
+                    if (app.id.equals(id) || owns(app.id, id, others)) ok &= FirmwareInstall.deleteTree(d);
+                } catch (IOException | RuntimeException e) {
+                    android.util.Log.w("IpaApps", "cannot read " + meta, e);
+                }
             }
         }
+        ok &= deletePreferences(new File(root(c), "private/var/mobile/Library/Preferences"), app.id, others);
         try {
             File marker = new File(root(c), "private/var/idroid/ls-rebuild");
             marker.getParentFile().mkdirs();
@@ -278,6 +285,38 @@ final class IpaApps {
         }
         greyPin(c, app.id, icon);
         return ok;
+    }
+
+    /**
+     * Deletes the preferences (NSUserDefaults) of the app `id` from `dir`, where iOS keeps
+     * every app's: ID.plist, and those of its extensions and app groups. False if one stays.
+     */
+    static boolean deletePreferences(File dir, String id, List<String> others) {
+        File[] files = dir.listFiles((d, n) -> n.endsWith(".plist"));
+        boolean ok = true;
+        if (files != null) for (File f : files) {
+            String name = f.getName().substring(0, f.getName().length() - ".plist".length());
+            if (f.isFile() && owns(id, name, others)) ok &= f.delete();
+        }
+        return ok;
+    }
+
+    /**
+     * Whether `name`, a bundle ID or an app group (group.ID), is the app `id`'s: the ID itself
+     * or one below it (ID.widget). Never one of Apple's, nor of an app in `others`, the bundle
+     * IDs of the other installed apps.
+     */
+    static boolean owns(String id, String name, List<String> others) {
+        if (name == null || id.isEmpty()) return false;
+        if (name.startsWith("group.")) name = name.substring("group.".length());
+        if (!isOrBelow(name, id) || isOrBelow(name, "com.apple")) return false;
+        for (String other : others)
+            if (other.length() > id.length() && isOrBelow(name, other)) return false;
+        return true;
+    }
+
+    private static boolean isOrBelow(String name, String id) {
+        return name.equals(id) || name.startsWith(id + ".");
     }
 
     /**

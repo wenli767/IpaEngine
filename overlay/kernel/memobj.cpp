@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "entry_maps.h"
+#include "flush.h"
 #include "ipc.h"
 #include "isa_compat.h"
 #include "lock.h"
@@ -2783,8 +2784,10 @@ int remap(uint64_t* addr_io, uint64_t size, uint64_t mask, uint32_t flags, uint6
       return 2;  // KERN_PROTECTION_FAILURE
     }
   }
-  if (dst_prot & PROT_EXEC)
-    __builtin___clear_cache(reinterpret_cast<char*>(addr), reinterpret_cast<char*>(addr + len));
+  if (dst_prot & PROT_EXEC) {
+    if (shared) flush::present(addr, addr + len);
+    else __builtin___clear_cache(reinterpret_cast<char*>(addr), reinterpret_cast<char*>(addr + len));
+  }
   if (!shared) bump_maps_gen();
   *addr_io = addr + off_in_page;
   *cur = dst_prot;

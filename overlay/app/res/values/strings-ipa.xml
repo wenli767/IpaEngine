@@ -12,6 +12,7 @@
     <string name="fetch_error">Cannot reach the iOS source. Check the USB cable and adb reverse on the computer.</string>
     <string name="fetch_error_apple">Cannot reach Apple\'s server. Check the internet connection.</string>
     <string name="fetch_hide">Hide</string>
+    <string name="fetch_files">Downloading iOS files…</string>
 
     <!-- The start screen's line under the app's name (StartScreen). -->
     <string name="start_starting">Starting…</string>

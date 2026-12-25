@@ -125,7 +125,26 @@ final class PhoneDisplay {
     // MobileGestalt saves the scale from /chosen across boots, even when the panel
     // has changed. Drop just its generated cache before launchd starts any clients.
     static boolean refreshScale(java.io.File root, int previous, int scale) {
-        if (previous == scale) return true;
+        return previous == scale || dropGestalt(root);
+    }
+
+    /**
+     * Deletes MobileGestalt's cache when mode is not the display the kernel recorded at the last
+     * start (home/display-mode). It runs before fwprep job, which makes iOS write the cache
+     * again where there is none.
+     */
+    static void refreshMode(java.io.File home, java.io.File root, String mode) {
+        String last = "";
+        try {
+            last = new String(java.nio.file.Files.readAllBytes(new java.io.File(home, "display-mode").toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch (java.io.IOException e) {
+            // no start yet
+        }
+        if (!last.equals(mode)) dropGestalt(root);
+    }
+
+    private static boolean dropGestalt(java.io.File root) {
         java.io.File cache = new java.io.File(root, "private/var/containers/Shared/SystemGroup/"
                 + "systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist");
         return cache.delete() || !cache.exists();

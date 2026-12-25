@@ -56,6 +56,7 @@ On when `store.sock` (beside the root) answers at boot; otherwise nothing change
 - **System calls.** A buffer in a cache hole passed to a system call gives `EFAULT`, not SIGSEGV. A BSD call that fails with `EFAULT` fetches the pieces its arguments point into (a pointer's length taken from the next argument) and goes again (`lazy::fill_args`, `trap.cpp`). `copy_in`, `read_guest_bytes` (Mach messages, `vm_read`) and `memobj::prepare_write` fetch before they fail. A string longer than its piece, or a buffer whose length is not the next argument, can still fail.
 - **Re-entry.** A fault in a thread that is fetching (from a signal handler) is not fetched: it would wait for itself.
 - **Protection.** After the guest's `mprotect` or `mach_vm_protect`, holes in the range go back to `PROT_NONE` and remember the new protection. Between the two calls another thread could read zeros from a hole there.
+- **Pausing a waiting thread.** A fault's wait for the store counts as a system call (`fetch_fault` in `signals.cpp`): `thread_suspend` returns at once, and the thread stops when its piece is there, until it is resumed. WebKit's allocator pauses threads this way.
 - **One fetch at a time** in a process; a second thread at the same piece waits and finds it mapped. A forked child starts unlocked.
 - Each fetch is logged with `--log load`: file, offset, length, time.
 
@@ -169,6 +170,13 @@ The store's log from a run of an app is a profile: the pieces it needed. One pro
 Record mode records what iOS used, not what was fetched. With an empty file `files/store.record`, ikernel covers every page of the root's files and the dyld cache, whether it is there or not. It logs the first use of each 16 KB page, by any process, to `files/store-use.log`; `files/store-use.table` keeps each page logged once. The log has the fetch log's columns, so `slim profile -o app.profile store-use.log` turns it into a profile. Prefetch can stay on while recording: pieces fetched ahead and never used stay out of the log.
 
 `recipes/app.profile` is recorded this way on a Galaxy S23 Ultra, from the install of a new iOS and its first start to three apps: CountriesSwiftUI (SwiftUI), Wonderous (Flutter) and ExampleMVVM (UIKit, with the keyboard). They used 13,839 runs of pages, 0.69 GB in 5,056 files. The profile takes the dyld cache in 64 KB pieces and the other files as the profile before it had them, since the download is nearly the same: 9,112 runs in 5,049 files, 1.03 GB (the dyld cache 0.75 GB). `slim profile -o OUT PROFILE FETCH.log` joins a log to a profile.
+
+`recipes/web.profile` is what a web page uses: 1,315 runs in 55 files, 76 MB (112 MB from Apple), from the Poco's fetch log of YouTube's page in Wonderous. It is not part of the install. The app puts it in `files/web.profile`, and the store fetches the ranges that are missing, 8 at a time (4 from Apple), at one of two moments:
+
+- An app whose program or `Frameworks` link WebKit comes on screen, on a network that is not metered: `WebParts` sends the store `soon web`. While iOS has requests of its own, one fetch at a time goes on beside them.
+- A process of WebKit starts: ikernel sends `ahead web`, and all go on beside iOS's requests, also when `soon web` had begun.
+
+With a source that answers in 45 ms the profile took under 10 seconds, against about 4 minutes piece by piece. What playing a video uses is not in it, and comes as iOS asks for it.
 
 ## Compression
 

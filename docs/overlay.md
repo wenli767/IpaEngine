@@ -98,8 +98,20 @@ git push origin v0.1.0
 ```
 
 It runs the tests, builds the APK, checks its version and signing certificate, and publishes it as
-`IpaEngine-v0.1.0.apk`, with the commits since the last release as notes. The notes can be edited
-on GitHub afterwards. Last, it checks that the app will find the release.
+`IpaEngine-v0.1.0.apk`. Last, it checks that the app will find the release.
+
+### Release notes
+
+Write a release's notes in `docs/releases/TAG.md`, such as `docs/releases/v0.1.0.md`, before the tag:
+
+- The release takes its notes from that file, and so do its pre-releases (`v0.1.0-rc1`). Without the
+  file, the notes are the commits since the last release.
+- A change to the file on `main` updates the release on GitHub (`.github/workflows/notes.yml`).
+  Notes edited on GitHub are replaced by the file's then.
+- The app's update dialog shows the notes as plain text: headings and lists stay readable, tables do
+  not. It shows only the part before a line `---`.
+
+### Pre-releases
 
 A tag with a `-`, such as `v0.1.0-rc1`, makes a pre-release, which the app does not offer. A phone
 with `0.1.0-rc1` is not offered `0.1.0` either: install it by hand.
@@ -154,8 +166,8 @@ them.
 
 | File | Our change |
 |---|---|
-| `CMakeLists.txt` | Builds `kernel/lazy.cpp`, `kernel/names.cpp` and `kernel/timeline.cpp` into ikernel. |
-| `kernel/bsd.cpp` | Lazy store hooks: file opens, reads, mmap, munmap, fork; lazy names before a folder is listed. |
+| `CMakeLists.txt` | Builds our files in `kernel/` into ikernel: `lazy`, `names`, `crypto_check`, `flush`, `prealloc`, `timeline`, `old_cpu`, `lse`, `fp16` and `stubs`. |
+| `kernel/bsd.cpp` | Lazy store hooks: file opens, reads, mmap, munmap, fork; lazy names before a folder is listed. Calls `prealloc` for `F_PREALLOCATE`. |
 | `kernel/bsd_fs.cpp` | Completes a lazy file before it is copied or renamed; lazy names before a folder is listed, counted or copied. |
 | `kernel/path.cpp`, `kernel/path.h` | A path that is not there is asked for if it is a lazy name. |
 | `kernel/darwin.cpp` | The link count of a folder with lazy names. |
@@ -165,11 +177,12 @@ them.
 | `kernel/iokit.cpp` | Timeline: records the first frame shown. |
 | `kernel/ipc.cpp` | Timeline: records who sends messages to whom. |
 | `kernel/loader.cpp` | Lazy store: maps executables and the dyld cache in pieces; fetches the cache pages it reads and patches before the fault handler is set. |
+| `kernel/isa_compat.cpp` | Calls `old_cpu` for the atomic and half-precision instructions of processors without LSE and FP16 ([lse.md](lse.md)). |
 | `kernel/log.h` | Adds the `time` log class. |
 | `kernel/main.cpp` | Starts the timeline; `--log time`. |
-| `kernel/memobj.cpp` | Fetches missing cache pages read by the kernel. |
-| `kernel/proc.cpp` | Timeline: exec and exit; lazy store: cache recording, lazy names. In app mode, inserts `ipa-back.dylib` into the app. |
-| `kernel/signals.cpp` | Fetches a missing cache page on SIGSEGV/SIGBUS. |
+| `kernel/memobj.cpp` | Fetches missing cache pages read by the kernel. Calls `flush` for shared code mapped a second time. |
+| `kernel/proc.cpp` | Timeline: exec and exit; lazy store: cache recording, lazy names, a web view's start. In app mode, inserts `ipa-back.dylib` into the app. Calls `crypto_check` at exec and exit. |
+| `kernel/signals.cpp` | Fetches a missing cache page on SIGSEGV/SIGBUS. iOS can pause the thread that waits for it (`fetch_fault`). |
 | `kernel/trap.cpp` | Retries a syscall that got EFAULT on a missing cache page. |
 | `kernel/vm.cpp` | Lazy store: munmap and mprotect keep the cache's holes. |
 | `tools/fwprep/main.go` | Adds the `ranges` and `store` commands, and `cache -cpu-only`. |
@@ -216,10 +229,10 @@ them.
   - Add to home screen pins a launcher shortcut with the app's icon. It starts
     `OpenActivity`, which has no screen of its own and opens the app. An app it cannot open
     at once (iOS has to restart, or the app is gone) goes to `HomeActivity`.
-  - Uninstall stops iOS if it runs, deletes the app's bundle and data containers, and
-    writes `ls-rebuild` for ipa-board (docs/ipa-board.md). A pinned shortcut turns
-    grey; a tap on it opens IpaEngine, which says that the app is gone. It gets its
-    icon back when the app is imported again.
+  - Uninstall stops iOS if it runs, deletes the app's bundle and data containers and its
+    preferences (its extensions' too), and writes `ls-rebuild` for ipa-board
+    (docs/ipa-board.md). A pinned shortcut turns grey; a tap on it opens IpaEngine, which
+    says that the app is gone. It gets its icon back when the app is imported again.
 - `guest/installer/ipa-register.c` (`scripts/build-register.sh`): a library in `idroid-installd`.
   It registers the app just installed with Launch Services. If that fails, or the app was
   removed, every app is registered again. `/private/var/tmp/ipa-register.log` has each result
@@ -237,7 +250,7 @@ them.
   iDroid and the licenses.
   The launcher's Settings shortcut (`app/res/xml/shortcuts.xml`) and the home screen's
   gear open it.
-- `IdleHelpers`: ends seven iOS helpers (the installer's, the icon service and four that run at
+- `IdleHelpers`: ends eight iOS helpers (the installer's, the icon service and five that run at
   start) once each has used no processor time for 20 seconds; launchd starts them again on
   demand. While the lazy store fetches files it takes 60 seconds, and while an app installs
   nothing ends. `BackgroundService` runs it while iOS runs.
@@ -246,9 +259,11 @@ them.
   guide. Without iOS it offers the download from Apple, with its size, and shows its progress
   (`IosDownloadService`). A build that is not a release also shows the command that installs it from a
   computer. Memory only warns, below 3 GB reported (a phone sold with 4 GB reports more).
-- `FetchProgress`: a dialog over iOS while the lazy store fetches its prefetch profile:
-  a bar, the percentage and the MB, from `files/store.progress` (`tools/fwprep/progress.go`).
-  It also says when the store cannot reach its source. It stays away while the start screen shows.
+- `FetchProgress`, `FetchBadge`: a small label at the top of iOS's screen while the lazy store
+  downloads parts of iOS, from `files/store.progress` (`tools/fwprep/progress.go`): the percentage of
+  the prefetch profile, or the MB of what iOS asks for by itself. It shows once a download has gone on
+  for 1.5 seconds or got 1 MB, leaves 3 seconds after the last piece, and lets touches through. A dialog
+  says when the store cannot reach its source. Both stay away while the start screen shows.
 - `AskDialog`: iOS's questions, such as whether an app may use the camera, as Android dialogs
   ([ipa-board](ipa-board.md#questions)).
 - `StartScreen`: what app mode shows until the app has its first picture: the app's icon and

@@ -36,6 +36,7 @@ final class IdleHelpers extends Thread {
             "com.apple.datam",    // com.apple.datamigrator
             "ACCHWComponentA",    // ACCHWComponentAuthService
             "UserFontManager",
+            "MobileGestaltHe",    // MobileGestaltHelper
             "PerfPowerTeleme"));  // PerfPowerTelemetryClientRegistrationService
 
     private static final class Seen {

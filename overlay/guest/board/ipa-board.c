@@ -2,8 +2,8 @@
 // ipa-board: app mode's system app in place of SpringBoard (docs/ipa-board.md in IpaEngine).
 // It starts FrontBoard's system shell, creates a scene for the app /private/var/idroid/app-mode
 // names, shows it full screen and brings it to the foreground: FrontBoard launches the app.
-// When the app ends it is launched again, up to kMaxFails short runs in a row; then the next
-// request to open it launches it.
+// When the app ends it is launched again, up to kMaxFails runs in a row that were short or
+// never drew; then the next request to open it launches it.
 // A byte in the FIFO /private/var/idroid/app-open says that app-mode names another app: it ends
 // the app that runs and launches that one. The byte 'B' there is Android's back: ipa-board asks
 // ipa-back.dylib in the app for it and writes the answer into the FIFO app-back beside it.
@@ -12,6 +12,7 @@
 // It takes iOS's questions (CFUserNotification: may the app use the camera?) as SpringBoard does
 // and has the Android app ask them (startAsks): the file ask-N beside app-open is a question,
 // answer-N the button, and the byte 'A' in app-open says that there is an answer.
+// It answers for com.apple.geod, with nothing (startGeo).
 // No Home Screen, Lock Screen, wallpaper or widgets. It logs to /private/var/tmp/ipa-board.log.
 // After an uninstall (the Android app writes /private/var/idroid/ls-rebuild) it rebuilds
 // Launch Services' database, which then drops the deleted app.
@@ -128,11 +129,16 @@ static id g_workspace, g_scene, g_binder, g_layoutElement;
 
 // The app's runs. All on the main queue.
 enum { kMaxFails = 5, kShortRunMs = 60000, kRelaunchMs = 1000 };
-// The boot ends at the app's first content, or this long after its launch.
-enum { kContentMs = 30000, kContentPollMs = 250, kContentReady = 2 };
+// How long an app may take to its first content (watchLaunch): iOS's files it needs may still
+// be downloading (the lazy store).
+enum { kLaunchS = 180 };
+// The boot ends at the app's first content, or this long after its launch: later than the
+// launch's limit, so that the start screen stays while the app is launched again.
+enum { kContentMs = (kLaunchS + 10) * 1000, kContentPollMs = 250, kContentReady = 2 };
 static int g_launches, g_fails, g_relaunching, g_ready;
 static int g_gaveUp;  // the app ended too often and is not launched again
 static long g_launchedAt, g_contentState;
+static int g_drew;  // this run of the app has had content
 
 // Opening another app. All on the main queue. g_app counts the apps opened: what was put off
 // for an earlier one (a relaunch, the wait for its content) is dropped.
@@ -187,6 +193,7 @@ static void watchContent(void *arg) {
   long state = g_scene ? M0(long, g_scene, "contentState") : 0;
   if (state != g_contentState) blog("app content state %ld", state);
   g_contentState = state;
+  if (state == kContentReady) g_drew = 1;
   if (state == kContentReady || nowMs() - g_launchedAt >= kContentMs || !onMain(kContentPollMs, watchContent, arg))
     bootDone();
 }
@@ -202,7 +209,7 @@ static void relaunch(void *arg) {
 static void appEnded(void) {
   if (g_relaunching) return;
   long ran = nowMs() - g_launchedAt;
-  if (ran >= kShortRunMs) g_fails = 0;
+  if (ran >= kShortRunMs && g_drew) g_fails = 0;
   if (++g_fails > kMaxFails) {
     blog("app %s ended after %ld ms; not launched again", g_ident, ran);
     g_gaveUp = 1;
@@ -468,6 +475,44 @@ static void startAsks(void) {
   if (r || pthread_create(&thread, 0, askThread, (void *)(long)port) != 0) blog("no questions: %#x", r);
 }
 
+// Listens as com.apple.geod (Apple's map and place data, whose daemon app mode leaves out) and answers each request
+// with an empty dictionary: locationd waits for the answers before it serves an app. Messages that want no reply
+// are dropped.
+static void startGeo(void) {
+  static void (*setHandler)(void *, void *), (*resume)(void *), (*sendMessage)(void *, void *), (*release)(void *);
+  static void *(*typeOf)(void *), *(*createReply)(void *), *(*remote)(void *), *connection, *dictionary;
+  void *(*listen)(const char *, void *, unsigned long long) =
+      (void *(*)(const char *, void *, unsigned long long))dlsym(RTLD_DEFAULT, "xpc_connection_create_mach_service");
+  setHandler = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "xpc_connection_set_event_handler");
+  resume = (void (*)(void *))dlsym(RTLD_DEFAULT, "xpc_connection_resume");
+  sendMessage = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "xpc_connection_send_message");
+  release = (void (*)(void *))dlsym(RTLD_DEFAULT, "xpc_release");
+  typeOf = (void *(*)(void *))dlsym(RTLD_DEFAULT, "xpc_get_type");
+  createReply = (void *(*)(void *))dlsym(RTLD_DEFAULT, "xpc_dictionary_create_reply");
+  remote = (void *(*)(void *))dlsym(RTLD_DEFAULT, "xpc_dictionary_get_remote_connection");
+  connection = dlsym(RTLD_DEFAULT, "_xpc_type_connection");
+  dictionary = dlsym(RTLD_DEFAULT, "_xpc_type_dictionary");
+  if (!listen || !setHandler || !resume || !sendMessage || !release || !typeOf || !createReply || !remote ||
+      !connection || !dictionary) {
+    blog("no geod: xpc is missing");
+    return;
+  }
+  void *service = listen("com.apple.geod", 0, 1);  // 1: a listener
+  if (!service) return;
+  setHandler(service, ^(void *peer) {
+    if (typeOf(peer) != connection) return;
+    setHandler(peer, ^(void *message) {
+      if (typeOf(message) != dictionary) return;
+      void *reply = createReply(message);
+      if (!reply) return;
+      sendMessage(remote(message), reply);
+      release(reply);
+    });
+    resume(peer);
+  });
+  resume(service);
+}
+
 static void watchBacks(void) {
   int token;
   mkfifo(kBack, 0666);
@@ -533,6 +578,46 @@ static void watchProcesses(void) {
   if (can(manager, "addObserver:")) M1(void, manager, "addObserver:", id, observer);
 }
 
+// FrontBoard asks its watchdog policy how much time a process has for a step (a launch, a scene
+// update) and ends the process after it: 10 to 20 s for a launch. IPABoardWatchdog is that
+// policy: iOS's own, with kLaunchS for the app until it has content.
+static id g_policy;  // iOS's own, retained
+static id watchdogPolicy(id self, SEL cmd, id process, id event) {
+  (void)self, (void)cmd;
+  id policy = M2(id, g_policy, "watchdogPolicyForProcess:eventContext:", id, process, id, event);
+  id bundle = process && can(process, "bundleIdentifier") ? M0(id, process, "bundleIdentifier") : 0;
+  if (!policy || g_drew || !bundle || !M1(BOOL, bundle, "isEqualToString:", id, str(g_ident))) return policy;
+  id longer = M0(id, getClass("NSMutableArray"), "array"), all = M0(id, policy, "provisions");
+  Class provision = getClass("FBSProcessResourceProvision");
+  for (long i = 0, n = all ? M0(long, all, "count") : 0; i < n; i++) {
+    id one = M1(id, all, "objectAtIndex:", long, i);
+    if (M0(BOOL, one, "isResourceProvision"))
+      one = M2(id, provision, "provisionWithResourceType:timeInterval:", long, M0(long, one, "type"), double, kLaunchS);
+    if (one) M1(void, longer, "addObject:", id, one);
+  }
+  return M1(id, getClass("FBSProcessWatchdogPolicy"), "policyWithProvisions:", id, longer);
+}
+
+static void watchLaunch(void) {
+  id manager = M0(id, getClass("FBProcessManager"), "sharedInstance");
+  Class provision = getClass("FBSProcessResourceProvision"), policy = getClass("FBSProcessWatchdogPolicy");
+  if (!can(manager, "defaultWatchdogPolicy") || !can(manager, "setDefaultWatchdogPolicy:") ||
+      !can(provision, "provisionWithResourceType:timeInterval:") || !can(policy, "policyWithProvisions:"))
+    return;
+  id own = M0(id, manager, "defaultWatchdogPolicy");
+  Class cls = can(own, "watchdogPolicyForProcess:eventContext:")
+                  ? allocateClassPair(getClass("NSObject"), "IPABoardWatchdog", 0) : 0;
+  if (!cls) {
+    blog("no longer launch limit: policy %p", own);
+    return;
+  }
+  addMethod(cls, selector("watchdogPolicyForProcess:eventContext:"), (void *)watchdogPolicy, "@@:@@");
+  registerClassPair(cls);
+  g_policy = M0(id, own, "retain");
+  static id watchdog;  // kept: the manager need not retain it
+  M1(void, manager, "setDefaultWatchdogPolicy:", id, watchdog = make("IPABoardWatchdog"));
+}
+
 // Gives the app the keyboard's focus once its scene has content: backboardd's rule sends keys to
 // the app's process and the scene of that name, and the keyboard arbiter looks for the scene in
 // the same chain. Then selects that target, as ClarityBoard does. Made again when the scene's
@@ -579,7 +664,8 @@ static void updateFocus(void *arg) {
 
 // FBSceneObserver, of the app's scene.
 static void sceneContentStateDidChange(id self, SEL cmd, id scene) {
-  (void)self, (void)cmd, (void)scene;
+  (void)self, (void)cmd;
+  if (scene == g_scene && M0(long, scene, "contentState") == kContentReady) g_drew = 1;
   onMain(0, updateFocus, 0);
 }
 
@@ -704,9 +790,11 @@ static void showApp(void) {
   }
 
   dropScene();
+  g_drew = 0;
   if (!g_workspace) {
     g_workspace = M1(id, M0(id, getClass("FBSceneWorkspace"), "alloc"), "initWithIdentifier:", id, str("dev.ipa.board"));
     watchProcesses();
+    watchLaunch();
   }
   char name[64];
   format(name, sizeof name, "dev.ipa.board.app.%d", ++g_launches);
@@ -802,6 +890,7 @@ static BOOL didFinishLaunching(id self, SEL cmd, id app, id options) {
   }
   watchBacks();
   startAsks();
+  startGeo();
   void *opens;
   if (pthread_create(&opens, 0, watchOpens, 0) != 0) blog("no thread for opens");
   // No app chosen yet: iOS runs to install one.

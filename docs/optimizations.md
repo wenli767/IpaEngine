@@ -159,10 +159,10 @@ system app, takes its place: it gives the app a scene, a display and touches.
 | The app starts | 54.7 s | 20.5 s |
 | Its first picture | 56.1 s | 24.9 s |
 
-These were measured on 19 December 2026. Later starts on the same phone took longer, up to about
-60 s; the cause is not known yet.
+These were measured on 19 December 2026, on the Poco X3 NFC. On 24 December, with the changes below, two
+starts there took 7.1 s from the tap to the first picture of a Compose app.
 
-- **Only the services an app uses.** App mode keeps 33 of iOS's services (`ipaBoardJobs` in
+- **Only the services an app uses.** App mode keeps 36 of iOS's services (`ipaBoardJobs` in
   `board.go`), and most of those start only when an app asks for them. On the Galaxy S23 Ultra
   (23 December 2026):
 
@@ -173,8 +173,34 @@ These were measured on 19 December 2026. Later starts on the same phone took lon
 
   Android 12 on allows 32 child processes. With sound, networking and the installer started as
   well there were up to 37, so an app can still pass 32: the home screen says so while
-  Android's limit is on. `IdleHelpers` ends seven helpers once they are idle: on the S23
+  Android's limit is on. `IdleHelpers` ends eight helpers once they are idle: on the S23
   25 processes stay with an app open, and 28 for half a minute after an import.
+
+  `ipa-board` holds the names of four services that are off (`ipaBoardHeld`), and answers for `com.apple.geod`.
+  Without them, the services that use them look them up again without end. On the Poco X3 NFC with a Compose
+  app open (24 December 2026):
+
+  | Processor cores used | Names missing | Names held |
+  |---|---|---|
+  | `launchd` | 1.3 | 0.01 |
+  | `backboardd` | 0.95 | 0 |
+  | `locationd` | 0.65 | 0.02 to 0.04 |
+
+  `locationd` then finishes its start, and answers apps that ask for the location. Its start brings five more
+  processes: 30 stay with an app open, 34 with a web page, and up to 40 while a web video plays. With Android's
+  limit of 32 on, the S23 closed none of them, also not in three minutes in the background.
+
+  iOS tests its cryptography at each start (`cc_fips_test`), and `launchd` waits for it. ikernel
+  (`kernel/crypto_check.cpp`) lets the whole test run until it has passed with this version of the
+  app, this iOS and this processor. Later starts run it with its own option `--disable`, which skips
+  the tests: 0.3 s, not 6.3, on the Huawei nova 9 SE, and 0.2 s, not 1.2, on the Poco X3 NFC. From off
+  to an app's first picture took 16.5 s on the Huawei with the whole test and 10.1 s without; 10.0 s and
+  7.1 s on the Poco (24 December 2026). A test that fails is not remembered. The result is in `/private/var/idroid/crypto-check`.
+
+  One more service, `com.apple.mobilegestalt.xpc`, runs only when its saved file is missing: on the
+  first start, after an iOS update and after a change of Settings > Graphics. The file tells apps
+  the screen's scale, which sets the size of everything they draw. That start takes about 5 s longer
+  (24 s, not 19, on the Huawei nova 9 SE).
 - **Switching apps.** `ipa-board` ends one app and opens the next while iOS keeps running: usually
   2 to 3 s, instead of about 50 s when iOS restarted.
 - **A lost connection does not close the app.** When a part of iOS cannot be fetched, the app waits for
@@ -267,11 +293,11 @@ seconds after iOS starts are slower and do not count.
 | ClarityBoard, Apple's simpler Home Screen | Took as long as SpringBoard and never opened the app |
 | Hide the XPC services `backboardd` starts (`com.apple.datamigrator`, `UserFontManager` and others) | iOS waited for them and no app opened |
 | Turn off `logd_helper` alone | `logd` ended and started again without end; both are off now |
-| Turn off `geod` or `sleepd` | Other services kept asking for them and used the processor all the time. With `ipaBoardJobs` those services are off as well, and so are these |
+| Turn off `geod` or `sleepd` | Other services kept asking for them and used the processor all the time. `geod` is off now, and `ipa-board` answers in its place; `sleepd` is off with the services that ask for it |
 
 ## What is next
 
-1. Check a camera picture, video and web pages, and count their processes with Android's limit on.
+1. Check a camera picture, and web pages with Android's limit on on phones other than the S23.
 2. Fewer processes while the keyboard is open: 34 were counted just after it opened.
 3. Test a phone with 4 GB of RAM.
 4. Newer GPU translation (`metal2vulkan`).

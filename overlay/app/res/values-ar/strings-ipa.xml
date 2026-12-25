@@ -9,6 +9,7 @@
     <string name="fetch_error">لا يمكن الوصول إلى مصدر iOS. تحقق من كابل USB ومن adb reverse على الكمبيوتر.</string>
     <string name="fetch_error_apple">تعذّر الوصول إلى خادم Apple. تحقق من اتصال الإنترنت.</string>
     <string name="fetch_hide">إخفاء</string>
+    <string name="fetch_files">جارٍ تنزيل ملفات iOS…</string>
 
     <string name="start_starting">جارٍ البدء…</string>
     <string name="start_fetching_percent">جارٍ جلب المكتبات المطلوبة… %1$d%%</string>

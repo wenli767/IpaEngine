@@ -133,8 +133,13 @@ jobs:
           [ "$GITHUB_REF_TYPE" != tag ] || NAME=IpaEngine-$GITHUB_REF_NAME
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
+          # docs/releases/v0.1.0.md has the notes of v0.1.0 and of its pre-releases (v0.1.0-rc1).
+          NOTES=docs/releases/${GITHUB_REF_NAME%%-*}.md
           PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD^ 2>/dev/null || true)
-          if [ -n "$PREVIOUS" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ -f "$NOTES" ]; then
+            cp "$NOTES" dist/notes.md
+          elif [ -n "$PREVIOUS" ]; then
+            [ "$GITHUB_REF_TYPE" != tag ] || echo "::warning::No $NOTES: the notes are the commits"
             git log --no-merges --format='- %s' "$PREVIOUS..HEAD" > dist/notes.md
           else
             echo "The first release of IpaEngine." > dist/notes.md

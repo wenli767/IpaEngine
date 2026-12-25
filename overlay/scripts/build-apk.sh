@@ -165,10 +165,10 @@ if [ -f app/libs/LICENSES.txt ]; then
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
 fi
 # What the app installs iOS from Apple's server with (IosDownloadService.java): where the files
-# are in the IPSW, and what the first start uses. Names and numbers, no contents.
-if [ -f app/ios/index.gz ] && [ -f app/ios/app.profile ]; then
+# are in the IPSW, what the first start uses, and what web pages use (LazyStore.java). Names and numbers, no contents.
+if [ -f app/ios/index.gz ] && [ -f app/ios/app.profile ] && [ -f app/ios/web.profile ]; then
   mkdir -p "$O/assets/ios"
-  cp app/ios/index.gz app/ios/app.profile "$O/assets/ios/"
+  cp app/ios/index.gz app/ios/app.profile app/ios/web.profile "$O/assets/ios/"
   (cd "$O" && zip -q -r base.apk assets/ios)
 else
   echo "build-apk.sh: no app/ios: the app cannot download iOS"

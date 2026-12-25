@@ -19,11 +19,16 @@ waits up to 3 s for it to be gone, and launches the other with a new scene. iOS 
 The byte `B` in that FIFO is Android's back; see [Back](#back).
 
 When the app ends by itself, ipa-board launches it again after 1 s, with a new scene. After 5 runs in a
-row that each ended within 60 s it stops trying. `/private/var/tmp/ipa-board.log` has each end
-with FrontBoard's reason.
+row that each ended within 60 s, or never drew, it stops trying. `/private/var/tmp/ipa-board.log` has
+each end with FrontBoard's reason.
+
+An app has 3 minutes (`kLaunchS`) to draw its first picture, because iOS's files it needs may still be
+downloading; then FrontBoard ends it. iOS's own limit is 10 to 20 s. ipa-board sets it with a
+watchdog policy of its own (`IPABoardWatchdog`, `FBProcessManager setDefaultWatchdogPolicy:`), which
+answers with iOS's policy for every other process and once the app has drawn.
 
 ipa-board posts `com.apple.springboard.finishedstartup`, which takes the Android app's start
-screen away, when the app's scene has content (`FBScene contentState`), 30 s after the app's
+screen away, when the app's scene has content (`FBScene contentState`), 190 s after the app's
 launch if it has none by then, or when it stops trying. It posts it once for each app opened.
 
 ## Questions
@@ -169,7 +174,9 @@ app mode, `fwprep job` (`overlay/tools/fwprep/board.go`, `launchd.go`):
 - points SpringBoard's job at ipa-board, with only `PurpleSystemAppPort`,
   `com.apple.frontboard.systemappservices`, `com.apple.frontboard.workspace`,
   `com.apple.UIKit.statusbarserver`, `com.apple.UIKit.KeyboardManagement.hosted` and
-  `com.apple.SBUserNotification` left in its `MachServices`;
+  `com.apple.SBUserNotification` left in its `MachServices`, and the names in `ipaBoardHeld` added:
+  services that are off. `startGeo` answers each request to `com.apple.geod` with an empty dictionary,
+  which `locationd` waits for; requests to the others stay unread;
 - removes the ipa-launch job;
 - renames `AXSpringBoardServerInstance.framework` to `….ipa-board-off`. Accessibility loads it
   into the system app when the app comes to the foreground, and it links SpringBoardUI, which

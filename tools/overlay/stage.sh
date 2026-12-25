@@ -23,7 +23,7 @@ mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
-cp tools/slim/recipes/app.profile "$T/app/ios/"
+cp tools/slim/recipes/app.profile tools/slim/recipes/web.profile "$T/app/ios/"
 if [ -d artifacts ]; then
   mkdir -p "$T/build"
   cp -R artifacts/. "$T/build/"

@@ -5,10 +5,13 @@ package dev.idroid.panel;
 import android.content.Context;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 
 /**
  * The lazy store (fwprep store; docs/lazy-store.md in IpaEngine): fetches the parts of the
@@ -16,7 +19,8 @@ import java.nio.file.Files;
  * files/store.source names where the parts come from: "ipsw", Apple's server, or slim serve on
  * the PC, reached through adb reverse (http://127.0.0.1:47124). It listens on files/store.sock, logs its
  * fetches to files/store-fetch.log and writes its progress to files/store.progress
- * (FetchProgress shows it).
+ * (FetchProgress shows it). files/web.profile, from the APK, lists what web pages use: the store
+ * fetches it when a web view's process first starts.
  */
 final class LazyStore {
     private static final String TAG = "iDroid";
@@ -34,6 +38,7 @@ final class LazyStore {
         try {
             String source = source(files);
             sock.delete();
+            webProfile(c, new File(files, "web.profile"));
             new File(files, "store.progress").delete();  // a stopped store's
             running = new ProcessBuilder(fwprep.getPath(), "store", "-root", root.getPath(), "-source", source)
                     .redirectErrorStream(true)
@@ -46,6 +51,19 @@ final class LazyStore {
             Log.w(TAG, "cannot start the lazy store", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Puts this APK's list in the file, unless it is there. */
+    private static void webProfile(Context c, File file) {
+        try (InputStream in = c.getAssets().open("ios/web.profile")) {
+            ByteArrayOutputStream list = new ByteArrayOutputStream();
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0; ) list.write(b, 0, n);
+            if (file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), list.toByteArray())) return;
+            Files.write(file.toPath(), list.toByteArray());
+        } catch (IOException e) {
+            Log.w(TAG, "no list for web pages", e);
         }
     }
 

@@ -2,7 +2,13 @@
 
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/blacktop/go-plist"
+)
 
 func TestIPABoardJobs(t *testing.T) {
 	job := func(label string) map[string]any { return map[string]any{"Label": label} }
@@ -14,7 +20,7 @@ func TestIPABoardJobs(t *testing.T) {
 	}
 	for board, want := range map[bool]string{true: "ac", false: "abc"} {
 		d := doc()
-		pruneAppMode(d, board)
+		pruneAppMode(d, board, false)
 		got := ""
 		for _, k := range []string{"a", "b", "c", "d"} {
 			if _, ok := d["LaunchDaemons"].(map[string]any)[k]; ok {
@@ -27,15 +33,95 @@ func TestIPABoardJobs(t *testing.T) {
 	}
 }
 
-// ipa-board receives iOS's questions, and none of SpringBoard's other services.
+// ipa-board receives iOS's questions and has the names of ipaBoardHeld, whose daemons are off, and
+// none of SpringBoard's other services.
 func TestIPABoardServices(t *testing.T) {
 	doc := map[string]any{"LaunchDaemons": map[string]any{"a": map[string]any{
-		"Label": "com.apple.SpringBoard",
+		"Label":        "com.apple.SpringBoard",
 		"MachServices": map[string]any{"com.apple.SBUserNotification": true, "com.apple.springboard.other": true},
 	}}}
-	pruneAppMode(doc, true)
+	pruneAppMode(doc, true, false)
 	services := doc["LaunchDaemons"].(map[string]any)["a"].(map[string]any)["MachServices"].(map[string]any)
-	if len(services) != 1 || services["com.apple.SBUserNotification"] != true {
+	if len(services) != 1+len(ipaBoardHeld) || services["com.apple.SBUserNotification"] != true {
 		t.Errorf("services %v", services)
 	}
+	for _, name := range ipaBoardHeld {
+		if services[name] != true {
+			t.Errorf("%s is missing", name)
+		}
+	}
+	for _, label := range []string{"com.apple.aonsensed", "com.apple.geod", "com.apple.biometrickitd.pearl", "com.apple.bluetoothd"} {
+		if ipaBoardJobs[label] {
+			t.Errorf("%s stays, and ipa-board has its service", label)
+		}
+	}
+}
+
+// MobileGestalt's daemon stays until its cache is there and is the root's iOS version's.
+func TestGestaltJob(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string, v any) {
+		t.Helper()
+		b, err := plist.Marshal(v, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, ok := v.([]byte); ok {
+			b = raw
+		}
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := func(build string) map[string]any {
+		return map[string]any{"CacheVersion": build, "CacheExtra": map[string]any{"scale": 3}}
+	}
+	const xpc = "System/Library/xpc/launchd.plist"
+	write("System/Library/CoreServices/SystemVersion.plist", map[string]any{"ProductBuildVersion": "24B156", "ProductName": "iPhone OS"})
+	write(appModeFile, []byte("-"))
+	write(ipaBoardExe, []byte("x"))
+	write(xpc, map[string]any{"LaunchDaemons": map[string]any{
+		"g": map[string]any{"Label": gestaltJob, "MachServices": map[string]any{gestaltJob: true}},
+		"b": map[string]any{"Label": "com.apple.backboardd"},
+		"p": map[string]any{"Label": "com.apple.powerd"},
+	}})
+	check := func(when string, want bool) {
+		t.Helper()
+		if err := pruneLaunchdCache(root); err != nil {
+			t.Fatal(when, err)
+		}
+		b, err := os.ReadFile(filepath.Join(root, xpc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if _, err := plist.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+		jobs := doc["LaunchDaemons"].(map[string]any)
+		if _, got := jobs["g"]; got != want {
+			t.Errorf("%s: the job is there: %v, want %v", when, got, want)
+		}
+		if jobs["b"] == nil || jobs["p"] != nil {
+			t.Errorf("%s: the other jobs: %v", when, jobs)
+		}
+	}
+	check("no cache", true)
+	check("no cache, again", true)
+	write(gestaltCache, cache("24B156"))
+	check("cached", false)
+	write(gestaltCache, cache("24A1"))
+	check("another iOS version's", true)
+	write(gestaltCache, []byte("bplist00"))
+	check("cut short", true)
+	write(gestaltCache, cache("24B156"))
+	check("cached again", false)
+	if err := os.Remove(filepath.Join(root, gestaltCache)); err != nil {
+		t.Fatal(err)
+	}
+	check("dropped", true)
 }

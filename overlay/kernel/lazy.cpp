@@ -492,6 +492,13 @@ void start() {
 
 bool enabled() { return g_on; }
 
+void exec(const char* path) {
+  if (!g_on || !strstr(path, "/com.apple.WebKit.")) return;
+  static const char kReq[] = "ahead web\n";
+  char reply[32];
+  names::ask(g_sock, kReq, sizeof kReq - 1, reply, sizeof reply);  // without the list it goes on as before
+}
+
 void record_cache() {
   if (!g_record || g_cache_covered) return;
   TableWrite w;

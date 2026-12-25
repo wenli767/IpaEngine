@@ -202,6 +202,10 @@ final class Kernel {
                 ? BootStats.resolveDynamicIslandMode(panelPrefs.getString(DYNAMIC_ISLAND, "off"), extra)
                 : "off";
         boolean islandFill = "always".equals(islandMode);
+        if (device == Device.PHONE && (display != null || !extra.contains("--panel"))) {
+            PhoneDisplay.refreshMode(home, root, (display == null ? "1170x2532@3" : display.spec())
+                    + ("off".equals(islandMode) ? "" : " island"));
+        }
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
         Runnable guestPrep = () -> {

@@ -10,7 +10,7 @@ overlay/           IpaEngine's files, at the paths they have in iDroid
 tools/             building, making a slim iOS, measuring
 docs/              these documents
 overlay.lock       the iDroid files overlay/ replaces, and the version each was made from
-.github/           the workflow that builds pull requests and publishes releases
+.github/           the workflows: building pull requests and releases, and updating release notes
 ```
 
 Not tracked: `artifacts/` (prebuilt parts of iDroid's APK), `prebuilt/`, `out/` (the build),
@@ -51,7 +51,8 @@ Java files are in `src/dev/idroid/panel/`. "Override" is a changed copy of an iD
 | `GuestFiles.java` (override) | Puts our iOS programs into the root before each boot |
 | `AppBack.java` | Android's back inside the iOS app |
 | `AskDialog.java` | iOS's permission questions as Android dialogs |
-| `LazyStore.java`, `FetchProgress.java` | Start the lazy store; show its progress |
+| `LazyStore.java`, `FetchProgress.java`, `FetchBadge.java` | Start the lazy store; show its progress |
+| `WebParts.java` | Fetches what web pages use when an app that links WebKit opens |
 | `IosDownloadService.java` | Installs iOS from Apple's server |
 | `StopRuntime.java`, `BackgroundService.java` (override) | The notification and its Stop button |
 | **Device** | |
@@ -70,6 +71,9 @@ Java files are in `src/dev/idroid/panel/`. "Override" is a changed copy of an iD
 |---|---|
 | `lazy.cpp`, `lazy.h` | The lazy store's side in ikernel: finds missing parts, waits for them, maps them |
 | `names.cpp`, `names.h` | Lazy names: asks the store for files and folders not made yet |
+| `crypto_check.cpp`, `crypto_check.h` | Runs iOS's crypto self-test whole once after an update, then without its tests |
+| `flush.cpp`, `flush.h` | Flushes the processor cache for shared code, only for the pages that are in memory |
+| `prealloc.cpp`, `prealloc.h` | `F_PREALLOCATE`: reserves disk space for a file |
 | `timeline.cpp`, `timeline.h` | `--log time`: when each program starts and which services it talks to |
 | `loader.cpp`, `bsd.cpp`, `bsd_fs.cpp`, `bsd_sysctl.cpp`, `codesign.cpp`, `memobj.cpp`, `signals.cpp`, `trap.cpp`, `vm.cpp` (overrides) | Call `lazy.cpp` where iOS opens, reads, maps or runs a file |
 | `proc.cpp` (override) | Inserts `ipa-back.dylib` into the app |
@@ -83,7 +87,7 @@ Java files are in `src/dev/idroid/panel/`. "Override" is a changed copy of an iD
 
 | File | What it does |
 |---|---|
-| `store.go`, `progress.go` | The lazy store: fetches, writes and prefetches parts; its progress |
+| `store.go`, `ahead.go`, `progress.go` | The lazy store: fetches, writes and prefetches parts; its progress |
 | `names.go` | Lazy names: makes files and folders from the list when ikernel asks |
 | `cache.go` (override), `lazypatch.go` | Rewrite the dyld cache's code for the phone's processor, missing parts included |
 | `launchd.go` (override), `board.go` | The list of programs iOS starts; app mode's, with ipa-board |
@@ -124,6 +128,7 @@ The recipes in `slim/recipes/`:
 | File | What it lists |
 |---|---|
 | `boot.json` | What must be on the phone before anything is fetched |
+| `web.profile` | What to fetch when an app with web pages, or a web view, first opens (76 MB) |
 | `app.profile` | What to prefetch for app mode, a new iOS's first start included (1.03 GB) |
 | `unused.txt` | Files and folders to leave out: Siri and others that no app used (`slim pack -skip`) |
 | `boot.profile` | What to prefetch for the Home Screen (2.17 GB) |
@@ -140,7 +145,9 @@ The recipes in `slim/recipes/`:
 | `overlay.md` | The overlay, each override, releases, the app's screens |
 | `lazy-store.md` | The lazy store's design |
 | `ipa-board.md` | The system app in SpringBoard's place |
+| `lse.md` | Older processors (Armv8.0): iOS's atomic and half-precision instructions in software |
 | `fast-launch.md` | The plan for faster starts, and what is done of it |
+| `releases/` | Each release's notes, which GitHub publishes with it |
 | `images/` | The logo and the README's screenshots |
 
 ## Where to change what

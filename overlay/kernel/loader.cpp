@@ -32,6 +32,7 @@
 #include "log.h"
 #include "memobj.h"
 #include "macho.h"
+#include "old_cpu.h"
 #include "pacga.h"
 #include "path.h"
 #include "signals.h"
@@ -769,6 +770,8 @@ void reserve_pacga_regions() {
 
 }  // namespace
 
+#include "old_cpu_loader.inc"
+
 namespace {
 struct KnownFile { uint64_t dev, ino; char path[path::kMax]; };
 
@@ -874,6 +877,7 @@ void map_shared_cache(const char* guest_dir) {
     }
   }
   reserve_pacga_regions();
+  reserve_stub_regions();
   if (g_cache.dynamic_offset && g_cache.dynamic_size) {
     uint64_t daddr = g_cache.base + g_cache.dynamic_offset;
     uint64_t dlen = vm::round_up(g_cache.dynamic_size);

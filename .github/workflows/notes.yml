@@ -1,0 +1,31 @@
+# Keeps the notes of the releases on GitHub the same as docs/releases/: a change to TAG.md there
+# on main replaces the notes of the release TAG. A new release gets its notes from build.yml.
+name: Release notes
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/v*.md']
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Update the releases' notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for NOTES in docs/releases/v*.md; do
+            TAG=$(basename "$NOTES" .md)
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release edit "$TAG" --notes-file "$NOTES"
+            else
+              echo "$TAG is not released yet"
+            fi
+          done

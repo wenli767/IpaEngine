@@ -47,7 +47,7 @@ another one switches to it. Android may kill iOS under memory pressure; then it 
 
 ### 3. Start only the closure (done: `ipaBoardJobs` in `overlay/tools/fwprep/board.go`)
 
-`fwprep job` (the single source of truth for `launchd.plist`) keeps the 33 services on the list and
+`fwprep job` (the single source of truth for `launchd.plist`) keeps the 36 services on the list and
 turns every other job off. Earlier trims removed 19 daemons from a list of known ones; the list
 has the needed ones instead. A job an app reaches that is off shows in the lookup log, and can be
 added.

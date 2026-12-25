@@ -589,6 +589,19 @@ inline void call_leave(ThreadHost* th, ucontext_t* uc) {
   if (__builtin_expect(work != 0, 0)) deliver_pending_guest_signal(th, uc);
 }
 
+// lazy::on_fault, with the wait for the store counted as a system call: thread_suspend can take the
+// thread there, and the thread then stops before its access goes again.
+bool fetch_fault(ucontext_t* uc, uint64_t addr) {
+  ThreadHost* th = vm::in_guest(uc->uc_mcontext.pc) ? current_thread() : nullptr;
+  if (!th) return lazy::on_fault(addr);
+  call_enter(th, uc);
+  const bool fetched = lazy::on_fault(addr);
+  const int32_t was = __atomic_exchange_n(&th->call_state, 0, __ATOMIC_SEQ_CST);
+  if (was == 2 || load(&th->suspend_count) > 0) park(th, uc);
+  th->in_call = nullptr;
+  return fetched;
+}
+
 }  // namespace
 
 void stop_if_suspended(ThreadHost* th, ucontext_t* uc) {
@@ -1695,7 +1708,7 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   // A part of the dyld cache not fetched yet: the store fetches it, and the access goes again.
   if (sig == SIGSEGV || sig == SIGBUS) {
     const int saved_errno = errno;
-    const bool fetched = lazy::on_fault(reinterpret_cast<uint64_t>(si->si_addr));
+    const bool fetched = fetch_fault(uc, reinterpret_cast<uint64_t>(si->si_addr));
     errno = saved_errno;
     if (fetched) return;
   }

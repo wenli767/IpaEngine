@@ -11,7 +11,8 @@
 // files and the cache is logged to store-use.log, a prefetch profile of what iOS used.
 //
 // The store's protocol, one request a connection: "need OFFSET LENGTH HOSTPATH\n" (decimal),
-// answered "ok\n" once the file has data in that range, or "err ERRNO\n".
+// answered "ok\n" once the file has data in that range, or "err ERRNO\n". "ahead NAME\n" starts
+// fetching what a kind of program uses (NAME.profile beside the root), answered at once.
 #pragma once
 #include <cstdint>
 
@@ -20,6 +21,8 @@ namespace idroid::lazy {
 // Checks for the store's socket; called before the cache is mapped.
 void start();
 bool enabled();
+// This process becomes the program: a web view's process has the store fetch what web pages use.
+void exec(const char* path);
 // Record mode: the cache's pages with data are covered too. Called before the first program
 // runs, once its thread can take faults.
 void record_cache();

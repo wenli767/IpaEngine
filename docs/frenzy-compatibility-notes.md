@@ -13,7 +13,7 @@ This is a troubleshooting record from hands-on tests, not a claim that the liste
 - **IpaEngine builds tested:** **v0.1.0** and the official upstream **v0.2.0** release.
 - **Comparison:** Full **iDroid** was subsequently run on Android with the same app. The exact device and installed iDroid build were not independently reconfirmed for that test.
 
-**Important repository-state distinction:** This fork's `main` was inspected on 2026-12-24 at commit `858da02a13c46376c589b3934aad77fd77b29bd2` (2026-12-23). It **predates upstream v0.2.0**: `overlay/kernel/prealloc.cpp` is absent here, and the old `overlay/kernel/bsd.cpp` does not show the upstream `F_PREALLOCATE` implementation. Testing the official v0.2.0 APK does **not** mean this fork already contains its fix.
+**Repository state:** This fork originally pointed to commit `858da02a13c46376c589b3934aad77fd77b29bd2`, which predated upstream v0.2.0. On 2026-12-24, the official **v0.2.0 source** was merged into the fork, preserving this troubleshooting document. That brings in the upstream `F_PREALLOCATE` implementation; it does **not** mean Frenzy now works end-to-end.
 
 ## Outcomes by runtime
 
@@ -80,7 +80,7 @@ printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env
 1. **Frenzy under IpaEngine:** Why does the v0.2.0 introduction register a tap but fail to transition? Correlate its event with targeted logs; compare services and behavior to full iDroid. Do not assume any listed Core ML, notification, preferences, or graphics warning is causal.
 2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
 3. **Evidence for upstream:** Add a concise v0.2.0 update and a redacted log bundle/screen recording to **existing [issue #1](https://github.com/Ma7moud3ly/IpaEngine/issues/1)**. A new issue is not needed for the same Frenzy failure. Detailed-logging UX may be suggested briefly in the comment.
-4. **Source synchronization:** If development on this fork is intended, bring in upstream v0.2.0 separately. **No source code or dependencies were changed as part of this note.**
+4. **Source synchronization:** Upstream **v0.2.0** is merged into this fork. No unsuccessful experimental code changes were added in this merge; this note remains historical testing evidence.
 
 ## References
 
