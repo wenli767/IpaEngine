@@ -83,14 +83,14 @@ final class FetchProgress {
     private boolean failed;  // at the last look
     private boolean shown;   // iOS's app is on screen, no start screen
 
-    private FetchProgress(Activity a) {
+    private FetchProgress(Activity a, PerformanceOverlay performance) {
         activity = a;
-        badge = new FetchBadge(a);
+        badge = new FetchBadge(a, performance);
     }
 
     /** Starts watching the store for `a` until stop. */
-    static FetchProgress attach(Activity a) {
-        FetchProgress p = new FetchProgress(a);
+    static FetchProgress attach(Activity a, PerformanceOverlay performance) {
+        FetchProgress p = new FetchProgress(a, performance);
         p.main.postDelayed(p.tick, FIRST_LOOK_MS);
         return p;
     }

@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.2-preload]
+    branches: [work/v0.3.3-performance]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -117,7 +117,7 @@ jobs:
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          export VERSION_NAME="0.3.2-test.$(git rev-parse --short HEAD)"
+          export VERSION_NAME="0.3.3-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
           if [ "$VERSION_CODE" -le 103000 ]; then
             echo "::error::Version code must exceed the previously signed v0.2 series"
@@ -147,7 +147,7 @@ jobs:
               exit 1
             }
           fi
-          grep -Fq "versionName='0.3.2-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionName='0.3.3-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
           grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build

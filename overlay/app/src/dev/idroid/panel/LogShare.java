@@ -50,6 +50,8 @@ final class LogShare {
                     + "\n- Selected keyboard mode: " + new String[]{"standard", "number pad", "speech services"}[NumberPad.mode(c)]
                     + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
                     + "\n- iOS preload selected: " + LazyStore.preload(c)
+                    + "\n- Performance overlay selected: " + PerformanceOverlay.enabled(c)
+                    + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
@@ -60,6 +62,16 @@ final class LogShare {
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
+    }
+
+    // The kernel records the booted resolution and scale. The selected setting may have changed since.
+    private static String displayMode(File home) {
+        File marker = new File(home, "display-mode");
+        if (marker.length() > 48) return "unknown";
+        for (String line : Kernel.lines(marker)) {
+            if (line.matches("[0-9]+x[0-9]+@[0-9]+( island)?")) return line;
+        }
+        return "unknown";
     }
 
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.

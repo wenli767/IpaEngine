@@ -94,6 +94,9 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        ui.switchRow(g, getString(R.string.settings_performance),
+                getString(R.string.settings_performance_detail), PerformanceOverlay.enabled(this),
+                (button, checked) -> PerformanceOverlay.setEnabled(this, checked));
         boolean preload = LazyStore.preload(this);
         ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
                 v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)

@@ -29,11 +29,13 @@ final class FetchBadge {
     private static final long FADE_MS = 200;
 
     private final Activity activity;
+    private final PerformanceOverlay performance;
     private long first = -1, last, startedAt, grewAt;
     private LinearLayout view;
     private TextView text;
 
-    FetchBadge(Activity a) {
+    FetchBadge(Activity a, PerformanceOverlay performance) {
+        this.performance = performance;
         activity = a;
     }
 
@@ -81,10 +83,15 @@ final class FetchBadge {
     private void show(String says) {
         if (view == null) build();
         text.setText(says);
+        // Both views are top-centred. Recheck after insets, rotation or a change in text size.
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+        int margin = top();
+        if (params.topMargin != margin) {
+            params.topMargin = margin;
+            view.requestLayout();
+        }
         if (view.getTag() != null) return;
         view.setTag(this);  // shown
-        ((FrameLayout.LayoutParams) view.getLayoutParams()).topMargin = top();
-        view.requestLayout();
         view.setVisibility(View.VISIBLE);
         view.animate().alpha(1).setDuration(FADE_MS).withEndAction(null);
     }
@@ -122,6 +129,7 @@ final class FetchBadge {
                     WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top
                     : insets.getStableInsetTop();
         }
-        return bar + new Ui(activity).dp(6);
+        if (performance.isShown()) bar = Math.max(bar, performance.getBottom());
+        return bar + Math.round(6 * activity.getResources().getDisplayMetrics().density);
     }
 }
