@@ -6,9 +6,9 @@
 
 1. Open the private `ipaengine-github-signing-secret.txt` file supplied with the implementation. **Select all and copy its only line**. Keep this file privately as a backup; never post it in a GitHub issue, commit, public artifact or chat message.
 2. Open [this repository's GitHub Actions secrets settings](https://github.com/wenli767/IpaEngine/settings/secrets/actions) → **New repository secret**. Name it `TEST_SIGNING_BUNDLE`, paste the copied line as its value, and save. **No other secrets or repository variables are needed.**
-3. To obtain an installable APK, open [Experimental APK workflow](https://github.com/wenli767/IpaEngine/actions/workflows/build.yml) → **Run workflow**, choose the intended trusted development branch, and run. Download the test artifact after both jobs pass.
+3. The owner completed this one-time step on **December 27, 2026**. [GitHub Actions confirmed the secret and pinned certificate](https://github.com/wenli767/IpaEngine/actions/runs/52083286337); [the first persistently signed test APK also passed](https://github.com/wenli767/IpaEngine/actions/runs/52083672843). **No more signing setup is required.** New trusted v0.2.2 branch pushes build automatically; [Experimental APK workflow](https://github.com/wenli767/IpaEngine/actions/workflows/build.yml) may also be run manually on the intended development branch.
 
-PR checks run normally but never upload disposable-key APKs. Manual builds always use the **same** `TEST_SIGNING_BUNDLE` and compare the actual APK signing certificate to the public, pinned certificate SHA-256 value. Do not change the secret or fingerprint on later versions; the branch's `versionCode` must also increase. The workflow does not publish official releases or tags.
+PR checks never upload disposable-key APKs. Trusted pushes/manual builds reuse the **same** `TEST_SIGNING_BUNDLE` and compare the actual APK signing certificate to the pinned SHA-256 value. The Actions `versionCode` now grows with the workflow run number. Keep the private one-line file as a backup. The workflow creates test artifacts, **not** official releases or tags.
 
 ## Previous APK cannot be updated by a different certificate
 
