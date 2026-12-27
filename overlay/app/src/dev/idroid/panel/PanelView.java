@@ -1798,6 +1798,15 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             default: fingerX[finger] = u;      fingerY[finger] = v;      break;
         }
         link.touch(nanos, finger, phase, fingerX[finger], fingerY[finger], touchMode != MacTouchMode.TOUCHSCREEN);
+        // Deliberately only DOWN/UP/CANCEL: never log coordinates or MOVE histories.
+        // This is evidence of a host forwarding attempt, NOT an iOS-app callback.
+        if (!mac && !watch) {
+            String boundary = phase == PanelLink.DOWN ? "down"
+                    : phase == PanelLink.UP ? "up"
+                    : phase == PanelLink.CANCEL ? "cancel" : null;
+            if (boundary != null)
+                ExperimentalLogs.markHostTouch(Kernel.home(getContext()), boundary, Kernel.generation());
+        }
     }
 
     // ---- Android's back ----
