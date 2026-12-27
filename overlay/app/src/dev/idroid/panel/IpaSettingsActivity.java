@@ -100,6 +100,39 @@ public final class IpaSettingsActivity extends Activity {
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
         ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
 
+        // Each selection remains opt-in and is applied by fwprep at the next iOS boot.
+        g = ui.card(body, getString(R.string.ipa_experimental_services));
+        int[] order = {2, 3, 1, 4, 0};
+        for (int index : order) {
+            String id = ExperimentalPrefs.IDS[index];
+            String name = ExperimentalPrefs.LABELS[index];
+            boolean on = ExperimentalPrefs.on(this, id);
+            String summary = on ? ExperimentalPrefs.registered(this, id) : "Off";
+            ui.row(g, name, summary, v -> {
+                ExperimentalPrefs.set(this, id, !on);
+                Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
+                render();
+            });
+        }
+        ui.row(g, getString(R.string.ipa_experimental_reset),
+                getString(R.string.ipa_experimental_reset_detail), v -> confirmResetExperiments());
+
+        g = ui.card(body, getString(R.string.ipa_experimental_diagnostics));
+        boolean logging = ExperimentalPrefs.logging(this);
+        ui.row(g, getString(R.string.ipa_experimental_logging),
+                logging ? "On — " + ExperimentalLogs.status(Kernel.home(this)) : "Off",
+                v -> {
+                    ExperimentalPrefs.logging(this, !logging);
+                    Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
+                    render();
+                });
+        ui.row(g, getString(R.string.ipa_experimental_target),
+                ExperimentalPrefs.target(this), v -> chooseDiagnosticApp());
+        ui.row(g, getString(R.string.ipa_experimental_export),
+                getString(R.string.ipa_experimental_export_detail), v -> shareLogs());
+        ui.row(g, getString(R.string.ipa_experimental_clear),
+                getString(R.string.ipa_experimental_clear_detail), v -> confirmClearDiagnostics());
+
         g = ui.card(body, getString(R.string.ipa_settings_about));
         versionRow(g);
         ui.row(g, getString(R.string.ipa_settings_upstream, getString(R.string.upstream_version)), UPSTREAM.substring("https://".length()),
@@ -194,8 +227,72 @@ public final class IpaSettingsActivity extends Activity {
                 .show();
     }
 
+    private void confirmResetExperiments() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ipa_experimental_reset)
+                .setMessage(R.string.ipa_experimental_reset_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    ExperimentalPrefs.reset(this);
+                    Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
+                    render();
+                }).show();
+    }
+
+    /** IpaApps.list parses guest bundles; run it off the UI thread. */
+    private void chooseDiagnosticApp() {
+        Toast.makeText(this, R.string.ipa_experimental_loading, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            java.util.List<IpaApps.App> apps = IpaApps.list(getApplicationContext());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (apps.isEmpty()) {
+                    Toast.makeText(this, R.string.ipa_experimental_no_apps, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] names = new String[apps.size()];
+                for (int i = 0; i < apps.size(); ++i)
+                    names[i] = apps.get(i).name + " (" + apps.get(i).program + ")";
+                ui.choose(getString(R.string.ipa_experimental_target), names, -1, which -> {
+                    if (which < 0 || which >= apps.size()) return;
+                    String program = apps.get(which).program;
+                    if (program == null || program.isEmpty()) {
+                        Toast.makeText(this, R.string.ipa_experimental_no_program, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    ExperimentalPrefs.target(this, program);
+                    Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
+                    render();
+                });
+            });
+        }, "ipa-app-list").start();
+    }
+
+    private void confirmClearDiagnostics() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ipa_experimental_clear)
+                .setMessage(R.string.ipa_experimental_clear_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    if (!ExperimentalLogs.clear(Kernel.home(this))) {
+                        Toast.makeText(this, R.string.ipa_experimental_stop_first, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    render();
+                }).show();
+    }
+
     /** Collects the logs' ZIP on a thread, then opens the share sheet. */
     private void shareLogs() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ipa_experimental_export)
+                .setMessage(R.string.ipa_experimental_privacy)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> collectLogs())
+                .show();
+    }
+
+    private void collectLogs() {
         Toast.makeText(this, R.string.ipa_settings_collecting, Toast.LENGTH_SHORT).show();
         android.content.Context app = getApplicationContext();
         new Thread(() -> {
