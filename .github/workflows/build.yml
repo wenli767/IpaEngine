@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.2.2-transition]
+    branches: [work/v0.2.3-posttap]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -48,15 +48,18 @@ jobs:
       - name: slim's tests
         working-directory: tools/slim
         run: go test ./...
-      - name: Bounded trace and ZIP stress test
+      - name: Bounded trace and two-lane diagnostics tests
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/trace-classes"
           javac -d "$RUNNER_TEMP/trace-classes" \
             tests/experimental/android/util/Log.java \
             overlay/app/src/dev/idroid/panel/ExperimentalLogs.java \
-            tests/experimental/ExperimentalLogsTest.java
+            overlay/app/src/dev/idroid/panel/PostTapTimeline.java \
+            tests/experimental/ExperimentalLogsTest.java \
+            tests/experimental/PostTapTimelineTest.java
           java -cp "$RUNNER_TEMP/trace-classes" dev.idroid.panel.ExperimentalLogsTest
+          java -cp "$RUNNER_TEMP/trace-classes" dev.idroid.panel.PostTapTimelineTest
 
   build:
     needs: test
@@ -115,8 +118,12 @@ jobs:
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          export VERSION_NAME="0.2.2-test.$(git rev-parse --short HEAD)"
+          export VERSION_NAME="0.2.3-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
+          if [ "$VERSION_CODE" -le 100010 ]; then
+            echo "::error::Version code must exceed the previously signed v0.2.2 APK"
+            exit 1
+          fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
 
