@@ -64,9 +64,17 @@ A user-supplied private ZIP collected at approximately 03:00 local device time s
 - Bounded trace: 25,337,271 raw bytes from 02:57:57 to 03:00:13; `truncated=false`, `writeFailed=false`. The exported ZIP includes 28 timestamped host markers (**14 matching touch down/up pairs**) between **02:59:53.754 and 03:00:09.347**. These establish Android→guest **forwarding attempts only**, not actual digitizer delivery or a Frenzy tap handler call.
 - `AppProduction` executed at approximately **02:59:08** and was alive during the recorded taps. It looked up audio and haptic services at approximately **02:59:54**, after the first recorded tap; causation is unverified. Guest timeline shows process **exit status 0** around **03:00:12**; Android records `StopRuntime → Kernel.restart` around **03:00:13**. No Frenzy crash was confirmed; these lifecycle events are compatible with a user-initiated runtime restart.
 - Google Utilities reported **`NSURLErrorDomain -1200`** (TLS peer-trust failure while connecting to an analytics endpoint) around **02:59:37**. A UIKit **`Unbalanced calls to begin/end appearance transitions`** warning for `LaunchPlaceholderViewController` occurred at about the same time. **Both predate the first captured touch by ~16 seconds**; neither is a demonstrated cause of the Continue stall. Earlier v0.2.1 with services enabled had instead reported a **`-1004`** network error, not a controlled comparison.
-- This archive does not prove which on-screen view was visible or whether Frenzy advanced; those outcomes still require explicit owner observation. No direct guest digitizer/handler acknowledgment exists in these markers.
+- **Owner follow-up confirmed:** on this v0.2.2 test, Frenzy's Continue screen **visibly responds to the touch and haptic feedback occurs, but the screen does not advance**. This owner observation is stronger than host touch forwarding alone. However the archive contains no direct guest handler completion or in-scene navigation record.
 
 **Next discriminating check:** Preserve this all-off baseline; capture the same `0.2.2` build with one controlled changed variable (all-on experimental services) **only if needed**, verifying fresh session timestamps. Prioritize a narrow guest digitizer/scene-boundary trace over speculative service, GPU, or TLS changes. Report last confirmed boundary rather than claiming a root cause.
+
+## v0.2.3 — equal-priority network and presentation diagnostics (build verified)
+
+The [v0.2.3 evidence audit](v0.2.3-evidence-audit.md) shows that existing network `-1200` and UIKit appearance warnings **predate** the first recorded Continue tap, and no app-attributed post-tap network failure or internal navigation result was observed. Accordingly, v0.2.3 makes **no speculative functional fix**.
+
+[Signed APK run #52087286892](https://github.com/wenli767/IpaEngine/actions/runs/52087286892) passed native/Java build, bounded trace export and a focused two-lane classification/privacy test. It produced `0.2.3-test.4a7239e` (code `100012`) signed with the existing v0.2.2 permanent certificate. The new ZIP adds `experimental/post-tap-timeline.txt`, correlating host touch with guest network-error/service evidence and opt-in `ipa-board` scene/foreground markers. A missing scene event does **not** prove missing UIKit navigation; service lookups are **not** proof of successful network requests.
+
+**Device testing remains outstanding.** The next authorized step is one install-over-v0.2.2 check that preserves iOS data, followed by one fresh Continue tap and private ZIP export. Do not recommend uninstalling, changing TLS security or broad VPN/firewall settings to force a result.
 
 ## Obtaining detailed logs
 
