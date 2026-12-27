@@ -21,6 +21,7 @@ public final class ExperimentalLogsTest {
         Process p = new ProcessBuilder("sh", "-c",
                 "printf START_MARKER; head -c 125829120 /dev/zero; printf END_MARKER").start();
         ExperimentalLogs.capture(home, p);
+        for (int i = 0; i < 900; i++) ExperimentalLogs.markHostTouch(home, "up", 7);
         if (p.waitFor() != 0) throw new AssertionError("producer failed");
         for (int i = 0; i < 200 && !ExperimentalLogs.hasFrozen(home); i++)
             Thread.sleep(50);
@@ -36,7 +37,7 @@ public final class ExperimentalLogsTest {
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             ExperimentalLogs.writeZip(zip, home);
         }
-        boolean start = false, end = false, truncated = false;
+        boolean start = false, end = false, truncated = false, hostMarker = false;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             ZipEntry e;
             while ((e = zip.getNextEntry()) != null) {
@@ -48,16 +49,26 @@ public final class ExperimentalLogsTest {
                     end = new String(data, Math.max(0, data.length - 128),
                             Math.min(128, data.length), StandardCharsets.UTF_8)
                             .contains("END_MARKER");
+                } else if (e.getName().equals("experimental/host-touch-events.txt")) {
+                    String events = new String(data, StandardCharsets.UTF_8);
+                    hostMarker = data.length <= (64 << 10) && events.contains("host_forward_attempt=touch-up")
+                            && events.contains("monotonic_ms=") && events.contains("guest_receipt=unobserved")
+                            && events.contains("earlier_host_events_rotated=true");
                 } else if (e.getName().equals("experimental/session.txt")) {
                     truncated = new String(data, StandardCharsets.UTF_8).contains("truncated=true");
                 }
                 zip.closeEntry();
             }
         }
-        if (!start || !end || !truncated)
-            throw new AssertionError("missing startup, tail or truncation evidence: " + start + " " + end + " " + truncated);
+        if (!start || !end || !truncated || !hostMarker)
+            throw new AssertionError("missing startup, tail, marker or truncation evidence: " + start + " " + end + " " + truncated + " " + hostMarker);
+        if (ExperimentalLogs.prepare(home, "AppProduction", "accounts"))
+            throw new AssertionError("frozen capture should block a new session");
         if (!ExperimentalLogs.clear(home) || ExperimentalLogs.hasFrozen(home))
             throw new AssertionError("clear did not remove saved session");
-        System.out.println("Bounded experimental diagnostics: PASS (>120 MiB, startup+tail, ZIP, clear)");
+        if (!ExperimentalLogs.prepare(home, "AppProduction", "accounts"))
+            throw new AssertionError("fresh capture should start after clearing");
+        ExperimentalLogs.abandon(home);
+        System.out.println("Bounded experimental diagnostics: PASS (>120 MiB, host event rotation, ZIP, reset)");
     }
 }
