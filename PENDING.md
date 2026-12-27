@@ -1,10 +1,10 @@
 # IPAEngine fork — current handoff
 
-**Status (2026-12-27):** Documentation and technical review only. **v0.2.1 is not implemented or released.** The fork's v0.2.0 source baseline was merged at `5bf7c48c53803c3a44c30a68040a364d55e5d90e`. No v0.2.1 application changes or S20 verification are established.
+**Status (2026-12-27):** The v0.2.1 plan has been revised and all four Technical Review findings are **resolved at the planning level**. **v0.2.1 is not implemented, installed or released.** The fork's source baseline remains upstream IPAEngine v0.2.0 merged at `5bf7c48c53803c3a44c30a68040a364d55e5d90e`; no S20 tests of v0.2.1 exist.
 
 ## Next action
 
-**Plan revision (implementer or owner-authorized agent):** Resolve the four **Major / Open** findings in [v0.2.1 Technical Review](docs/v0.2.1-technical-review.md) with one integrated update of the [v0.2.1 implementation plan](docs/v0.2.1-implementation-plan.md), without expanding the agreed feature scope. Then implement on a working branch and verify source, APK and actual S20 behavior before release. Do not mark issues resolved based on source review alone.
+**Implementation (owner-assigned developer/agent):** Follow the updated [v0.2.1 implementation plan](docs/v0.2.1-implementation-plan.md) on a working branch, starting with **side-by-side package/signing/update safety and the exact S20 baseline**. Then implement the validated five-service `fwprep` interface and bounded diagnostics, build one signed fork APK, test on the S20, and present the verified evidence for owner release approval. The [Technical Review](docs/v0.2.1-technical-review.md) is closed **for planning only**. Do not announce a Frenzy fix or tag a release based on documents or build success alone.
 
 ## Current scope
 
