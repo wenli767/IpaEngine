@@ -36,6 +36,20 @@ In the iDroid test, Safari successfully loaded `https://example.com`, establishi
 
 **Integration:** The v0.3 source copy is **not** an update-compatible experimental fork APK. Existing experimental branches and [v0.2.4 service-manager plan](../docs/v0.2.4-implementation-plan.md) are preserved separately and should be rebased/reconciled only after a verified baseline. Preserve iOS data.
 
+## Official v0.3.0 — private Dec 27 11:38 keyboard recording reviewed
+
+**Source:** owner's private `idroid-logs-20261227-113831-…zip` (not committed). `device.txt` confirms **iDroid/IpaEngine 0.3.0**, Galaxy S20 / Android 13 and per-app recording for Frenzy. Recording includes `--only AppProduction,YapExperience`, **not InputUI**. Capture approximately **11:37:38–11:38:30 CST**, exported after leaving Frenzy.
+
+**Confirmed:**
+- `ipa-board.log` launches its keyboard arbiter and reports **`keys go to pid 45 ... yes`** (Frenzy's `AppProduction`); app reaches scene content state **2**. The guest trace has XPC communication with **`com.apple.UIKit.KeyboardManagement.hosted`** and an **`InputUI.keyboard` KeyboardInputScene** identity. This proves initial keyboard arbitration/scene communication, **not that the keyboard stayed visible or input events were correctly applied**.
+- Android `MainActivity` retained window focus between **11:37:37.807** and **11:38:28.585**, the latter coinciding with navigating back to the Home screen. Several host touch pairs occurred in the meantime. No clear `AppProduction` process exit or included crash report.
+- `store.log` reports the new **keyboard** prefetch completed with **23 ranges, 2 batches, 0 failed**; the `store-fetch.log` was last written at about **11:21**, before this session. No current-session keyboard resource-fetch failure is demonstrated. Earlier unrelated lazy-store failures exist, so this is not proof that every needed keyboard asset is present.
+- An unattributed `AppProduction` **`XPC connection invalidated`** message appeared at **11:38:15**. The connection target is not named; **cannot link it to keyboard teardown**. Other preexisting CoreTelephony, Core ML/IOSurface and appearance warnings occur but have no proven keyboard causal link.
+
+**Critical visibility gaps:** `ikernel.log` was **71,364,353 bytes** in the original; its ZIP export contains first 16 MiB plus last 32 MiB with the explicit marker **`[21032705 of 71364353 bytes are left out here]`**. That **21,032,705-byte middle hole may contain the moment the keyboard disappears**. More importantly, the official per-app `Record logs` option traces `AppProduction,YapExperience` only, and therefore cannot directly reveal whether `InputUI` crashed, was killed under the Android child-process limit, or lost its hosted scene. No actual keyboard failure timestamp is independently established.
+
+**Decision / next discriminating instrumentation:** Do **not** blame missing `profiled`, the phone-network errors, missing keyboard assets, or the single unidentified XPC invalidation. Next trace should cover **InputUI process launch/exit plus keyboard-host scene/focus lifetime**, alongside a low-volume `AppProduction` milestone. Avoid another 70 MB full-app syscall capture: use targeted event-based instrumentation or a short, capped process/scene capture with no middle gap. Preserve the official v0.3 install/data, avoid public raw ZIP upload, and verify the **real** disappearance on-device before claiming any fix. The current v0.2.4 service-manager planning branch remains deferred.
+
 ## v0.1.0: reproducible preallocation failure
 
 Targeted guest syscall tracing captured four failures of Darwin `fcntl` command **`0x2a` / 42 (`F_PREALLOCATE`)**, each returning **`EINVAL` (errno 22)**:
