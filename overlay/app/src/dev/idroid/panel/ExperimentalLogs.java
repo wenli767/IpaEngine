@@ -11,8 +11,8 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Date;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
@@ -28,11 +28,13 @@ final class ExperimentalLogs {
     private static final long HEAD = 16L << 20, TAIL = 48L << 20;
     private static final long MIN_FREE = 192L << 20;
     private static final long HOST_EVENT_CAP = 64L << 10;
-    private static final ExecutorService HOST_EVENTS = Executors.newSingleThreadExecutor(task -> {
+    // Bounded queue: excessive input may drop old markers but cannot grow memory unbounded.
+    private static final ThreadPoolExecutor HOST_EVENTS = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2048), task -> {
         Thread t = new Thread(task, "ipa-host-events");
         t.setDaemon(true);
         return t;
-    });
+    }, new ThreadPoolExecutor.DiscardOldestPolicy());
     private static volatile boolean capturing;
     private static volatile long currentBytes;
 
