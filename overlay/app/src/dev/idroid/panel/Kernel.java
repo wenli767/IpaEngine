@@ -325,7 +325,11 @@ final class Kernel {
                     .redirectErrorStream(true);
             if (!detailed) builder.redirectOutput(new File(home, "ikernel.log"));
             process = builder.start();
-            if (detailed) ExperimentalLogs.capture(home, process);
+            if (detailed) {
+                ExperimentalLogs.capture(home, process);
+                Log.i(TAG, "IPA-HOST-TIMELINE monotonic_ms=" + (System.nanoTime() / 1000000L)
+                        + " boot=" + thisBoot + " launchd_started=true guest_app_started=unobserved");
+            }
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
                 boot.child = process;
