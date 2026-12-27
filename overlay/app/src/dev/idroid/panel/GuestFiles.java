@@ -47,6 +47,11 @@ final class GuestFiles {
     private GuestFiles() { }
 
     static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) {
+        install(c, root, enableCamera, enableSileo, islandFill, false);
+    }
+
+    static void install(Context c, File root, boolean enableCamera, boolean enableSileo,
+                        boolean islandFill, boolean safe) {
         LazyStore.start(c, root);
         Device device = Device.current(c);
         if (device == Device.MAC) {
@@ -74,7 +79,7 @@ final class GuestFiles {
         // With the launch daemons of the bootstrap's packages where that setting is on: a
         // boot without it (off, or a safe boot) runs none of them.
         daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root),
-                device == Device.PHONE ? (islandFill ? "yes" : "no") : null);
+                device == Device.PHONE ? (islandFill ? "yes" : "no") : null, safe);
         shallowFramebuffer(root);
         timeZone(root, device);
         registry(c, root);
@@ -434,6 +439,10 @@ final class GuestFiles {
      * present) and changes nothing where it is current, so it runs before every boot.
      */
     private static void daemonJobs(Context c, File root, boolean packages, String islandFill) {
+        daemonJobs(c, root, packages, islandFill, false);
+    }
+
+    private static void daemonJobs(Context c, File root, boolean packages, String islandFill, boolean safe) {
         if (!new File(root, "System/Library/xpc/launchd.plist").exists()
                 && !new File(root, "System/Library/xpc/launchd.plist.orig").exists()) return;
         try {
@@ -445,6 +454,10 @@ final class GuestFiles {
             java.util.List<String> command = new java.util.ArrayList<>(
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
             if (packages) command.add("-packages");
+            if (Device.current(c) == Device.PHONE) {
+                command.add("-experimental-services");
+                command.add(safe ? "" : ExperimentalPrefs.selected(c));
+            }
             if (islandFill != null) {
                 command.add("-island-fill");
                 command.add(islandFill);
