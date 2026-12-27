@@ -1,6 +1,6 @@
 # Frenzy compatibility investigation (IpaEngine and iDroid)
 
-**Recorded:** 2026-12-24. **Status:** Frenzy is not confirmed usable in IpaEngine; a later iDroid test reaches account verification but completion remains unverified.
+**Recorded:** 2026-12-24; updated December 27, 2026. **Status:** Official IpaEngine v0.3.0 reportedly advances Frenzy beyond Continue to phone-number entry, but the on-screen keyboard disappears; account verification remains blocked. The previous iDroid test reached SMS-code entry, but no completed verification was established.
 
 This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
 
@@ -21,9 +21,20 @@ This is a troubleshooting record from hands-on tests, not a claim that the liste
 | --- | --- | --- |
 | **IpaEngine v0.1.0** | Frenzy launched and FrontBoard reported scene content state 2, but the visible app area stayed blank/white. | Launch progressed; UI never rendered usefully. |
 | **IpaEngine v0.2.0 (upstream release)** | Frenzy displayed its introductory **Flash Warning / Tap to Continue** screen. Tapping registered (haptic feedback) but did not advance. | Major improvement over the white screen, **not** a functioning app. No application crash was confirmed. |
+| **IpaEngine v0.3.0 (official upstream, owner report December 27)** | Frenzy advances past Continue into phone-number entry, but the iOS keyboard disappears while entering the number. | Progress over v0.2.x. No v0.3 diagnostic ZIP yet; keyboard focus, InputUI service, lazy-store assets, app validation and process faults remain competing explanations. |
 | **Full iDroid** | Frenzy launched, accepted a phone number, and advanced to an SMS verification-code screen; **Resend Code** was available. No code was confirmed received at the time of testing. | iDroid got farther through the app flow than IpaEngine. Account creation/login was **not** established. |
 
 In the iDroid test, Safari successfully loaded `https://example.com`, establishing **general outbound networking**. That does not prove that Frenzy's verification request reached its backend. A missing SMS may have been filtered as spam, but this was **not confirmed**.
+
+## Official v0.3.0 — Continue advances, phone-number keyboard disappears
+
+**Source verified:** [Official release v0.3.0](https://github.com/Ma7moud3ly/IpaEngine/releases/tag/v0.3.0), published December 27, 2026, at commit `70960304e824a29070440e5e31af3fe80ae77698`; exact source mirror in our fork [`upstream/v0.3.0`](https://github.com/wenli767/IpaEngine/tree/upstream/v0.3.0) and [draft integration PR #5](https://github.com/wenli767/IpaEngine/pull/5). The official release adds stored-in-app video/audio playback and prefetches number-keypad resources earlier on Wi-Fi. Those are plausible contributing changes but **cannot be identified as causes** without logs or a controlled test.
+
+**Owner-observed:** Frenzy now advances beyond the older Continue screen, reaches phone number entry, then the keyboard disappears while the number is being entered. Whether it disappears immediately upon focus, after digits, on validation, during iOS asset fetching, or because the InputUI process or app loses focus has **not been established**. Do not record or share the actual phone number in repo issues/docs.
+
+**One new diagnostic:** Official v0.3 includes [per-app Record logs](https://github.com/Ma7moud3ly/IpaEngine/blob/v0.3.0/docs/logging.md): Home → Frenzy menu (⋮) → Record logs → Record, reproduce the keyboard disappearance, then Stop and share. Analyze the resulting **private** ZIP for `AppProduction` and InputUI process state/crashes, KeyboardArbiter and BackBoard/scene focus, keyboard-layout asset fetch and any app-emitted errors around first disappearance. The log may not directly expose input focus and can include request contents; retain privately and disclose only redacted conclusions. No patch or APK rebuild is supported yet.
+
+**Integration:** The v0.3 source copy is **not** an update-compatible experimental fork APK. Existing experimental branches and [v0.2.4 service-manager plan](../docs/v0.2.4-implementation-plan.md) are preserved separately and should be rebased/reconciled only after a verified baseline. Preserve iOS data.
 
 ## v0.1.0: reproducible preallocation failure
 
