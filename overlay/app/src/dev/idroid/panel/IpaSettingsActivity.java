@@ -94,6 +94,16 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        boolean preload = LazyStore.preload(this);
+        ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
+                v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)
+                        .setMessage(R.string.ipa_preload_details)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(preload ? R.string.ipa_preload_disable : R.string.ipa_preload_enable, (d, w) -> {
+                            LazyStore.setPreload(this, !preload);
+                            Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                            render();
+                        }).show());
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());

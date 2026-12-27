@@ -95,6 +95,12 @@
     <string name="ipa_graphics_sharp">Sharp (3×)</string>
     <string name="ipa_graphics_fast">Fast (2×)</string>
     <string name="ipa_graphics_next">Applies the next time iOS starts</string>
+    <string name="ipa_preload">Preload iOS files</string>
+    <string name="ipa_preload_off">Off</string>
+    <string name="ipa_preload_on">On · unmetered start</string>
+    <string name="ipa_preload_enable">Turn on</string>
+    <string name="ipa_preload_disable">Turn off</string>
+    <string name="ipa_preload_details">When iOS starts on an unmetered connection, download missing parts of the emoji font and shared libraries in the background. This may reduce pauses in apps. Up to 64 MiB of files will be cached. Network usage varies. Turning this off keeps cached files and skips future preloads.</string>
     <string name="ipa_settings_stop">Stop iOS</string>
     <string name="ipa_settings_stop_detail">Ends iOS and closes the app to free its memory</string>
     <string name="ipa_settings_stop_confirm">iOS stops and the app closes. Installed apps and their data stay.</string>

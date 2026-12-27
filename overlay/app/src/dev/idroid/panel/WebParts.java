@@ -46,7 +46,7 @@ final class WebParts {
         }, "web-parts").start();
     }
 
-    private static void ask(File store, String profile) throws IOException {
+    static void ask(File store, String profile) throws IOException {
         try (LocalSocket s = new LocalSocket()) {
             s.connect(new LocalSocketAddress(store.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
             s.setSoTimeout(5000);

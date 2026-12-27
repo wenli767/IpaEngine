@@ -30,6 +30,14 @@ final class LazyStore {
 
     private LazyStore() { }
 
+    static boolean preload(Context c) {
+        return c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).getBoolean("preload", false);
+    }
+
+    static void setPreload(Context c, boolean on) {
+        c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).edit().putBoolean("preload", on).apply();
+    }
+
     static synchronized void start(Context c, File root) {
         File files = root.getParentFile();
         File sourceFile = new File(files, "store.source");
@@ -51,6 +59,24 @@ final class LazyStore {
             // ikernel looks for the socket when it maps the cache.
             for (int i = 0; i < 50 && !sock.exists() && running.isAlive(); i++) Thread.sleep(100);
             if (!sock.exists()) Log.w(TAG, "the lazy store did not start (files/store.log)");
+            else if (source.equals("ipsw") && Device.current(c) == Device.PHONE && preload(c)) {
+                // Start early, before the first scene needs a shared-cache page. Never hold up boot.
+                Context app = c.getApplicationContext();
+                new Thread(() -> {
+                    try {
+                        if (files.getUsableSpace() < (256L << 20)) {
+                            Log.i(TAG, "Skipping iOS preload because storage is low");
+                            return;
+                        }
+                        if (!profile(app, files, "interaction.profile")) return;
+                        android.net.ConnectivityManager cm = app.getSystemService(android.net.ConnectivityManager.class);
+                        if (cm == null || cm.getActiveNetwork() == null || cm.isActiveNetworkMetered()) return;
+                        WebParts.ask(sock, "interaction");
+                    } catch (IOException | SecurityException e) {
+                        Log.w(TAG, "Cannot request optional iOS preload", e);
+                    }
+                }, "ios-preload").start();
+            }
         } catch (IOException e) {
             Log.w(TAG, "cannot start the lazy store", e);
         } catch (InterruptedException e) {
@@ -59,16 +85,18 @@ final class LazyStore {
     }
 
     /** Puts this APK's list of that name in the app's files, unless it is there. */
-    private static void profile(Context c, File files, String name) {
+    private static boolean profile(Context c, File files, String name) {
         File file = new File(files, name);
         try (InputStream in = c.getAssets().open("ios/" + name)) {
             ByteArrayOutputStream list = new ByteArrayOutputStream();
             byte[] b = new byte[1 << 16];
             for (int n; (n = in.read(b)) > 0; ) list.write(b, 0, n);
-            if (file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), list.toByteArray())) return;
+            if (file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), list.toByteArray())) return true;
             Files.write(file.toPath(), list.toByteArray());
+            return true;
         } catch (IOException e) {
             Log.w(TAG, "no " + name, e);
+            return false;
         }
     }
 

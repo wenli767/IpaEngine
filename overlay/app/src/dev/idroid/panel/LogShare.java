@@ -49,6 +49,7 @@ final class LogShare {
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + "\n- Selected keyboard mode: " + new String[]{"standard", "number pad", "speech services"}[NumberPad.mode(c)]
                     + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
+                    + "\n- iOS preload selected: " + LazyStore.preload(c)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
