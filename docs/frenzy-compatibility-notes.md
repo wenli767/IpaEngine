@@ -56,6 +56,18 @@ There was evidence of successful network asset downloads as well. These messages
 
 The IpaEngine app-mode environment is deliberately smaller than full iDroid: [`docs/ipa-board.md`](ipa-board.md) documents the lack of an iOS Home Screen and notifications, and [`overlay/tools/fwprep/board.go`](../overlay/tools/fwprep/board.go) limits launched services. Its comments list `com.apple.usernotificationsd` among excluded services while `com.apple.cfprefsd.xpc.daemon` is retained. A `cfprefsd` connection error **does not by itself prove** the daemon was excluded. It is plausible that missing services or incompatible graphical/ML facilities matter to Frenzy, but no root cause has been isolated.
 
+## v0.2.2: actual Galaxy S20 trace (December 27, 2026)
+
+A user-supplied private ZIP collected at approximately 03:00 local device time shows **`0.2.2-test.6424ace` actually running** on Samsung SM-G981U1 / Android 13 with installed iOS firmware. This verifies on-device installation and diagnostic operation; it **does not prove** how the older `0.2.1` installation was replaced or whether its app data was retained. Do not commit the raw ZIP: it may contain sensitive URLs, identifiers and account material.
+
+- Experimental profile: **all five services off** (`requested=`, `registered=`). This is not an all-on comparison.
+- Bounded trace: 25,337,271 raw bytes from 02:57:57 to 03:00:13; `truncated=false`, `writeFailed=false`. The exported ZIP includes 28 timestamped host markers (**14 matching touch down/up pairs**) between **02:59:53.754 and 03:00:09.347**. These establish Android→guest **forwarding attempts only**, not actual digitizer delivery or a Frenzy tap handler call.
+- `AppProduction` executed at approximately **02:59:08** and was alive during the recorded taps. It looked up audio and haptic services at approximately **02:59:54**, after the first recorded tap; causation is unverified. Guest timeline shows process **exit status 0** around **03:00:12**; Android records `StopRuntime → Kernel.restart` around **03:00:13**. No Frenzy crash was confirmed; these lifecycle events are compatible with a user-initiated runtime restart.
+- Google Utilities reported **`NSURLErrorDomain -1200`** (TLS peer-trust failure while connecting to an analytics endpoint) around **02:59:37**. A UIKit **`Unbalanced calls to begin/end appearance transitions`** warning for `LaunchPlaceholderViewController` occurred at about the same time. **Both predate the first captured touch by ~16 seconds**; neither is a demonstrated cause of the Continue stall. Earlier v0.2.1 with services enabled had instead reported a **`-1004`** network error, not a controlled comparison.
+- This archive does not prove which on-screen view was visible or whether Frenzy advanced; those outcomes still require explicit owner observation. No direct guest digitizer/handler acknowledgment exists in these markers.
+
+**Next discriminating check:** Preserve this all-off baseline; capture the same `0.2.2` build with one controlled changed variable (all-on experimental services) **only if needed**, verifying fresh session timestamps. Prioritize a narrow guest digitizer/scene-boundary trace over speculative service, GPU, or TLS changes. Report last confirmed boundary rather than claiming a root cause.
+
 ## Obtaining detailed logs
 
 Ordinary **Share Logs** was insufficient for troubleshooting some early app startup events. During the investigation:
