@@ -243,6 +243,11 @@ final class ExperimentalLogs {
             }
             out.closeEntry();
         }
+        // Report categories/timing only; no raw endpoints, URLs, account data or
+        // misleading inference that a scene event proves an in-app navigation.
+        PostTapTimeline.writeZip(out, home, file(home, prefix + ".events"),
+                file(home, prefix + ".tail"),
+                frozen ? parseTotal(meta) : currentBytes, TAIL);
     }
 
     private static long parseTotal(File meta) {
