@@ -38,6 +38,9 @@ extern ssize_t read(int fd, void *buf, size_t n);
 extern ssize_t write(int fd, const void *buf, size_t n);
 extern int close(int fd);
 extern int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
+extern int snprintf(char *buf, size_t n, const char *fmt, ...);
+extern int access(const char *path, int mode);
+extern long lseek(int fd, long offset, int whence);
 extern int gettimeofday(void *tv, void *tz);
 extern unsigned notify_post(const char *name);
 extern unsigned notify_register_dispatch(const char *name, int *token, void *queue, void *handler);
@@ -57,6 +60,9 @@ extern int pthread_create(void **thread, const void *attr, void *(*start)(void *
 
 static const char kConfig[] = "/private/var/idroid/app-mode";
 static const char kLog[] = "/private/var/tmp/ipa-board.log";
+// Owned by the host diagnostic toggle. Never set by the normal app-mode boot.
+static const char kPosttapFlag[] = "/private/var/idroid/posttap-diagnostics-on";
+static const char kPosttapLog[] = "/private/var/tmp/ipa-board-posttap.log";
 static const char kOpen[] = "/private/var/idroid/app-open";
 static const char kBack[] = "/private/var/idroid/app-back";
 static const char kRebuild[] = "/private/var/idroid/ls-rebuild";
@@ -158,6 +164,27 @@ static void format(char *out, size_t cap, const char *fmt, ...) {
   __builtin_va_start(ap, fmt);
   vsnprintf(out, cap, fmt, ap);
   __builtin_va_end(ap);
+}
+
+// App-mode presentation boundaries only: not Frenzy's internal view-controller
+// navigation. Off unless the Android diagnostic capture prepared this guest flag.
+// The separate file is capped at 32 KiB, contains no app content or scene tokens,
+// and records a full wall-clock epoch for correlation with host touch markers.
+static void posttapPresentation(const char *event, long state) {
+  if (access(kPosttapFlag, 0) != 0) return;
+  struct { long sec; int usec; } tv;
+  if (gettimeofday(&tv, 0) != 0) return;
+  char buf[192];
+  long epochMs = tv.sec * 1000 + tv.usec / 1000;
+  int n = snprintf(buf, sizeof buf,
+                   "PT wall_epoch_ms=%ld lane=presentation event=%s state=%ld origin=ipa-board\n",
+                   epochMs, event, state);
+  if (n <= 0 || n >= (int)sizeof buf) return;
+  int fd = open(kPosttapLog, O_WRONLY | O_APPEND | O_CREAT, 0644);
+  if (fd < 0) return;
+  long length = lseek(fd, 0, 2);
+  if (length >= 0 && length + n <= 32768) write(fd, buf, (size_t)n);
+  close(fd);
 }
 
 // Runs fn(arg) on the main queue `ms` from now.
@@ -555,6 +582,7 @@ static void processRemoved(void *arg) {
   } else if (bundle && !g_waiting && M1(BOOL, bundle, "isEqualToString:", id, str(g_ident))) {
     id why = M0(id, M0(id, process, "exitContext"), "description");
     blog("app process removed: %s", why ? M0(const char *, why, "UTF8String") : "?");
+    posttapPresentation("app-process-removed", 1);
     appEnded();
   }
   M0(void, process, "release");
@@ -665,12 +693,17 @@ static void updateFocus(void *arg) {
 // FBSceneObserver, of the app's scene.
 static void sceneContentStateDidChange(id self, SEL cmd, id scene) {
   (void)self, (void)cmd;
-  if (scene == g_scene && M0(long, scene, "contentState") == kContentReady) g_drew = 1;
+  if (scene == g_scene) {
+    long state = M0(long, scene, "contentState");
+    posttapPresentation("frontboard-content-state", state);
+    if (state == kContentReady) g_drew = 1;
+  }
   onMain(0, updateFocus, 0);
 }
 
 static void clientDidConnect(id self, SEL cmd, id scene, id client) {
-  (void)self, (void)cmd, (void)scene, (void)client;
+  (void)self, (void)cmd, (void)client;
+  if (scene == g_scene) posttapPresentation("frontboard-client-connected", 1);
   onMain(0, updateFocus, 0);
 }
 
@@ -740,6 +773,7 @@ static void startKeyboard(void) {
 // Takes the ended app's scene off the display. Its next run gets a new one.
 static void dropScene(void) {
   if (!g_scene) return;
+  posttapPresentation("frontboard-scene-drop", 1);
   M1(void, g_scene, "removeObserver:", id, sceneObserver());
   M1(void, g_binder, "removeScene:", id, g_scene);
   if (M0(BOOL, g_scene, "isValid")) M0(void, g_scene, "invalidate");
@@ -821,12 +855,14 @@ static void showApp(void) {
     return;
   }
   M0(id, g_scene, "retain");
+  posttapPresentation("frontboard-scene-created", 1);
   if (sceneObserver()) M1(void, g_scene, "addObserver:", id, sceneObserver());
 
   if (!g_binder)
     g_binder = M2(id, M0(id, getClass("UIRootWindowScenePresentationBinder"), "alloc"),
                   "initWithPriority:displayConfiguration:", long, 0, id, display);
   M1(void, g_binder, "addScene:", id, g_scene);
+  posttapPresentation("frontboard-binder-add-requested", g_binder != 0);
   publishLayout(frame);
 
   M1(void, g_scene, "performUpdate:", id, (id)^(id s, id transition) {
@@ -835,6 +871,7 @@ static void showApp(void) {
     M1(void, context, "setIdentity:", id, process);
     if (can(transition, "setExecutionContext:")) M1(void, transition, "setExecutionContext:", id, context);
   });
+  posttapPresentation("frontboard-foreground-update-requested", 1);
   blog("app %s asked to the foreground", g_ident);
   g_launchedAt = nowMs();
   if (g_watched != g_app) {  // once an app, not once a run
