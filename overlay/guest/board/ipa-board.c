@@ -38,9 +38,6 @@ extern ssize_t read(int fd, void *buf, size_t n);
 extern ssize_t write(int fd, const void *buf, size_t n);
 extern int close(int fd);
 extern int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap);
-extern int snprintf(char *buf, size_t n, const char *fmt, ...);
-extern int access(const char *path, int mode);
-extern long lseek(int fd, long offset, int whence);
 extern int gettimeofday(void *tv, void *tz);
 extern unsigned notify_post(const char *name);
 extern unsigned notify_register_dispatch(const char *name, int *token, void *queue, void *handler);
@@ -166,24 +163,27 @@ static void format(char *out, size_t cap, const char *fmt, ...) {
   __builtin_va_end(ap);
 }
 
-// App-mode presentation boundaries only: not Frenzy's internal view-controller
-// navigation. Off unless the Android diagnostic capture prepared this guest flag.
-// The separate file is capped at 32 KiB, contains no app content or scene tokens,
-// and records a full wall-clock epoch for correlation with host touch markers.
+// App-mode presentation boundaries only: not Frenzy's internal navigation.
+// Use only symbols already linked by ipa-board's minimal libSystem stub.
+// Off unless the Android capture prepared this guest flag; per-process 32 KiB cap.
+static unsigned long g_posttapWritten;
 static void posttapPresentation(const char *event, long state) {
-  if (access(kPosttapFlag, 0) != 0) return;
+  int flag = open(kPosttapFlag, O_RDONLY);
+  if (flag < 0) return;
+  close(flag);
   struct { long sec; int usec; } tv;
   if (gettimeofday(&tv, 0) != 0) return;
   char buf[192];
   long epochMs = tv.sec * 1000 + tv.usec / 1000;
-  int n = snprintf(buf, sizeof buf,
-                   "PT wall_epoch_ms=%ld lane=presentation event=%s state=%ld origin=ipa-board\n",
-                   epochMs, event, state);
-  if (n <= 0 || n >= (int)sizeof buf) return;
+  format(buf, sizeof buf,
+         "PT wall_epoch_ms=%ld lane=presentation event=%s state=%ld origin=ipa-board\n",
+         epochMs, event, state);
+  size_t n = 0;
+  while (n < sizeof buf && buf[n]) n++;
+  if (!n || n >= sizeof buf || g_posttapWritten + n > 32768) return;
   int fd = open(kPosttapLog, O_WRONLY | O_APPEND | O_CREAT, 0644);
   if (fd < 0) return;
-  long length = lseek(fd, 0, 2);
-  if (length >= 0 && length + n <= 32768) write(fd, buf, (size_t)n);
+  if (write(fd, buf, n) == (ssize_t)n) g_posttapWritten += n;
   close(fd);
 }
 
