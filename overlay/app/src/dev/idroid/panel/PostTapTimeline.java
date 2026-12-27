@@ -206,13 +206,36 @@ final class PostTapTimeline {
 
     private static void range(Analyzer a, RandomAccessFile in, long from, long to,
                               boolean skipFirstPartialLine) throws IOException {
+        // Guest output can contain arbitrarily long binary/no-newline records.
+        // Read in chunks and discard lines over 2048 bytes instead of allocating
+        // a potentially 48 MiB String while exporting on a phone.
         in.seek(from);
-        if (skipFirstPartialLine && in.getFilePointer() < to) in.readLine();
-        while (in.getFilePointer() < to) {
-            String line = in.readLine();
-            if (line == null) break;
-            a.guest(line);
+        long left = to - from;
+        byte[] buffer = new byte[8192];
+        StringBuilder line = new StringBuilder(256);
+        boolean skip = skipFirstPartialLine, oversized = false;
+        while (left > 0) {
+            int n = in.read(buffer, 0, (int)Math.min(buffer.length, left));
+            if (n < 0) break;
+            left -= n;
+            for (int i = 0; i < n; i++) {
+                int b = buffer[i] & 255;
+                if (b == 10) {
+                    if (!skip && !oversized) a.guest(line.toString());
+                    skip = false;
+                    oversized = false;
+                    line.setLength(0);
+                } else if (!skip && !oversized) {
+                    if (b == 0 || line.length() >= 2048) {
+                        oversized = true;
+                        line.setLength(0);
+                    } else if (b != 13) {
+                        line.append((char)b);
+                    }
+                }
+            }
         }
+        // Discard any incomplete final line; the circular tail may be split.
     }
 
     static void writeZip(ZipOutputStream zip, File home, File host, File tail,
