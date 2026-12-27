@@ -6,7 +6,7 @@ Follow the owner's latest request. This repository is a lightweight Android iOS-
 
 1. Read [CHARTER.md](CHARTER.md) for purpose, boundaries and acceptance.
 2. Read [PENDING.md](PENDING.md) for the verified current state, blockers and **one next action**. Continue from that action unless the owner's current instruction supersedes it.
-3. For v0.2.1, read the [implementation plan](docs/v0.2.1-implementation-plan.md) and its [Technical Review](docs/v0.2.1-technical-review.md). The review's major findings remain open until deliberately resolved; **the agreed v0.2.1 scope requires plan corrections before implementation**.
+3. For v0.2.1, read the revised [implementation plan](docs/v0.2.1-implementation-plan.md) and its [Technical Review](docs/v0.2.1-technical-review.md). The four major findings were resolved **in the plan**; implementation and S20 verification are still pending. Treat the plan's signing, logging and test gates as requirements, not completed work.
 4. Consult the actual source and [structure](docs/structure.md), [overlay/build rules](docs/overlay.md) and [Frenzy observations](docs/frenzy-compatibility-notes.md) as needed. For changes to iDroid-owned files, use the project's `overlay/` and `overlay.lock` machinery rather than editing `upstream/idroid/` directly.
 5. Apply [Hedwig's Library](https://github.com/wenli767/Hedwigs-Library) `AGENTS.md` and relevant general/coding guidance **when accessible**. If a named source is unavailable, state that rather than claiming it was read. Reuse unchanged content within the same task.
 
