@@ -119,9 +119,13 @@ public final class IpaSettingsActivity extends Activity {
 
         g = ui.card(body, getString(R.string.ipa_experimental_diagnostics));
         boolean logging = ExperimentalPrefs.logging(this);
+        File logHome = Kernel.home(this);
+        String loggingDetail = !logging ? "Off"
+                : ExperimentalLogs.isCapturing() ? "Recording — " + ExperimentalLogs.status(logHome)
+                : ExperimentalLogs.hasFrozen(logHome) ? "Not recording — export, clear and restart iOS"
+                : "Not recording — restart iOS to capture (free storage required)";
         ui.row(g, getString(R.string.ipa_experimental_logging),
-                logging ? (ExperimentalLogs.isCapturing() ? "On — " : "On next restart — ")
-                        + ExperimentalLogs.status(Kernel.home(this)) : "Off",
+                loggingDetail,
                 v -> {
                     ExperimentalPrefs.logging(this, !logging);
                     Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
@@ -279,11 +283,7 @@ public final class IpaSettingsActivity extends Activity {
                         Toast.makeText(this, R.string.ipa_experimental_stop_first, Toast.LENGTH_LONG).show();
                         return;
                     }
-                    // LogShare keeps up to two shared ZIPs in cache/logs.
-                    File[] archives = LogProvider.dir(this).listFiles();
-                    if (archives != null) for (File archive : archives)
-                        if (archive.getName().startsWith("idroid-logs-")
-                                && archive.getName().endsWith(".zip")) archive.delete();
+                    // Preserve exported ZIPs in cache; LogShare rotates them separately.
                     render();
                 }).show();
     }
