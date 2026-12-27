@@ -101,4 +101,23 @@
     <string name="install_copying">Copying the app</string>
     <string name="install_installed">Installed</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <!-- Opt-in experimental services and bounded diagnostics. -->
+    <string name="ipa_experimental_services">Experimental iOS Services</string>
+    <string name="ipa_experimental_reset">Reset to lightweight defaults</string>
+    <string name="ipa_experimental_reset_detail">Disable all experimental services and tracing</string>
+    <string name="ipa_experimental_reset_confirm">Turn off experimental services and detailed logging? Changes apply after iOS restarts; apps and their data stay.</string>
+    <string name="ipa_experimental_restart">Restart iOS to apply these changes</string>
+    <string name="ipa_experimental_diagnostics">Experimental Diagnostics</string>
+    <string name="ipa_experimental_logging">Detailed Logging</string>
+    <string name="ipa_experimental_target">Target app for detailed traps</string>
+    <string name="ipa_experimental_export">Export Diagnostics</string>
+    <string name="ipa_experimental_export_detail">Share ZIP including bounded startup and recent traces</string>
+    <string name="ipa_experimental_clear">Clear Diagnostics</string>
+    <string name="ipa_experimental_clear_detail">Delete only experimental trace captures</string>
+    <string name="ipa_experimental_clear_confirm">Delete the saved experimental trace data? Imported apps and iOS are not affected.</string>
+    <string name="ipa_experimental_stop_first">Stop iOS before clearing a running capture</string>
+    <string name="ipa_experimental_privacy">The ZIP may contain account identifiers, phone numbers, verification codes, URLs, or tokens. Review and redact it before sharing publicly.</string>
+    <string name="ipa_experimental_loading">Checking installed iOS apps…</string>
+    <string name="ipa_experimental_no_apps">Import an IPA before selecting a diagnostic target</string>
+    <string name="ipa_experimental_no_program">No executable was found for that app</string>
 </resources>
