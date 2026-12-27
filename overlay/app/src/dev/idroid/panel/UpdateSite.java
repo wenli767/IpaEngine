@@ -11,8 +11,8 @@ import java.net.URISyntaxException;
  * on a JVM.
  */
 final class UpdateSite {
-    static final String REPO = "Ma7moud3ly/IpaEngine";
-    static final String BETA_TAG = "beta";  // the pre-release apk.yml keeps at the latest beta build
+    static final String REPO = "wenli767/IpaEngine";
+    static final String BETA_TAG = "beta";  // not published by this experimental fork
     private static final String SITE = "https://github.com/" + REPO;
 
     private UpdateSite() { }
