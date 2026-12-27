@@ -1,5 +1,6 @@
 # Experimental APK builds only. No tag trigger or release publication.
-# PRs compile with a disposable debug key; trusted manual runs can use persistent TEST_KEYSTORE_* secrets.
+# PRs compile for verification only (never upload a disposable-key APK).
+# Downloadable APKs require the same persistent TEST_KEYSTORE_* secrets and TEST_CERT_SHA256 variable on every manual run.
 name: Experimental APK
 
 on:
@@ -55,6 +56,7 @@ jobs:
           java -cp "$RUNNER_TEMP/trace-classes" dev.idroid.panel.ExperimentalLogsTest
 
   build:
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -62,6 +64,26 @@ jobs:
         with:
           submodules: true
           fetch-depth: 0
+
+      - name: Require stable signing for installable APKs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TEST_KEYSTORE_BASE64: ${{ secrets.TEST_KEYSTORE_BASE64 }}
+          TEST_KEYSTORE_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+          TEST_KEY_ALIAS: ${{ secrets.TEST_KEY_ALIAS }}
+          TEST_KEY_PASSWORD: ${{ secrets.TEST_KEY_PASSWORD }}
+          TEST_CERT_SHA256: ${{ vars.TEST_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for var in TEST_KEYSTORE_BASE64 TEST_KEYSTORE_PASSWORD TEST_KEY_ALIAS TEST_KEY_PASSWORD TEST_CERT_SHA256; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing ${var}. Configure the permanent experimental keystore before producing an installable APK."
+              exit 1
+            fi
+          done
+          [[ "$TEST_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || {
+            echo '::error::TEST_CERT_SHA256 must be a 64-digit SHA-256 fingerprint'; exit 1;
+          }
 
       - name: iDroid's prebuilt parts
         run: |
@@ -85,20 +107,27 @@ jobs:
           SIGN_KEY_PASS: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
-          if [ -n "$TEST_KEYSTORE_BASE64" ]; then
-            export SIGN_KS=$RUNNER_TEMP/test-signing.jks
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            : "${TEST_KEYSTORE_BASE64:?missing permanent test keystore}"
+            : "${SIGN_KS_PASS:?missing keystore password}"
+            : "${SIGN_ALIAS:?missing key alias}"
+            : "${SIGN_KEY_PASS:?missing signing key password}"
+            export SIGN_KS="$RUNNER_TEMP/test-signing.jks"
             trap 'rm -f "$SIGN_KS"' EXIT
-            (umask 077 && printf %s "$TEST_KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
+            (umask 077 && printf '%s' "$TEST_KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
+            [ -s "$SIGN_KS" ] || { echo "::error::Invalid signing keystore"; exit 1; }
             echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
           else
-            echo "SIGNING_MODE=disposable-debug" >> "$GITHUB_ENV"
-            echo "::warning::Test APK is signed with a disposable debug key; it may not upgrade a previous test build. Set TEST_KEYSTORE_* secrets and run manually for stable upgrades."
+            echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
+            echo "::notice::PR APK is compiled for CI only and will not be uploaded; never install disposable-key APKs."
           fi
           export VERSION_NAME="0.2.1-test.$(git rev-parse --short HEAD)"
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
 
       - name: Verify every APK
+        env:
+          EXPECTED_SIGNER_SHA256: ${{ vars.TEST_CERT_SHA256 }}
         run: |
           set -euo pipefail
           docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
@@ -109,9 +138,17 @@ jobs:
           grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
           grep -q 'Signer: certificate SHA-256 digest:' "$RUNNER_TEMP/apk.txt" || { echo "::error::APK has no verified signing certificate"; exit 1; }
           grep -q 'versionCode=' "$RUNNER_TEMP/apk.txt" || { echo "::error::Missing APK version"; exit 1; }
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ACTUAL=$(sed -nE 's/.*Signer: certificate SHA-256 digest: ([A-Fa-f0-9]+).*/\1/p' "$RUNNER_TEMP/apk.txt" | head -1)
+            [ "${ACTUAL,,}" = "${EXPECTED_SIGNER_SHA256,,}" ] || {
+              echo "::error::Signing fingerprint mismatch. Refusing to publish APK that cannot upgrade established test installs."
+              exit 1
+            }
+          fi
           sha256sum out/ipa-engine.apk > out/apk.sha256
 
       - name: Package verified test build
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
@@ -122,6 +159,7 @@ jobs:
           printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: ${{ env.NAME }}
           path: dist/
