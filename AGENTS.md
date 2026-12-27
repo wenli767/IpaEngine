@@ -1,22 +1,20 @@
-# IPAEngine fork — agent entry point
+# IPAEngine fork — agent instructions
 
-Follow the owner's latest request. This repository is a lightweight Android iOS-app runner derived from [upstream IPAEngine](https://github.com/Ma7moud3ly/IpaEngine), built as an overlay on pinned [iDroid v0.11.0](upstream/idroid). Do not mistake upstream documentation or a successful build for verified behavior on the owner's device.
+The owner's latest request takes precedence. This is the owner's [IPAEngine fork](https://github.com/wenli767/IpaEngine), based on [upstream IPAEngine](https://github.com/Ma7moud3ly/IpaEngine) and a pinned [iDroid](upstream/idroid) submodule. Do not equate a successful build, old notes, or upstream claims with verified behavior on the target device.
 
 ## Start here
 
-1. Read [CHARTER.md](CHARTER.md) for purpose, boundaries and acceptance.
-2. Read [PENDING.md](PENDING.md) for the verified current state, blockers and **one next action**. Continue from that action unless the owner's current instruction supersedes it.
-3. For v0.2.1, read the revised [implementation plan](docs/v0.2.1-implementation-plan.md) and its [Technical Review](docs/v0.2.1-technical-review.md). The four major findings were resolved **in the plan**; implementation and S20 verification are still pending. Treat the plan's signing, logging and test gates as requirements, not completed work.
-4. Consult the actual source and [structure](docs/structure.md), [overlay/build rules](docs/overlay.md) and [Frenzy observations](docs/frenzy-compatibility-notes.md) as needed. For changes to iDroid-owned files, use the project's `overlay/` and `overlay.lock` machinery rather than editing `upstream/idroid/` directly.
-5. Apply [Hedwig's Library](https://github.com/wenli767/Hedwigs-Library) `AGENTS.md` and relevant general/coding guidance **when accessible**. If a named source is unavailable, state that rather than claiming it was read. Reuse unchanged content within the same task.
+1. **Start with Hedwig.** On `wenli767/Hedwigs-Library` current `main`, read root `AGENTS.md`, then `general/memory.md` and applicable `coding/memory.md` and task-specific references. Current owner instructions override stored guidance. Reuse unchanged reads during the task; report missing, empty or inaccessible sources honestly. If Hedwig is unavailable, continue with available repository instructions and disclose the limitation.
+2. Read this fork's [CHARTER.md](CHARTER.md) for its purpose and constraints, then [PENDING.md](PENDING.md) for **current verified state and one next action**. Follow that handoff unless the owner's current request supersedes it.
+3. Read the linked active implementation plan, review findings, and relevant evidence **on demand**. Find the current milestone/version in `PENDING.md`, the actual source, tags and releases; do not rely on historical version labels in this file.
+4. Consult the real code, [structure](docs/structure.md), [overlay/build rules](docs/overlay.md) and [Frenzy observations](docs/frenzy-compatibility-notes.md) as relevant. Work through the fork's `overlay/` and `overlay.lock` system; do not edit the pinned `upstream/idroid/` submodule directly.
 
 ## Development and verification
 
-- Begin from current `main`, inspect the latest source and relevant tags; preserve concurrent changes. For implementation, use a working branch or reviewable PR when available and verify GitHub writes by reading them back.
-- Treat the separate full-iDroid comparison as suggestive, not a matched control for the S20. Record exact APK, source revision, iOS/iDroid build, device, profile, result and log/session per experiment.
-- Preserve lightweight default behavior. New services and tracing must be opt-in, reversible, accurately report applied state and never silently erase app data. Trace storage is bounded; redact personal identifiers before public evidence or upstream reports.
-- Before installing or releasing fork APKs, resolve signing continuity, package identity and `UpdateSite`'s upstream-repository target. PR artifacts and tagged releases are different distribution paths.
-- Favor relevant targeted Go/Android checks and a single repeatable on-device test matrix over broad, speculative test suites. Verify the downloadable APK and real installation before calling a release complete.
-- Keep this repository's work state in [PENDING.md](PENDING.md); use Git history for routine changes. Public issues, upstream contact, PRs to someone else's repository and publication require separate owner authorization.
+- Check current `main` and recent changes before editing. Reconcile concurrent work, preserve existing data and use a development branch or reviewable PR when practical. Make only owner-authorized changes to this fork; verify each GitHub write by reading it back.
+- Keep the lightweight default. Experimental services and detailed logging must be opt-in, reversible and accurately reported. Logs must remain bounded; no secrets, private account data, unredacted personal traces or decrypted commercial IPAs may enter the repository.
+- Record the exact build, source revision, iDroid/iOS versions, target device, service profile, results and relevant diagnostic evidence. Full iDroid results on another device are **suggestive**, not proof of a missing IPAEngine service. Prefer focused tests and controlled on-device verification over excessive unrelated test suites.
+- Before distributing an experimental APK, verify its package identity, certificate continuity, updater destination and installation/data-preservation strategy. A PR artifact is not necessarily an update-compatible signed release. Verify actual behavior and downloadable artifacts before claiming success.
+- **Authorized commits and documentation updates to this fork are permitted.** Creating external/public releases, tagging a release for publication, making public announcements, contacting the upstream maintainer or submitting upstream PRs require the owner's separate authorization. Never interpret a planning request as authorization to publish.
 
-**No secret tokens, account data, raw private logs, or decrypted commercial IPAs in this public Git repository.**
+After meaningful progress, update [PENDING.md](PENDING.md) with the verified commit, actual build/device evidence, blockers and one next action. Use Git history for completed work rather than maintaining a duplicate activity log.
