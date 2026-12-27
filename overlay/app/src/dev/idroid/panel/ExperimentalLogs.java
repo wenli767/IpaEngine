@@ -4,13 +4,17 @@ package dev.idroid.panel;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Date;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -23,6 +27,12 @@ final class ExperimentalLogs {
     private static final String TAG = "IpaExperimental";
     private static final long HEAD = 16L << 20, TAIL = 48L << 20;
     private static final long MIN_FREE = 192L << 20;
+    private static final long HOST_EVENT_CAP = 64L << 10;
+    private static final ExecutorService HOST_EVENTS = Executors.newSingleThreadExecutor(task -> {
+        Thread t = new Thread(task, "ipa-host-events");
+        t.setDaemon(true);
+        return t;
+    });
     private static volatile boolean capturing;
     private static volatile long currentBytes;
 
@@ -30,6 +40,53 @@ final class ExperimentalLogs {
 
     private static File dir(File home) { return new File(home, "experimental-logs"); }
     private static File file(File home, String name) { return new File(dir(home), name); }
+
+    /**
+     * Monotonic clock is shared with the guest's T timeline (CLOCK_MONOTONIC).
+     * Only discrete touch boundaries are saved, never coordinates or entered text.
+     * Host forwarding is not proof of guest delivery or a Frenzy handler callback.
+     */
+    static void markHostTouch(File home, String phase, int bootGeneration) {
+        if (!capturing) return;
+        if (!("down".equals(phase) || "up".equals(phase) || "cancel".equals(phase))) return;
+        long monoMs = System.nanoTime() / 1_000_000L;
+        long wallMs = System.currentTimeMillis();
+        String event = "wall_epoch_ms=" + wallMs + " monotonic_ms=" + monoMs
+                + " boot=" + bootGeneration + " host_forward_attempt=touch-" + phase
+                + " guest_receipt=unobserved app_handler=unobserved\n";
+        HOST_EVENTS.execute(() -> appendHostEvent(home, event));
+    }
+
+    private static void appendHostEvent(File home, String record) {
+        File target = file(home, "active.events");
+        if (!target.getParentFile().isDirectory() || !file(home, "active.meta").exists()) return;
+        try {
+            byte[] data = record.getBytes(StandardCharsets.US_ASCII);
+            if (target.length() + data.length > HOST_EVENT_CAP) {
+                byte[] old = Files.readAllBytes(target.toPath());
+                int from = Math.max(0, old.length - 32 * 1024);
+                while (from > 0 && from < old.length && old[from - 1] != '\n') ++from;
+                try (FileOutputStream out = new FileOutputStream(target, false)) {
+                    out.write("earlier_host_events_rotated=true\n".getBytes(StandardCharsets.US_ASCII));
+                    out.write(old, from, old.length - from);
+                }
+            }
+            try (FileOutputStream out = new FileOutputStream(target, true)) {
+                out.write(data);
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Could not retain host event marker", e);
+        }
+    }
+
+    private static void finishHostEvents() {
+        try {
+            Future<?> drained = HOST_EVENTS.submit(() -> {});
+            drained.get(2, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            Log.w(TAG, "Host event markers may be incomplete", e);
+        }
+    }
 
     static boolean isCapturing() { return capturing; }
 
@@ -51,7 +108,8 @@ final class ExperimentalLogs {
             String metadata = "started=" + new Date() + "\n"
                     + "target=" + target + "\nprofile=" + profile + "\n"
                     + "headLimit=" + HEAD + "\ntailLimit=" + TAIL + "\n"
-                    + "format=raw bytes, ordered rolling tail\n";
+                    + "format=raw bytes, ordered rolling tail\n"
+                    + "host_event_clock=System.nanoTime/CLOCK_MONOTONIC milliseconds; guest T records use CLOCK_MONOTONIC\n";
             Files.write(file(home, "active.meta").toPath(), metadata.getBytes(StandardCharsets.UTF_8));
             return true;
         } catch (IOException e) {
@@ -109,6 +167,7 @@ final class ExperimentalLogs {
                 appendMeta(home, "\nfinished=" + new Date() + "\nbytes=" + total
                         + "\ntruncated=" + (total > HEAD + TAIL)
                         + "\nwriteFailed=" + writeFailed + "\n");
+                finishHostEvents();
                 freeze(home);
                 capturing = false;
             }
@@ -128,7 +187,7 @@ final class ExperimentalLogs {
     /** Freezes a bounded snapshot, never deleting the previous frozen capture. */
     private static void freeze(File home) {
         if (hasFrozen(home)) return;
-        for (String ext : new String[]{"head", "tail", "meta"}) {
+        for (String ext : new String[]{"head", "tail", "meta", "events"}) {
             File from = file(home, "active." + ext);
             if (from.isFile() && !from.renameTo(file(home, "frozen." + ext)))
                 Log.w(TAG, "Cannot preserve diagnostic segment " + ext);
@@ -136,21 +195,22 @@ final class ExperimentalLogs {
     }
 
     private static void clearActive(File home) {
-        for (String ext : new String[]{"head", "tail", "meta"})
+        for (String ext : new String[]{"head", "tail", "meta", "events"})
             file(home, "active." + ext).delete();
     }
 
     static boolean clear(File home) {
         if (capturing) return false; // stop iOS first
+        finishHostEvents();
         clearActive(home);
-        for (String ext : new String[]{"head", "tail", "meta"})
+        for (String ext : new String[]{"head", "tail", "meta", "events"})
             file(home, "frozen." + ext).delete();
         return true;
     }
 
     static String status(File home) {
         if (capturing) return "Capturing (" + (currentBytes >> 20) + " MiB observed, 64 MiB retained)";
-        if (hasFrozen(home)) return "Saved session; export or clear before another capture";
+        if (hasFrozen(home)) return "Not recording: saved session must be exported and cleared before restart";
         return "No saved capture";
     }
 
@@ -162,7 +222,10 @@ final class ExperimentalLogs {
         if (report.isFile()) zipFile(out, "experimental/fwprep-services.txt", report, 8192);
         File meta = file(home, prefix + ".meta");
         if (!meta.isFile()) return;
+        finishHostEvents();
         zipFile(out, "experimental/session.txt", meta, 8192);
+        File events = file(home, prefix + ".events");
+        if (events.isFile()) zipFile(out, "experimental/host-touch-events.txt", events, HOST_EVENT_CAP);
         File head = file(home, prefix + ".head");
         if (head.isFile()) zipFile(out, "experimental/startup.log", head, HEAD);
         File tail = file(home, prefix + ".tail");
