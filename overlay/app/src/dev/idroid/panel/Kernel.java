@@ -299,6 +299,22 @@ final class Kernel {
         }
         boolean detailed = device == Device.PHONE && !safe && ExperimentalPrefs.logging(c)
                 && ExperimentalLogs.prepare(home, ExperimentalPrefs.target(c), ExperimentalPrefs.selected(c));
+        // A guest-only marker enables a small, bounded ipa-board scene timeline.
+        // Clear the flag on every non-diagnostic boot; never leave it on by default.
+        File presentationFlag = new File(root, "private/var/idroid/posttap-diagnostics-on");
+        if (detailed) {
+            File presentationLog = new File(root, "private/var/tmp/ipa-board-posttap.log");
+            try {
+                java.nio.file.Files.createDirectories(presentationFlag.getParentFile().toPath());
+                java.nio.file.Files.deleteIfExists(presentationLog.toPath());
+                java.nio.file.Files.write(presentationFlag.toPath(), new byte[]{1});
+            } catch (IOException e) {
+                Log.w(TAG, "Guest scene markers unavailable; guest trace remains active", e);
+                presentationFlag.delete();
+            }
+        } else {
+            presentationFlag.delete();
+        }
         if (detailed) {
             // The target filters high-volume traps; service/process timeline remains visible.
             cmd.add("--log");
