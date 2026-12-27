@@ -76,6 +76,20 @@ The [v0.2.3 evidence audit](v0.2.3-evidence-audit.md) shows that existing networ
 
 **Device testing remains outstanding.** The next authorized step is one install-over-v0.2.2 check that preserves iOS data, followed by one fresh Continue tap and private ZIP export. Do not recommend uninstalling, changing TLS security or broad VPN/firewall settings to force a result.
 
+## v0.2.3: fresh December 27, 10:24–10:25 S20 session (private ZIP)
+
+**On-device confirmation:** `0.2.3-test.4a7239e`, detailed logging targeting `AppProduction`, five optional services off, fresh capture started **10:24:09 CST**. ZIP collected at **10:25:19**, while capture was still active (session has no `finished` footer); the recording covers the first tap and the following 15 seconds. Keep the raw ZIP **private**.
+
+- Five host down/up pairs: **10:24:27.191/.304**, **10:24:34.424/.554**, and **10:25:04.124/.303**, **.587/.753**, **10:25:05.085/.159**. Host forwarding is confirmed; user previously confirmed that Continue responds visually/haptically but does not navigate.
+- The **new** `ipa-board` markers are present (`board_markers_seen=true`): scene creation, binder-add request, foreground-update request, client connection, and content state **2** all occurred **before** first tap. **No FrontBoard scene transition was logged after**; this does not tell us whether Frenzy tried an in-scene UIKit view-controller transition.
+- The automatic `post-tap-timeline.txt` reported **zero printed network errors** and no post-tap presentation events. A **manual check of the underlying bounded guest log** found a service lookup the summary's narrow categories omit: `AppProduction` (PID **50**) looked up `com.apple.managedconfiguration.profiled.public` about **6.740 seconds after** the first tap, shortly after repeated `MCMeta.plist` metadata lookups returned ENOENT. **Not proof of a failed Mach service lookup, request result, missing daemon, or causal dependency.** `T look ... -1` uses -1 as a logged routine number, **not an availability result**.
+- Source audit: `overlay/tools/fwprep/board.go` does not retain an explicitly named `profiled` job. `pruneAppMode` removes jobs absent from the app-mode allowlist. **The exact launchd job label/service mapping and whether this lookup is answered have not been established.**
+- Crucial comparison: in the **v0.2.2** capture the *same* `AppProduction` managed-configuration service lookup was observed about **12.8 seconds before** its first tap; `MCMeta.plist` lookups also occurred. This reduces confidence that the newer post-tap occurrence was caused by Continue.
+- `NSURLErrorDomain -1200` occurred about **16.8 seconds before** the first v0.2.2 tap, but **did not occur in this v0.2.3 capture**. The UIKit `LaunchPlaceholderViewController` unbalanced-appearance warning recurred at about **6.5 seconds before** the first tap. No `AppProduction` exit or confirmed crash appeared through the captured endpoint; there are no observed app-attributed post-tap HTTP request outcomes. Absence of an HTTP error in this log **does not prove networking works**.
+- v0.2.3's timeline extractor therefore **omits a potentially relevant service category**, and its guest tracing cannot observe app-internal navigation or HTTP request completion. Do not equate an empty post-tap summary with no app activity.
+
+**One next investigative task (read-only, before another APK):** Compare the actual app-mode pruned launchd service contracts and `ipa-board` initial scene/appearance behavior against pinned full iDroid/SpringBoard, focusing on the recurring pre-tap UIKit warning and `profiled`/configuration-profile availability. Identify a concrete observable failure or make a single falsifiable, reversible compatibility probe. Do **not** repeat the same broad capture or change TLS verification, VPN, or service profiles without new evidence.
+
 ## Obtaining detailed logs
 
 Ordinary **Share Logs** was insufficient for troubleshooting some early app startup events. During the investigation:
