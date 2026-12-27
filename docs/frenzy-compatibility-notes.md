@@ -1,6 +1,6 @@
 # Frenzy compatibility investigation (IpaEngine and iDroid)
 
-**Recorded:** 2026-12-24; updated December 27, 2026. **Status:** Official IpaEngine v0.3.0 reportedly advances Frenzy beyond Continue to phone-number entry, but the on-screen keyboard disappears; account verification remains blocked. The previous iDroid test reached SMS-code entry, but no completed verification was established.
+**Recorded:** 2026-12-24; updated December 27, 2026. **Status:** The owner reached a logged-in session with the keyboard workaround on experimental 0.3.1. Investigating long delays and a later period of unresponsiveness. See [post-login performance](#s20-performance-after-login).
 
 This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
 
@@ -62,6 +62,21 @@ The pinned iDroid source describes an availability retry loop in Spotlight witho
 2. This mode declares a keyboard at boot and reconnects through iDroid’s normal external keyboard channel. It sends only individual key presses and releases. A real keyboard in the last slot has priority. The numeric layout is for digits, plus on a US layout, and Backspace. Choose **Standard iOS keyboard** to restore normal input.
 3. The independent **iOS keyboard + speech services** mode keeps just the two additional jobs on demand. Selecting another mode rebuilds from the original launchd cache. Downloading speech models remains off. This option can cost additional memory and processes.
 4. For a targeted comparison, enable the optional keyboard log in the same dialog before launch. Leave per-app Record logs off. Use Settings → Share logs before restarting and keep the ZIP private. Guest keyboard notifications in `ipa-board.log` are capped and can coalesce. The kernel’s `K` markers in `ikernel.log` report selected process execs and normal exit hooks plus six thresholds for one mic image variant per process image. Kernel times are monotonic milliseconds. Board times use a shortened wall clock. Abrupt host kills can omit exit markers. The option records no typed text. Other logs in the ZIP may contain private data.
+
+## S20 performance after login
+
+December 27, 2026. The owner reported the keyboard workaround succeeded and entry of the last code digit appeared to hang. Frenzy was signed in after restarting. The 12:28:58 CST private export confirms `0.3.1-test.76325f5`, Galaxy S20 SM-G981U1, Android 13, an iOS 27.2.1 (24B156) firmware source, Standard keyboard selected, keyboard trace off, and per-app recording on. It covers the restart. The mode used during verification and the cause of the earlier hang cannot be inferred from this recording.
+
+| Interval (CST) | Evidence |
+| --- | --- |
+| 12:21:53.259 to 12:24:04.593 | The board requested foreground and then reported content state 2 after 131.334 s. Completed on-demand iOS file requests overlapped 130.606 s of that interval. One 16 KiB request took 116.816 s. |
+| 12:21:48 to 12:28:58 | 298 distinct completed requests wrote 11,262,706 bytes into the root. 54 took over a second. Their combined time with overlaps removed was 279.880 s. No request was tagged as prefetch. |
+| 12:27:10 to 12:27:52 | Touch up at 12:27:10.270. Six long reads of iOS shared-cache pages between 12:27:10.358 and 12:27:51.740. Main-thread API log messages bracketed the burst at 12:27:10.303 and 12:27:51.840. |
+| 12:28:05 to 12:28:58 | Last completed fetch at 12:28:05.523. The initial app thread stopped producing recorded calls before 12:28:12.837. Android received four further taps after 12:28:45, then the guest did not answer Back. The log cannot distinguish an unfinished fetch, blocked thread or other stall. |
+
+**Method and limits.** For each completed `store-fetch.log` row, subtract its duration from the completion time, clip to the observation interval and merge overlaps. These durations cover file preparation, waiting and network work. They do not directly measure frozen UI time or network latency. The store records successful fills and retains them in the guest root. A timeout appears before the latest store startup in the cumulative log. Its exact session is uncertain. No particular network provider is implicated.
+
+GPU output briefly reached 59 frames in 1.01 s and the reported display intervals recorded zero dropped frames or release waits. Sparse frames can include idle time. No sustained GPU bottleneck is established. The kernel trace grew to 60,298,389 bytes and its export omitted 9,966,741 bytes. The earlier microphone lookup loop is absent from the surviving sections. Use a warm run without per-app recording as the control. Normal Settings → Share logs includes store, GPU and board logs.
 
 ## v0.1.0: reproducible preallocation failure
 
