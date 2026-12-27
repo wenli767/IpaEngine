@@ -451,6 +451,9 @@ final class GuestFiles {
                 Log.w(TAG, "no fwprep in this build: cannot register guest daemons");
                 return;
             }
+            // Never show a previous boot's registration result if this fwprep attempt fails.
+            if (Device.current(c) == Device.PHONE)
+                new File(root.getParentFile(), "fwprep-experimental.txt").delete();
             java.util.List<String> command = new java.util.ArrayList<>(
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
             if (packages) command.add("-packages");

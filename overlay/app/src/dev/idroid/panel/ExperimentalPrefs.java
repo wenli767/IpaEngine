@@ -75,9 +75,9 @@ final class ExperimentalPrefs {
 
     static String registered(Context c, String id) {
         String report = applied(c);
-        if (report.isEmpty()) return "Not yet checked";
+        if (report.isEmpty()) return on(c, id) ? "Not yet checked" : "Off";
         String requested = entry(report, "requested");
-        if (!requested.equals(selected(c))) return "Pending iOS restart";
+        if (!requested.equals(selected(c))) return on(c, id) ? "On next restart" : "Off next restart";
         if (Arrays.asList(entry(report, "registered").split(",")).contains(id))
             return "Registered (not verified responsive)";
         if (Arrays.asList(entry(report, "unavailable").split(",")).contains(id))

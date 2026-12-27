@@ -107,7 +107,7 @@ public final class IpaSettingsActivity extends Activity {
             String id = ExperimentalPrefs.IDS[index];
             String name = ExperimentalPrefs.LABELS[index];
             boolean on = ExperimentalPrefs.on(this, id);
-            String summary = on ? ExperimentalPrefs.registered(this, id) : "Off";
+            String summary = ExperimentalPrefs.registered(this, id);
             ui.row(g, name, summary, v -> {
                 ExperimentalPrefs.set(this, id, !on);
                 Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
@@ -120,7 +120,8 @@ public final class IpaSettingsActivity extends Activity {
         g = ui.card(body, getString(R.string.ipa_experimental_diagnostics));
         boolean logging = ExperimentalPrefs.logging(this);
         ui.row(g, getString(R.string.ipa_experimental_logging),
-                logging ? "On — " + ExperimentalLogs.status(Kernel.home(this)) : "Off",
+                logging ? (ExperimentalLogs.isCapturing() ? "On — " : "On next restart — ")
+                        + ExperimentalLogs.status(Kernel.home(this)) : "Off",
                 v -> {
                     ExperimentalPrefs.logging(this, !logging);
                     Toast.makeText(this, R.string.ipa_experimental_restart, Toast.LENGTH_LONG).show();
@@ -278,6 +279,11 @@ public final class IpaSettingsActivity extends Activity {
                         Toast.makeText(this, R.string.ipa_experimental_stop_first, Toast.LENGTH_LONG).show();
                         return;
                     }
+                    // LogShare keeps up to two shared ZIPs in cache/logs.
+                    File[] archives = LogProvider.dir(this).listFiles();
+                    if (archives != null) for (File archive : archives)
+                        if (archive.getName().startsWith("idroid-logs-")
+                                && archive.getName().endsWith(".zip")) archive.delete();
                     render();
                 }).show();
     }

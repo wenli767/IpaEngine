@@ -1,10 +1,10 @@
 # IPAEngine fork — current handoff
 
-**Status (2026-12-27):** The v0.2.1 plan has been revised and all four Technical Review findings are **resolved at the planning level**. **v0.2.1 is not implemented, installed or released.** The fork's source baseline remains upstream IPAEngine v0.2.0 merged at `5bf7c48c53803c3a44c30a68040a364d55e5d90e`; no S20 tests of v0.2.1 exist.
+**Status (2026-12-27):** Experimental v0.2.1 implementation is proposed on [PR #2](https://github.com/wenli767/IpaEngine/pull/2), not merged or device-tested. The existing IPAEngine v0.2.0 installation remains untouched. GitHub Actions automated tests and APK verification determine whether the candidate is testable; **no official release is planned**. Stable upgrade signing requires the owner's private `TEST_KEYSTORE_*` GitHub Actions secrets, not stored in Git.
 
 ## Next action
 
-**Implementation (owner-assigned developer/agent):** Follow the updated [v0.2.1 implementation plan](docs/v0.2.1-implementation-plan.md) on a working branch, starting with **side-by-side package/signing/update safety and the exact S20 baseline**. Then implement the validated five-service `fwprep` interface and bounded diagnostics, build one signed fork APK, test on the S20, and present the verified evidence for owner release approval. The [Technical Review](docs/v0.2.1-technical-review.md) is closed **for planning only**. Do not announce a Frenzy fix or tag a release based on documents or build success alone.
+**Next: validate PR #2 and test on the S20.** Check the latest [Experimental APK workflow](https://github.com/wenli767/IpaEngine/actions/workflows/build.yml) for a passing Go/Java test job and APK build, inspect the artifact's package ID, fingerprint and test version, and download/install the side-by-side `dev.wenli767.ipaengine.experimental` APK without touching upstream. If CI fails, repair only the failing code and rerun. Then perform the plan's S20 service-by-service and ZIP export checks, recording what is actually observed in [Frenzy investigation](docs/frenzy-compatibility-notes.md). Do not merge or tag on presumed success. Repeatable in-place upgrades require an owner-configured stable test keystore; disposable PR signing is valid for a fresh test only.
 
 ## Current scope
 

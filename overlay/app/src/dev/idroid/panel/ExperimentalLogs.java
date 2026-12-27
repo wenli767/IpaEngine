@@ -158,11 +158,11 @@ final class ExperimentalLogs {
     static void writeZip(ZipOutputStream out, File home) throws IOException {
         boolean frozen = hasFrozen(home);
         String prefix = frozen ? "frozen" : "active";
+        File report = new File(home, "fwprep-experimental.txt");
+        if (report.isFile()) zipFile(out, "experimental/fwprep-services.txt", report, 8192);
         File meta = file(home, prefix + ".meta");
         if (!meta.isFile()) return;
         zipFile(out, "experimental/session.txt", meta, 8192);
-        File report = new File(home, "fwprep-experimental.txt");
-        if (report.isFile()) zipFile(out, "experimental/fwprep-services.txt", report, 8192);
         File head = file(home, prefix + ".head");
         if (head.isFile()) zipFile(out, "experimental/startup.log", head, HEAD);
         File tail = file(home, prefix + ".tail");
