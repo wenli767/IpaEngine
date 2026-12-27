@@ -1,6 +1,6 @@
 # Experimental APK builds only. No tag trigger or release publication.
 # PRs compile for verification only (never upload a disposable-key APK).
-# Downloadable APKs require the same persistent TEST_KEYSTORE_* secrets and TEST_CERT_SHA256 variable on every manual run.
+# Installable test APKs use one secret, TEST_SIGNING_BUNDLE, with the certificate pinned below.
 name: Experimental APK
 
 on:
@@ -65,25 +65,15 @@ jobs:
           submodules: true
           fetch-depth: 0
 
-      - name: Require stable signing for installable APKs
+      - name: Require the one-time signing secret
         if: github.event_name == 'workflow_dispatch'
         env:
-          TEST_KEYSTORE_BASE64: ${{ secrets.TEST_KEYSTORE_BASE64 }}
-          TEST_KEYSTORE_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
-          TEST_KEY_ALIAS: ${{ secrets.TEST_KEY_ALIAS }}
-          TEST_KEY_PASSWORD: ${{ secrets.TEST_KEY_PASSWORD }}
-          TEST_CERT_SHA256: ${{ vars.TEST_CERT_SHA256 }}
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
         run: |
-          set -euo pipefail
-          for var in TEST_KEYSTORE_BASE64 TEST_KEYSTORE_PASSWORD TEST_KEY_ALIAS TEST_KEY_PASSWORD TEST_CERT_SHA256; do
-            if [ -z "${!var:-}" ]; then
-              echo "::error::Missing ${var}. Configure the permanent experimental keystore before producing an installable APK."
-              exit 1
-            fi
-          done
-          [[ "$TEST_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || {
-            echo '::error::TEST_CERT_SHA256 must be a 64-digit SHA-256 fingerprint'; exit 1;
-          }
+          if [ -z "$TEST_SIGNING_BUNDLE" ]; then
+            echo "::error::Add TEST_SIGNING_BUNDLE under repository Actions secrets using the one-time key file."
+            exit 1
+          fi
 
       - name: iDroid's prebuilt parts
         run: |
@@ -101,21 +91,22 @@ jobs:
       - name: Build experimental APK
         env:
           # Secrets are exposed only for trusted manual runs, never PR code.
-          TEST_KEYSTORE_BASE64: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_KEYSTORE_BASE64 || '' }}
-          SIGN_KS_PASS: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_KEYSTORE_PASSWORD || '' }}
-          SIGN_ALIAS: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_KEY_ALIAS || '' }}
-          SIGN_KEY_PASS: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_KEY_PASSWORD || '' }}
+          TEST_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_SIGNING_BUNDLE || '' }}
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            : "${TEST_KEYSTORE_BASE64:?missing permanent test keystore}"
-            : "${SIGN_KS_PASS:?missing keystore password}"
-            : "${SIGN_ALIAS:?missing key alias}"
-            : "${SIGN_KEY_PASS:?missing signing key password}"
-            export SIGN_KS="$RUNNER_TEMP/test-signing.jks"
+            [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || {
+              echo "::error::Invalid TEST_SIGNING_BUNDLE format"; exit 1;
+            }
+            export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+            export SIGN_KEY_PASS="$SIGN_KS_PASS"
+            export SIGN_ALIAS=ipaexperimental
+            SIGNING_KEY_B64="${TEST_SIGNING_BUNDLE#*:}"
+            export SIGN_KS="$RUNNER_TEMP/test-signing.p12"
             trap 'rm -f "$SIGN_KS"' EXIT
-            (umask 077 && printf '%s' "$TEST_KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
+            (umask 077 && printf '%s' "$SIGNING_KEY_B64" | base64 -d > "$SIGN_KS")
             [ -s "$SIGN_KS" ] || { echo "::error::Invalid signing keystore"; exit 1; }
+            keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
             echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
           else
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
@@ -127,7 +118,7 @@ jobs:
 
       - name: Verify every APK
         env:
-          EXPECTED_SIGNER_SHA256: ${{ vars.TEST_CERT_SHA256 }}
+          EXPECTED_SIGNER_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
         run: |
           set -euo pipefail
           docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
