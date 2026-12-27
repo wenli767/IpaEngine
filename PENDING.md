@@ -4,7 +4,7 @@
 
 ## Next action
 
-**Next: preserve the installed test environment and investigate Frenzy with the existing diagnostics.** The user reports v0.2.1 still fails at Continue. [APK signing workflow](docs/experimental-apk-signing.md) now prevents publishing fresh disposable-key artifacts; user-installable builds require one permanent secret-held keystore and a pinned certificate fingerprint. **Non-negotiable Android constraint:** the current `0.2.1-test.491ffed` APK cannot be upgraded by a new key, and its original ephemeral private signing key was not preserved in Git or the build artifact. Do not claim a workflow change can update it; do not uninstall or erase its iOS root without explicit owner authorization. No official release or tag.
+**Next: preserve the installed test environment and investigate Frenzy with the existing diagnostics.** The user reports v0.2.1 still fails at Continue. [APK signing workflow](docs/experimental-apk-signing.md) now prevents publishing fresh disposable-key artifacts; user-installable builds require only **one** GitHub Actions secret, `TEST_SIGNING_BUNDLE`, using the privately generated one-line key file. The signing certificate SHA-256 fingerprint is pinned in the workflow and has been locally verified. The secret still needs to be added by the owner in GitHub settings; no secret or key is committed to the repository. **Non-negotiable Android constraint:** the current `0.2.1-test.491ffed` APK cannot be upgraded by a new key, and its original ephemeral private signing key was not preserved in Git or the build artifact. Do not claim a workflow change can update it; do not uninstall or erase its iOS root without explicit owner authorization. No official release or tag.
 
 ## Current scope
 
