@@ -743,6 +743,14 @@ final class Kernel {
                     }
                 }
             }
+            if (Device.current(c) == Device.PHONE && ExperimentalPrefs.logging(c)) {
+                // Host launchd exit alone does not prove the guest app crashed.
+                String kind = staleReattachedExit ? "stale" :
+                        unexpectedExit ? "unexpected" : restart ? "restart" : "shutdown";
+                Log.i(TAG, "IPA-HOST-TIMELINE monotonic_ms=" + (System.nanoTime() / 1000000L)
+                        + " boot=" + boot + " launchd_exit=" + p.exitValue()
+                        + " kind=" + kind + " app_exit=unobserved");
+            }
             if (staleReattachedExit) {
                 boolean stillCurrentProcess;
                 synchronized (Kernel.class) {
