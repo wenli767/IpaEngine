@@ -209,7 +209,7 @@ final class Kernel {
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
         Runnable guestPrep = () -> {
-            GuestFiles.install(c, root, camera, sileoSetting, islandFill);
+            GuestFiles.install(c, root, camera, sileoSetting, islandFill, safe);
             syncAppliedSerial(home, bootSerial);
             if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
         };
@@ -297,6 +297,15 @@ final class Kernel {
             cmd.add("--serial");
             cmd.add(customSerial);
         }
+        boolean detailed = device == Device.PHONE && !safe && ExperimentalPrefs.logging(c)
+                && ExperimentalLogs.prepare(home, ExperimentalPrefs.target(c), ExperimentalPrefs.selected(c));
+        if (detailed) {
+            // The target filters high-volume traps; service/process timeline remains visible.
+            cmd.add("--log");
+            cmd.add("time,missing,trap");
+            cmd.add("--only");
+            cmd.add(ExperimentalPrefs.target(c));
+        }
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
@@ -311,11 +320,12 @@ final class Kernel {
         }
         try {
             LogShare.beforeBoot(home);
-            process = new ProcessBuilder(cmd)
+            ProcessBuilder builder = new ProcessBuilder(cmd)
                     .directory(home)
-                    .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
-                    .start();
+                    .redirectErrorStream(true);
+            if (!detailed) builder.redirectOutput(new File(home, "ikernel.log"));
+            process = builder.start();
+            if (detailed) ExperimentalLogs.capture(home, process);
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
                 boot.child = process;
@@ -335,6 +345,7 @@ final class Kernel {
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
+            if (detailed) ExperimentalLogs.abandon(home);
             closeVideo();
             return launchFailed(c, boot, "cannot start ikernel", e);
         }
