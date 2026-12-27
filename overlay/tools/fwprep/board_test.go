@@ -94,13 +94,17 @@ func TestGestaltJob(t *testing.T) {
 	write(appModeFile, []byte("-"))
 	write(ipaBoardExe, []byte("x"))
 	write(xpc, map[string]any{"LaunchDaemons": map[string]any{
+		"a": map[string]any{"Label": "com.apple.assistantd", "MachServices": map[string]any{"assistant": true}, "RunAtLoad": true},
+		"s": map[string]any{"Label": "com.apple.corespeechd", "MachServices": map[string]any{"speech": true}, "KeepAlive": true},
+		"d": map[string]any{"Label": "com.apple.assetsubscriptiond"},
 		"g": map[string]any{"Label": gestaltJob, "MachServices": map[string]any{gestaltJob: true}},
 		"b": map[string]any{"Label": "com.apple.backboardd"},
 		"p": map[string]any{"Label": "com.apple.powerd"},
 	}})
+	speech := false
 	check := func(when string, want bool) {
 		t.Helper()
-		if err := pruneLaunchdCache(root); err != nil {
+		if err := pruneKeyboardCache(root, speech); err != nil {
 			t.Fatal(when, err)
 		}
 		b, err := os.ReadFile(filepath.Join(root, xpc))
@@ -115,12 +119,23 @@ func TestGestaltJob(t *testing.T) {
 		if _, got := jobs["g"]; got != want {
 			t.Errorf("%s: the job is there: %v, want %v", when, got, want)
 		}
-		if jobs["b"] == nil || jobs["p"] != nil {
+		for _, key := range []string{"a", "s"} {
+			job, ok := jobs[key].(map[string]any)
+			if ok != speech || ok && (job["MachServices"] == nil || job["RunAtLoad"] != nil || job["KeepAlive"] != nil) {
+				t.Errorf("%s: speech job %s = %v", when, key, job)
+			}
+		}
+		if jobs["b"] == nil || jobs["p"] != nil || jobs["d"] != nil {
 			t.Errorf("%s: the other jobs: %v", when, jobs)
 		}
 	}
 	check("no cache", true)
 	check("no cache, again", true)
+	speech = true
+	check("keyboard services enabled", true)
+	check("keyboard services warm", true)
+	speech = false
+	check("keyboard services disabled", true)
 	write(gestaltCache, cache("24B156"))
 	check("cached", false)
 	write(gestaltCache, cache("24A1"))

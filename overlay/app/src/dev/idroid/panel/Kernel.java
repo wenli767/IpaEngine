@@ -167,6 +167,7 @@ final class Kernel {
             cmd.add("--wifi-socket");
             cmd.add(WifiLink.socketPath(c).getPath());
             Keyboard.bootArguments(cmd);
+            if (!safe && device == Device.PHONE && NumberPad.mode(c) == NumberPad.PAD) PadKeys.boot(cmd);
             MouseState.bootArguments(cmd, Mouse.devices());
             Gamepad.bootArguments(cmd);
         }
@@ -305,7 +306,13 @@ final class Kernel {
             cmd.add("--serial");
             cmd.add(customSerial);
         }
-        if (!safe && device == Device.PHONE) cmd.addAll(RecordLog.options(c));
+        if (!safe && device == Device.PHONE) {
+            if (NumberPad.prefs(c).getBoolean("trace", false)) {
+                cmd.add("--system-env");
+                cmd.add("IPA_KEYBOARD_TRACE=1");
+            }
+            cmd.addAll(RecordLog.options(c));
+        }
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);

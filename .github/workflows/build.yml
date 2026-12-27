@@ -1,38 +1,29 @@
-# Builds IpaEngine's APK as docs/building.md does by hand.
-#
-#   a pull request to main   tests and builds; the APK is the run's artifact, signed with a key
-#                            made for the run
-#   a tag v*                 tests, builds, signs with the project's key and publishes the
-#                            release. A tag with a "-" (v0.1.0-rc1) makes a pre-release, which
-#                            the app's update check does not offer
-#   by hand                  as a pull request
-#
-# A release needs the repository's secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD and, where they
-# differ from the keystore's only key and its password, KEY_ALIAS and KEY_PASSWORD
-# (docs/overlay.md, "Publishing a release").
-name: Build
+# Experimental APK builds only. No tag trigger or release publication.
+# PRs compile for verification only. Trusted branch push/manual builds use one
+# persistent TEST_SIGNING_BUNDLE; mismatched or missing signing stops artifact upload.
+name: Experimental APK
 
 on:
+  push:
+    branches: [work/v0.3.1-keyboard]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
     paths-ignore: ['**/*.md', 'docs/**']
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: experimental-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
-  # The iDroid release upstream/idroid pins, and its APK's checksum (tools/overlay/prebuilt.sh).
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
-  # The project's signing certificate. Android updates the app only with the same one.
-  CERT_SHA256: e632303f5c22a8aec2165f8ca75cf11d1376eb456bba92dc621e4464c6818489
+  APP_ID: dev.wenli767.ipaengine.experimental
+  APP_NAME: IpaEngine Experimental
 
 jobs:
   test:
@@ -57,8 +48,18 @@ jobs:
       - name: slim's tests
         working-directory: tools/slim
         run: go test ./...
+      - name: Check number pad packets, trace bounds and updater
+        run: |
+          set -euo pipefail
+          P=out/tree/app/src/dev/idroid/panel
+          grep -Fq 'REPO = "wenli767/IpaEngine"' "$P/UpdateSite.java"
+          javac --release 8 -d "$RUNNER_TEMP" "$P/PadKeys.java" tools/keyboard/PadKeysTest.java
+          java -cp "$RUNNER_TEMP" dev.idroid.panel.PadKeysTest
+          g++ -std=c++20 -Ioverlay/kernel overlay/kernel/timeline.cpp tools/keyboard/trace-test.cpp -o "$RUNNER_TEMP/trace-test"
+          "$RUNNER_TEMP/trace-test"
 
   build:
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -67,19 +68,15 @@ jobs:
           submodules: true
           fetch-depth: 0
 
-      # Said first, not after the whole build.
-      - name: Check the release's key and tag
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Require the one-time signing secret
+        if: github.event_name != 'pull_request'
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
-            { echo "::error::$GITHUB_REF_NAME is no version tag, such as v0.1.0"; exit 1; }
-          [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] ||
-            { echo "::error::A release needs the secrets KEYSTORE_BASE64 and KEYSTORE_PASSWORD"; exit 1; }
-          git merge-base --is-ancestor HEAD origin/main ||
-            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          if [ -z "$TEST_SIGNING_BUNDLE" ]; then
+            echo "::error::Add TEST_SIGNING_BUNDLE under repository Actions secrets using the one-time key file."
+            exit 1
+          fi
 
       - name: iDroid's prebuilt parts
         run: |
@@ -94,104 +91,77 @@ jobs:
       - name: Build image
         run: docker build -q -t ipa-apk-builder tools/apk-builder
 
-      - name: Build
+      - name: Build experimental APK
         env:
-          # Empty but for a tag. A pull request from a fork gets no secrets at all.
-          KEYSTORE_BASE64: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_BASE64 || '' }}
-          SIGN_KS_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_PASSWORD || '' }}
-          SIGN_ALIAS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_ALIAS || '' }}
-          SIGN_KEY_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_PASSWORD || '' }}
+          # Secrets available on trusted branch pushes/manual runs, never PR code.
+          TEST_SIGNING_BUNDLE: ${{ github.event_name != 'pull_request' && secrets.TEST_SIGNING_BUNDLE || '' }}
         run: |
-          set -o pipefail
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            export SIGN_KS=$RUNNER_TEMP/release.jks
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || {
+              echo "::error::Invalid TEST_SIGNING_BUNDLE format"; exit 1;
+            }
+            export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+            export SIGN_KEY_PASS="$SIGN_KS_PASS"
+            export SIGN_ALIAS=ipaexperimental
+            SIGNING_KEY_B64="${TEST_SIGNING_BUNDLE#*:}"
+            export SIGN_KS="$RUNNER_TEMP/test-signing.p12"
             trap 'rm -f "$SIGN_KS"' EXIT
-            (umask 077 && printf %s "$KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
+            (umask 077 && printf '%s' "$SIGNING_KEY_B64" | base64 -d > "$SIGN_KS")
+            [ -s "$SIGN_KS" ] || { echo "::error::Invalid signing keystore"; exit 1; }
+            keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+            echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
+          else
+            echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
+            echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION_NAME=${GITHUB_REF_NAME#v}; fi
+          export VERSION_NAME="0.3.1-test.$(git rev-parse --short HEAD)"
+          export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
+          if [ "$VERSION_CODE" -le 103000 ]; then
+            echo "::error::Version code must exceed the previously signed v0.2 series"
+            exit 1
+          fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
-          # A part that is missing leaves the APK without a feature: build-apk.sh only says so.
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
 
-      - name: Check the release APK
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Verify every APK
+        env:
+          EXPECTED_SIGNER_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
         run: |
+          set -euo pipefail
           docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
             BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
             $BT/apksigner verify --print-certs /o/ipa-engine.apk
             $BT/aapt2 dump badging /o/ipa-engine.apk | head -1' > "$RUNNER_TEMP/apk.txt"
           cat "$RUNNER_TEMP/apk.txt"
-          grep -q "certificate SHA-256 digest: $CERT_SHA256\$" "$RUNNER_TEMP/apk.txt" ||
-            { echo "::error::Signed with another key: phones could not update to this release"; exit 1; }
-          grep -q "versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/apk.txt" ||
-            { echo "::error::The APK's version is not the tag's"; exit 1; }
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
+          grep -q 'Signer: certificate SHA-256 digest:' "$RUNNER_TEMP/apk.txt" || { echo "::error::APK has no verified signing certificate"; exit 1; }
+          grep -q 'versionCode=' "$RUNNER_TEMP/apk.txt" || { echo "::error::Missing APK version"; exit 1; }
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            ACTUAL=$(sed -nE 's/.*Signer: certificate SHA-256 digest: ([A-Fa-f0-9]+).*/\1/p' "$RUNNER_TEMP/apk.txt" | head -1)
+            [ "${ACTUAL,,}" = "${EXPECTED_SIGNER_SHA256,,}" ] || {
+              echo "::error::Signing fingerprint mismatch. Refusing to publish APK that cannot upgrade established test installs."
+              exit 1
+            }
+          fi
+          grep -Fq "versionName='0.3.1-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
-      - name: Name the APK and write the release's notes
+      - name: Package verified test build
+        if: github.event_name != 'pull_request'
         run: |
-          # The app's update check looks for IpaEngine-TAG.apk (UpdateSite.asset).
-          NAME=IpaEngine-$(git rev-parse --short HEAD)
-          [ "$GITHUB_REF_TYPE" != tag ] || NAME=IpaEngine-$GITHUB_REF_NAME
+          set -euo pipefail
+          NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
-          # docs/releases/v0.1.0.md has the notes of v0.1.0 and of its pre-releases (v0.1.0-rc1).
-          NOTES=docs/releases/${GITHUB_REF_NAME%%-*}.md
-          PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD^ 2>/dev/null || true)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ -f "$NOTES" ]; then
-            cp "$NOTES" dist/notes.md
-          elif [ -n "$PREVIOUS" ]; then
-            [ "$GITHUB_REF_TYPE" != tag ] || echo "::warning::No $NOTES: the notes are the commits"
-            git log --no-merges --format='- %s' "$PREVIOUS..HEAD" > dist/notes.md
-          else
-            echo "The first release of IpaEngine." > dist/notes.md
-          fi
+          (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
+          cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
+          printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: ${{ env.NAME }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [test, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          TAG=$GITHUB_REF_NAME
-          KIND=--latest
-          [[ "$TAG" != *-* ]] || KIND=--prerelease
-          # Run again for a release that is there: only the APK is replaced.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/IpaEngine-$TAG.apk" --clobber
-          else
-            gh release create "$TAG" "dist/IpaEngine-$TAG.apk" --verify-tag $KIND \
-              --title "IpaEngine ${TAG#v}" --notes-file dist/notes.md
-          fi
-      # What the app asks at a start (UpdateCheck, UpdateSite): where the latest release's page
-      # redirects, and whether its APK is there by the name the app expects.
-      - name: Check that the app finds the release
-        if: ${{ !contains(github.ref_name, '-') }}
-        run: |
-          SITE=https://github.com/$GITHUB_REPOSITORY/releases
-          for i in 1 2 3 4 5 6; do
-            LATEST=$(curl -sI -o /dev/null -w '%{redirect_url}' "$SITE/latest")
-            if [ "$LATEST" = "$SITE/tag/$GITHUB_REF_NAME" ] &&
-              curl -sfIL -o /dev/null "$SITE/download/$GITHUB_REF_NAME/IpaEngine-$GITHUB_REF_NAME.apk"; then
-              echo "The app offers $GITHUB_REF_NAME"; exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::The latest release is $LATEST, or its APK is missing: the app does not offer it"
-          exit 1

@@ -14,6 +14,7 @@ app/src/dev/idroid/panel/GuestFiles.java	4b0c3647b12bfe55da48d4619c996a16fddf68f
 app/src/dev/idroid/panel/IpaPayload.java	054743d055c6d393dcd5fea6b6c9317036ddf5be
 app/src/dev/idroid/panel/Kernel.java	1028c254adb4e4187627620caa47da9944102291
 app/src/dev/idroid/panel/MainActivity.java	f5fa38f7a3c03988eeb3e50022074310a28ffbd1
+app/src/dev/idroid/panel/PanelLink.java	9ae838717c34606f280be60819cafcc87ce169da
 app/src/dev/idroid/panel/PhoneDisplay.java	83b2c693254fc0027a998fc3df4db11fa521b330
 app/src/dev/idroid/panel/Setup.java	fff76aecde9d6251cd87afbc4409d06abb2fa2f6
 kernel/bsd.cpp	e95212404542062caf462ab7068b8978336676bd

@@ -607,6 +607,10 @@ func jobProgram(job map[string]any) string {
 // on demand), and other daemons lose eager RunAtLoad/KeepAlive and normally LaunchEvents
 // while keeping their MachServices intact so they still launch on demand.
 func pruneLaunchdCache(root string) error {
+	return pruneKeyboardCache(root, false)
+}
+
+func pruneKeyboardCache(root string, speech bool) error {
 	xpcDir := filepath.Join(root, "System/Library/xpc")
 	cachePath := filepath.Join(xpcDir, "launchd.plist")
 	origPath := cachePath + ".orig"
@@ -626,6 +630,10 @@ func pruneLaunchdCache(root string) error {
 	watch := isWatch(root)
 	appCryptex := watch || hasAppCryptex(root)
 	wantStamp := launchdPruneStamp(root) + appModeStamp(root)
+	speech = speech && !watch && ipaBoard(root)
+	if speech {
+		wantStamp += "keyboard-services-v1\n"
+	}
 	current := stampErr == nil && string(stamp) == wantStamp
 	if origErr == nil {
 		if current {
@@ -675,7 +683,7 @@ func pruneLaunchdCache(root string) error {
 
 	pruneLaunchdDocWith(doc, watch, appCryptex)
 	if appMode(root) {
-		pruneAppMode(doc, ipaBoard(root), !gestaltCached(root))
+		pruneBoardMode(doc, ipaBoard(root), !gestaltCached(root), speech)
 	}
 	if jobs, ok := doc["LaunchDaemons"].(map[string]any); origErr == nil && !watch && (!ok || !hasNativeJobs(jobs)) {
 		return fmt.Errorf("launchd.plist.orig has no usable LaunchDaemons after pruning; restore the matching firmware's original and retry")
@@ -770,6 +778,12 @@ var appModeKeptExtensions = map[string]bool{
 // keeps only ipaBoardServices, with ipaBoardHeld added, and of the other daemons only ipaBoardJobs stay, and
 // gestaltJob with gestalt.
 func pruneAppMode(doc map[string]any, board, gestalt bool) {
+	pruneBoardMode(doc, board, gestalt, false)
+}
+
+// Opt in to the two on-demand jobs used for dictation availability. The normal
+// launchd prune already removed startup triggers. Never start model downloads.
+func pruneBoardMode(doc map[string]any, board, gestalt, speech bool) {
 	if lds, ok := doc["LaunchDaemons"].(map[string]any); ok {
 		off := map[string]bool{}
 		for _, l := range appModeDisabledLabels {
@@ -778,6 +792,12 @@ func pruneAppMode(doc map[string]any, board, gestalt bool) {
 		for key, rawJob := range lds {
 			job, _ := rawJob.(map[string]any)
 			label, _ := job["Label"].(string)
+			if board && speech && (label == "com.apple.assistantd" || label == "com.apple.corespeechd") {
+				delete(job, "RunAtLoad")
+				delete(job, "KeepAlive")
+				delete(job, "LaunchEvents")
+				continue
+			}
 			if off[label] || board && !ipaBoardJobs[label] && !(gestalt && label == gestaltJob) {
 				delete(lds, key)
 			} else if board && label == "com.apple.SpringBoard" {
@@ -1087,6 +1107,7 @@ func ownJobs(root string, lds map[string]any) bool {
 func jobCmd(args []string) (result error) {
 	fl := flag.NewFlagSet("job", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
+	speech := fl.Bool("keyboard-services", false, "keep on-demand keyboard speech services in ipa-board mode")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
 	fl.Parse(args)
@@ -1181,7 +1202,7 @@ func jobCmd(args []string) (result error) {
 	stageErr := stageSystemApps(*root)
 	jobErr := disableDaemonsBut(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), isWatch(*root), restored)
 	if jobErr == nil {
-		jobErr = pruneLaunchdCache(*root)
+		jobErr = pruneKeyboardCache(*root, *speech)
 	}
 	if errors.Is(stageErr, errLaunchIndex) {
 		indexErr := stageErr

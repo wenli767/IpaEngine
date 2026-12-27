@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-e") && i + 1 < argc && nenv < 62) envs[nenv++] = argv[++i];
     else if ((!strcmp(argv[i], "--guest-env") || !strcmp(argv[i], "--system-env")) && i + 1 < argc &&
              proc::g_nguest_env < 16) {
+      if (!strcmp(argv[i + 1], "IPA_KEYBOARD_TRACE=1")) timeline::keyboard_trace = true;
       proc::g_guest_env_all[proc::g_nguest_env] = argv[i][2] == 's';
       proc::g_guest_env[proc::g_nguest_env++] = argv[++i];
     }

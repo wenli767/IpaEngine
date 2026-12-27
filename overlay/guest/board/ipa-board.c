@@ -805,7 +805,25 @@ static id predicateFor(const char *which, id senders, unsigned type, int add) {
 // where the keyboard's focus is (updateFocus). Then the keyboard arbiter, which runs in
 // InputUI: this launches InputUI. Apps wait for its answers before they show the keyboard.
 enum { kOrientationEvent = 10, kDigitizerEvent = 11 };
+extern char *getenv(const char *);
 static void startKeyboard(void) {
+  const char *flag = getenv("IPA_KEYBOARD_TRACE");
+  if (flag && flag[0] == '1' && !flag[1]) {
+    static const char *const events[] = {"ipa.keyboard.hide", "ipa.keyboard.show", "ipa.keyboard.shown",
+                                         "ipa.keyboard.hidden", "ipa.keyboard.edit", "ipa.keyboard.end"};
+    static unsigned total;
+    for (int i = 0; i < 6; ++i) {
+      int token;
+      notify_register_dispatch(events[i], &token, _dispatch_main_q, ^(int t) {
+        (void)t;
+        if (total < 128) {
+          ++total;
+          blog("%s", events[i]);
+        }
+      });
+    }
+    blog("keyboard trace enabled");
+  }
   static const char kRules[] = "dispatchDiscreteEventsForReason:withRules:";
   id manager = M0(id, getClass("BKSHIDEventDeliveryManager"), "sharedInstance");
   Class rule = getClass("BKSHIDEventDiscreteDispatchingRule"), target = getClass("BKSHIDEventDispatchingTarget");

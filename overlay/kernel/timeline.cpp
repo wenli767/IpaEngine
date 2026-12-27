@@ -78,16 +78,42 @@ std::atomic<uint32_t> g_swaps{0};
 
 bool on() { return log_on(Log::kTime); }
 
+bool keyboard_trace = false;
+static const char* keyboard_role;
+static int32_t keyboard_pid;
+static std::atomic<unsigned> probes{0};
+
+// One of the twelve repeated resource variants. At most six records per image.
+void keyboard_probe() {
+  unsigned n = probes.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (n == 1 || n == 16 || n == 256 || n == 1024 || n == 4096 || n == 16384)
+    logf("K %llu pid=%d mic-symbol-probes=%u", static_cast<unsigned long long>(now_ms()), keyboard_pid, n);
+}
+
 void start(int32_t pid) {
   if (on()) logf("T %llu start %d", static_cast<unsigned long long>(now_ms()), pid);
 }
 
 void exec(int32_t pid, const char* path) {
   memset(g_seen, 0, sizeof g_seen);
+  if (keyboard_trace) {
+    const char* base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    keyboard_role = nullptr;
+    keyboard_pid = pid;
+    probes.store(0, std::memory_order_relaxed);
+    const char* const names[] = {"InputUI", "assistantd", "corespeechd", "ipa-board"};
+    for (const char* name : names)
+      if (!strcmp(name, base)) keyboard_role = name;
+    if (keyboard_role)
+      logf("K %llu exec %d %s", static_cast<unsigned long long>(now_ms()), pid, keyboard_role);
+  }
   if (on()) logf("T %llu exec %d %s", static_cast<unsigned long long>(now_ms()), pid, path);
 }
 
 void exit(int32_t pid, int status) {
+  if (keyboard_trace && keyboard_role && pid == keyboard_pid)
+    logf("K %llu exit %d %s status=%d", static_cast<unsigned long long>(now_ms()), pid, keyboard_role, status);
   if (on()) logf("T %llu exit %d %#x", static_cast<unsigned long long>(now_ms()), pid, status);
 }
 

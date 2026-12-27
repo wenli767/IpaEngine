@@ -19,6 +19,7 @@
 
 #include "darwin.h"
 #include "log.h"
+#include "timeline.h"
 
 namespace idroid::path {
 namespace {
@@ -331,6 +332,9 @@ static int resolve_impl(const char* guest, bool follow_last, char* host_out, cha
     return 0;
   }
   if (!to_host(out, host_out)) return darwin::ENAMETOOLONG_;
+  if (timeline::keyboard_trace &&
+      !strcmp(guest, "/System/Library/PrivateFrameworks/SFSymbols.framework/CoreGlyphsPriority.bundle/mic@3x~iphone.png"))
+    timeline::keyboard_probe();
   ILOG(kPath, "path %s -> %s", guest, host_out);
   return 0;
 }

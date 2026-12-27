@@ -446,6 +446,7 @@ final class GuestFiles {
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
             if (packages) command.add("-packages");
             if (islandFill != null) {
+                if (NumberPad.mode(c) == NumberPad.SERVICES) command.add("-keyboard-services");
                 command.add("-island-fill");
                 command.add(islandFill);
             }

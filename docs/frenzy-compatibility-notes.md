@@ -1,0 +1,152 @@
+# Frenzy compatibility investigation (IpaEngine and iDroid)
+
+**Recorded:** 2026-12-24; updated December 27, 2026. **Status:** Official IpaEngine v0.3.0 reportedly advances Frenzy beyond Continue to phone-number entry, but the on-screen keyboard disappears; account verification remains blocked. The previous iDroid test reached SMS-code entry, but no completed verification was established.
+
+This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
+
+## Test environment
+
+- **iOS app:** Frenzy – friends only, version **1.117.0** (decrypted IPA).
+- **Bundle ID:** `com.fireapps.marquis.YapExperience`.
+- **Observed guest application process:** `AppProduction`.
+- **IpaEngine host:** Samsung Galaxy S20, Snapdragon 865, Android 13.
+- **IpaEngine builds tested:** **v0.1.0** and the official upstream **v0.2.0** release.
+- **Comparison:** Full **iDroid** was subsequently run on Android with the same app. The exact device and installed iDroid build were not independently reconfirmed for that test.
+
+**Repository state:** This fork originally pointed to commit `858da02a13c46376c589b3934aad77fd77b29bd2`, which predated upstream v0.2.0. On 2026-12-24, the official **v0.2.0 source** was merged into the fork, preserving this troubleshooting document. That brings in the upstream `F_PREALLOCATE` implementation; it does **not** mean Frenzy now works end-to-end.
+
+## Outcomes by runtime
+
+| Runtime | Observed result | Interpretation |
+| --- | --- | --- |
+| **IpaEngine v0.1.0** | Frenzy launched and FrontBoard reported scene content state 2, but the visible app area stayed blank/white. | Launch progressed; UI never rendered usefully. |
+| **IpaEngine v0.2.0 (upstream release)** | Frenzy displayed its introductory **Flash Warning / Tap to Continue** screen. Tapping registered (haptic feedback) but did not advance. | Major improvement over the white screen, **not** a functioning app. No application crash was confirmed. |
+| **IpaEngine v0.3.0 (official upstream, owner report December 27)** | Frenzy advances past Continue into phone-number entry, but the iOS keyboard disappears while entering the number. | Progress over v0.2.x. No v0.3 diagnostic ZIP yet; keyboard focus, InputUI service, lazy-store assets, app validation and process faults remain competing explanations. |
+| **Full iDroid** | Frenzy launched, accepted a phone number, and advanced to an SMS verification-code screen; **Resend Code** was available. No code was confirmed received at the time of testing. | iDroid got farther through the app flow than IpaEngine. Account creation/login was **not** established. |
+
+In the iDroid test, Safari successfully loaded `https://example.com`, establishing **general outbound networking**. That does not prove that Frenzy's verification request reached its backend. A missing SMS may have been filtered as spam, but this was **not confirmed**.
+
+## Official v0.3.0 — Continue advances, phone-number keyboard disappears
+
+**Source verified:** [Official release v0.3.0](https://github.com/Ma7moud3ly/IpaEngine/releases/tag/v0.3.0), published December 27, 2026, at commit `70960304e824a29070440e5e31af3fe80ae77698`; exact source mirror in our fork [`upstream/v0.3.0`](https://github.com/wenli767/IpaEngine/tree/upstream/v0.3.0) and [draft integration PR #5](https://github.com/wenli767/IpaEngine/pull/5). The official release adds stored-in-app video/audio playback and prefetches number-keypad resources earlier on Wi-Fi. Those are plausible contributing changes but **cannot be identified as causes** without logs or a controlled test.
+
+**Owner-observed:** Frenzy now advances beyond the older Continue screen, reaches phone number entry, then the keyboard disappears while the number is being entered. Whether it disappears immediately upon focus, after digits, on validation, during iOS asset fetching, or because the InputUI process or app loses focus has **not been established**. Do not record or share the actual phone number in repo issues/docs.
+
+**One new diagnostic:** Official v0.3 includes [per-app Record logs](https://github.com/Ma7moud3ly/IpaEngine/blob/v0.3.0/docs/logging.md): Home → Frenzy menu (⋮) → Record logs → Record, reproduce the keyboard disappearance, then Stop and share. Analyze the resulting **private** ZIP for `AppProduction` and InputUI process state/crashes, KeyboardArbiter and BackBoard/scene focus, keyboard-layout asset fetch and any app-emitted errors around first disappearance. The log may not directly expose input focus and can include request contents; retain privately and disclose only redacted conclusions. No patch or APK rebuild is supported yet.
+
+**Integration:** The v0.3 source copy is **not** an update-compatible experimental fork APK. Existing experimental branches and [v0.2.4 service-manager plan](../docs/v0.2.4-implementation-plan.md) are preserved separately and should be rebased/reconciled only after a verified baseline. Preserve iOS data.
+
+## Official v0.3.0 — private Dec 27 11:38 keyboard recording reviewed
+
+**Source:** owner's private `idroid-logs-20261227-113831-…zip` (not committed). `device.txt` confirms **iDroid/IpaEngine 0.3.0**, Galaxy S20 / Android 13 and per-app recording for Frenzy. Recording includes `--only AppProduction,YapExperience`, **not InputUI**. Capture approximately **11:37:38–11:38:30 CST**, exported after leaving Frenzy.
+
+**Confirmed:**
+- `ipa-board.log` launches its keyboard arbiter and reports **`keys go to pid 45 ... yes`** (Frenzy's `AppProduction`); app reaches scene content state **2**. The guest trace has XPC communication with **`com.apple.UIKit.KeyboardManagement.hosted`** and an **`InputUI.keyboard` KeyboardInputScene** identity. This proves initial keyboard arbitration/scene communication, **not that the keyboard stayed visible or input events were correctly applied**.
+- Android `MainActivity` retained window focus between **11:37:37.807** and **11:38:28.585**, the latter coinciding with navigating back to the Home screen. Several host touch pairs occurred in the meantime. No clear `AppProduction` process exit or included crash report.
+- `store.log` reports the new **keyboard** prefetch completed with **23 ranges, 2 batches, 0 failed**; the `store-fetch.log` was last written at about **11:21**, before this session. No current-session keyboard resource-fetch failure is demonstrated. Earlier unrelated lazy-store failures exist, so this is not proof that every needed keyboard asset is present.
+- An unattributed `AppProduction` **`XPC connection invalidated`** message appeared at **11:38:15**. The connection target is not named; **cannot link it to keyboard teardown**. Other preexisting CoreTelephony, Core ML/IOSurface and appearance warnings occur but have no proven keyboard causal link.
+
+**Critical visibility gaps:** `ikernel.log` was **71,364,353 bytes** in the original; its ZIP export contains first 16 MiB plus last 32 MiB with the explicit marker **`[21032705 of 71364353 bytes are left out here]`**. That **21,032,705-byte middle hole may contain the moment the keyboard disappears**. More importantly, the official per-app `Record logs` option traces `AppProduction,YapExperience` only, and therefore cannot directly reveal whether `InputUI` crashed, was killed under the Android child-process limit, or lost its hosted scene. No actual keyboard failure timestamp is independently established.
+
+**Decision / next discriminating instrumentation:** Do **not** blame missing `profiled`, the phone-network errors, missing keyboard assets, or the single unidentified XPC invalidation. Next trace should cover **InputUI process launch/exit plus keyboard-host scene/focus lifetime**, alongside a low-volume `AppProduction` milestone. Avoid another 70 MB full-app syscall capture: use targeted event-based instrumentation or a short, capped process/scene capture with no middle gap. Preserve the official v0.3 install/data, avoid public raw ZIP upload, and verify the **real** disappearance on-device before claiming any fix. The current v0.2.4 service-manager planning branch remains deferred.
+
+## v0.1.0: reproducible preallocation failure
+
+Targeted guest syscall tracing captured four failures of Darwin `fcntl` command **`0x2a` / 42 (`F_PREALLOCATE`)**, each returning **`EINVAL` (errno 22)**:
+
+```text
+fcntl(0x35, 0x2a, ...) = errno 0x16
+fcntl(0x36, 0x2a, ...) = errno 0x16
+fcntl(0x39, 0x2a, ...) = errno 0x16
+fcntl(0x2c, 0x2a, ...) = errno 0x16
+```
+
+Core ML/BNNS also reported **`BNNS Graph Compile: failed to preallocate file with error: Invalid argument`**. Examination of the v0.1.0 `kernel/bsd.cpp` implementation showed no guest `F_PREALLOCATE` handler.
+
+- **Confirmed:** The syscall was unsupported and the failure reproducible.
+- **Not established:** Whether that failure alone caused the white screen.
+
+The upstream maintainer addressed `F_PREALLOCATE` (and StoreKit request handling) in **IpaEngine v0.2.0**, merged via [upstream PR #2](https://github.com/Ma7moud3ly/IpaEngine/pull/2), and said it should address [Frenzy issue #1](https://github.com/Ma7moud3ly/IpaEngine/issues/1). On the user's v0.2.0 test, the original preallocation errors were no longer present and the introductory UI became visible, but the app remained blocked at Continue.
+
+## v0.2.0: remaining observations, not proven causes
+
+Targeted `AppProduction` logs contained some combination of:
+
+- **Core ML / Apple Neural Engine** errors, including unavailable `com.apple.appleneuralengine` services.
+- **`IOSurfaceSharedEvent`** failures.
+- Failed connections involving **`com.apple.usernotifications.listener`** and preferences/`cfprefsd`.
+- Intermittent DNS/network failures for some Firebase-related endpoints.
+
+There was evidence of successful network asset downloads as well. These messages are **diagnostic leads**, not a verified explanation for the stuck button.
+
+The IpaEngine app-mode environment is deliberately smaller than full iDroid: [`docs/ipa-board.md`](ipa-board.md) documents the lack of an iOS Home Screen and notifications, and [`overlay/tools/fwprep/board.go`](../overlay/tools/fwprep/board.go) limits launched services. Its comments list `com.apple.usernotificationsd` among excluded services while `com.apple.cfprefsd.xpc.daemon` is retained. A `cfprefsd` connection error **does not by itself prove** the daemon was excluded. It is plausible that missing services or incompatible graphical/ML facilities matter to Frenzy, but no root cause has been isolated.
+
+## v0.2.2: actual Galaxy S20 trace (December 27, 2026)
+
+A user-supplied private ZIP collected at approximately 03:00 local device time shows **`0.2.2-test.6424ace` actually running** on Samsung SM-G981U1 / Android 13 with installed iOS firmware. This verifies on-device installation and diagnostic operation; it **does not prove** how the older `0.2.1` installation was replaced or whether its app data was retained. Do not commit the raw ZIP: it may contain sensitive URLs, identifiers and account material.
+
+- Experimental profile: **all five services off** (`requested=`, `registered=`). This is not an all-on comparison.
+- Bounded trace: 25,337,271 raw bytes from 02:57:57 to 03:00:13; `truncated=false`, `writeFailed=false`. The exported ZIP includes 28 timestamped host markers (**14 matching touch down/up pairs**) between **02:59:53.754 and 03:00:09.347**. These establish Android→guest **forwarding attempts only**, not actual digitizer delivery or a Frenzy tap handler call.
+- `AppProduction` executed at approximately **02:59:08** and was alive during the recorded taps. It looked up audio and haptic services at approximately **02:59:54**, after the first recorded tap; causation is unverified. Guest timeline shows process **exit status 0** around **03:00:12**; Android records `StopRuntime → Kernel.restart` around **03:00:13**. No Frenzy crash was confirmed; these lifecycle events are compatible with a user-initiated runtime restart.
+- Google Utilities reported **`NSURLErrorDomain -1200`** (TLS peer-trust failure while connecting to an analytics endpoint) around **02:59:37**. A UIKit **`Unbalanced calls to begin/end appearance transitions`** warning for `LaunchPlaceholderViewController` occurred at about the same time. **Both predate the first captured touch by ~16 seconds**; neither is a demonstrated cause of the Continue stall. Earlier v0.2.1 with services enabled had instead reported a **`-1004`** network error, not a controlled comparison.
+- **Owner follow-up confirmed:** on this v0.2.2 test, Frenzy's Continue screen **visibly responds to the touch and haptic feedback occurs, but the screen does not advance**. This owner observation is stronger than host touch forwarding alone. However the archive contains no direct guest handler completion or in-scene navigation record.
+
+**Next discriminating check:** Preserve this all-off baseline; capture the same `0.2.2` build with one controlled changed variable (all-on experimental services) **only if needed**, verifying fresh session timestamps. Prioritize a narrow guest digitizer/scene-boundary trace over speculative service, GPU, or TLS changes. Report last confirmed boundary rather than claiming a root cause.
+
+## v0.2.3 — equal-priority network and presentation diagnostics (build verified)
+
+The [v0.2.3 evidence audit](v0.2.3-evidence-audit.md) shows that existing network `-1200` and UIKit appearance warnings **predate** the first recorded Continue tap, and no app-attributed post-tap network failure or internal navigation result was observed. Accordingly, v0.2.3 makes **no speculative functional fix**.
+
+[Signed APK run #52087286892](https://github.com/wenli767/IpaEngine/actions/runs/52087286892) passed native/Java build, bounded trace export and a focused two-lane classification/privacy test. It produced `0.2.3-test.4a7239e` (code `100012`) signed with the existing v0.2.2 permanent certificate. The new ZIP adds `experimental/post-tap-timeline.txt`, correlating host touch with guest network-error/service evidence and opt-in `ipa-board` scene/foreground markers. A missing scene event does **not** prove missing UIKit navigation; service lookups are **not** proof of successful network requests.
+
+**Device testing remains outstanding.** The next authorized step is one install-over-v0.2.2 check that preserves iOS data, followed by one fresh Continue tap and private ZIP export. Do not recommend uninstalling, changing TLS security or broad VPN/firewall settings to force a result.
+
+## v0.2.3: fresh December 27, 10:24–10:25 S20 session (private ZIP)
+
+**On-device confirmation:** `0.2.3-test.4a7239e`, detailed logging targeting `AppProduction`, five optional services off, fresh capture started **10:24:09 CST**. ZIP collected at **10:25:19**, while capture was still active (session has no `finished` footer); the recording covers the first tap and the following 15 seconds. Keep the raw ZIP **private**.
+
+- Five host down/up pairs: **10:24:27.191/.304**, **10:24:34.424/.554**, and **10:25:04.124/.303**, **.587/.753**, **10:25:05.085/.159**. Host forwarding is confirmed; user previously confirmed that Continue responds visually/haptically but does not navigate.
+- The **new** `ipa-board` markers are present (`board_markers_seen=true`): scene creation, binder-add request, foreground-update request, client connection, and content state **2** all occurred **before** first tap. **No FrontBoard scene transition was logged after**; this does not tell us whether Frenzy tried an in-scene UIKit view-controller transition.
+- The automatic `post-tap-timeline.txt` reported **zero printed network errors** and no post-tap presentation events. A **manual check of the underlying bounded guest log** found a service lookup the summary's narrow categories omit: `AppProduction` (PID **50**) looked up `com.apple.managedconfiguration.profiled.public` about **6.740 seconds after** the first tap, shortly after repeated `MCMeta.plist` metadata lookups returned ENOENT. **Not proof of a failed Mach service lookup, request result, missing daemon, or causal dependency.** `T look ... -1` uses -1 as a logged routine number, **not an availability result**.
+- Source audit: `overlay/tools/fwprep/board.go` does not retain an explicitly named `profiled` job. `pruneAppMode` removes jobs absent from the app-mode allowlist. **The exact launchd job label/service mapping and whether this lookup is answered have not been established.**
+- Crucial comparison: in the **v0.2.2** capture the *same* `AppProduction` managed-configuration service lookup was observed about **12.8 seconds before** its first tap; `MCMeta.plist` lookups also occurred. This reduces confidence that the newer post-tap occurrence was caused by Continue.
+- `NSURLErrorDomain -1200` occurred about **16.8 seconds before** the first v0.2.2 tap, but **did not occur in this v0.2.3 capture**. The UIKit `LaunchPlaceholderViewController` unbalanced-appearance warning recurred at about **6.5 seconds before** the first tap. No `AppProduction` exit or confirmed crash appeared through the captured endpoint; there are no observed app-attributed post-tap HTTP request outcomes. Absence of an HTTP error in this log **does not prove networking works**.
+- v0.2.3's timeline extractor therefore **omits a potentially relevant service category**, and its guest tracing cannot observe app-internal navigation or HTTP request completion. Do not equate an empty post-tap summary with no app activity.
+
+**One next investigative task (read-only, before another APK):** Compare the actual app-mode pruned launchd service contracts and `ipa-board` initial scene/appearance behavior against pinned full iDroid/SpringBoard, focusing on the recurring pre-tap UIKit warning and `profiled`/configuration-profile availability. Identify a concrete observable failure or make a single falsifiable, reversible compatibility probe. Do **not** repeat the same broad capture or change TLS verification, VPN, or service profiles without new evidence.
+
+## Obtaining detailed logs
+
+Ordinary **Share Logs** was insufficient for troubleshooting some early app startup events. During the investigation:
+
+1. Wireless **ADB** from **Termux** was used to place guest kernel logging arguments in IpaEngine's private `files/ikernel.args`.
+2. Tracing was narrowed to the guest process `AppProduction` (notably `--log trap --only AppProduction`), and iOS was stopped/restarted for the arguments to take effect.
+3. The issue was reproduced and logs exported using **Share Logs**.
+4. Earlier unrestricted tracing generated approximately **484 MB**, while an exported bundle was approximately **16 MB** and omitted relevant earlier events. Those sizes are observations from this debugging session, **not** fixed IpaEngine limits.
+
+A command recorded during the chat for configuring an expanded targeted trace was:
+
+```sh
+printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env' 'OS_ACTIVITY_DT_MODE=1' | adb shell run-as ma7moud3ly.ipaengine tee files/ikernel.args
+```
+
+**Caveat:** This is a historical command captured in the conversation, not a newly verified command for every release. The narrower `--log trap --only AppProduction` configuration is the trace most directly associated with the original `F_PREALLOCATE` finding. Confirm available flags, package name, and file handling against the installed build before reuse.
+
+**Requested improvement:** An optional **Detailed Logging** toggle in IpaEngine Settings, with per-app filtering, bounded output, and useful **Share Logs** export, so diagnosing compatibility problems does not require ADB.
+
+## Open questions / next checks
+
+1. **Frenzy under IpaEngine:** Why does the v0.2.0 introduction register a tap but fail to transition? Correlate its event with targeted logs; compare services and behavior to full iDroid. Do not assume any listed Core ML, notification, preferences, or graphics warning is causal.
+2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
+3. **Evidence for upstream:** Add a concise v0.2.0 update and a redacted log bundle/screen recording to **existing [issue #1](https://github.com/Ma7moud3ly/IpaEngine/issues/1)**. A new issue is not needed for the same Frenzy failure. Detailed-logging UX may be suggested briefly in the comment.
+4. **Source synchronization:** Upstream **v0.2.0** is merged into this fork. No unsuccessful experimental code changes were added in this merge; this note remains historical testing evidence.
+
+## References
+
+- [IpaEngine upstream issue #1 — Frenzy white screen and F_PREALLOCATE](https://github.com/Ma7moud3ly/IpaEngine/issues/1) (includes the maintainer's reply).
+- [IpaEngine upstream PR #2 — v0.2.0](https://github.com/Ma7moud3ly/IpaEngine/pull/2).
+- [IpaEngine v0.2.0 release](https://github.com/Ma7moud3ly/IpaEngine/releases/tag/v0.2.0).
+- [iDroid upstream](https://github.com/tiann/iDroid).
+- [IpaEngine app-mode/service design](ipa-board.md) and [repository structure](structure.md).
+
+**Privacy:** Before publicly posting log archives or recordings, remove phone numbers, verification codes, account identifiers, credentials, tokens, and any other sensitive content.

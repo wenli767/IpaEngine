@@ -300,11 +300,24 @@ static void asked(void *arg) {
   if (answer) notify_post(answer);
 }
 
+extern char *getenv(const char *);
+static int traceKeyboard;
+static unsigned keyEvents;
+
 static void observe(const char *name, BOOL shows) {
   id center = M0(id, getClass("NSNotificationCenter"), "defaultCenter");
   id text = M1(id, getClass("NSString"), "stringWithUTF8String:", const char *, name);
   ((id(*)(id, SEL, id, id, id, id))msgSend)(center, selector("addObserverForName:object:queue:usingBlock:"), text, 0, 0,
-                                            (id)^(id note) { (void)note, g_keyboard = shows; });
+                                            (id)^(id note) {
+    (void)note;
+    if (shows < 2) g_keyboard = shows;
+    if (traceKeyboard && keyEvents < 64) {
+      ++keyEvents;
+      const char *const events[] = {"ipa.keyboard.hide", "ipa.keyboard.show", "ipa.keyboard.shown",
+                                    "ipa.keyboard.hidden", "ipa.keyboard.edit", "ipa.keyboard.end"};
+      notify_post(events[(int)shows]);
+    }
+  });
 }
 
 // On the main queue, once the app runs.
@@ -337,6 +350,14 @@ static void turnsChanged(id self, SEL cmd, BOOL animated) {
 static void start(void *arg) {
   (void)arg;
   if (!getClass("UIApplication") || !getClass("NSNotificationCenter")) return;
+  const char *flag = getenv("IPA_KEYBOARD_TRACE");
+  traceKeyboard = flag && flag[0] == '1' && !flag[1];
+  if (traceKeyboard) {
+    observe("UIKeyboardDidShowNotification", 2);
+    observe("UIKeyboardDidHideNotification", 3);
+    observe("UITextFieldTextDidBeginEditingNotification", 4);
+    observe("UITextFieldTextDidEndEditingNotification", 5);
+  }
   observe("UIKeyboardWillShowNotification", 1);
   observe("UIKeyboardWillHideNotification", 0);
   id window = getClass("UIWindow");
