@@ -78,6 +78,28 @@ December 27, 2026. The owner reported the keyboard workaround succeeded and entr
 
 GPU output briefly reached 59 frames in 1.01 s and the reported display intervals recorded zero dropped frames or release waits. Sparse frames can include idle time. No sustained GPU bottleneck is established. The kernel trace grew to 60,298,389 bytes and its export omitted 9,966,741 bytes. The earlier microphone lookup loop is absent from the surviving sections. Use a warm run without per-app recording as the control. Normal Settings → Share logs includes store, GPU and board logs.
 
+### Repeat with recording off
+
+The second December 27 export has the same S20, experimental 0.3.1 build, Standard keyboard and trace setting. No recorded app is selected. The kernel log is 2,196 bytes. The store history retains the earlier session. Filtering by completion time yields 271 new, distinct file ranges, with no exact path, offset and length repeated from that history. They filled 5,029,888 bytes in the root. The compressed network transfer size is unknown.
+
+| Interval | Measured overlap with completed iOS file requests |
+| --- | --- |
+| Foreground request to content state 2 | 37.682 s of 39.170 s. Two 16 KiB reads of the read-only dyld shared cache took 10.490 s and 27.192 s. First content came about 70% sooner than in the recorded run. Cache state and recording both changed. |
+| Content state 2 until Android focus loss | 75.576 s of 79.224 s. All nine Android tap releases and the unanswered Back request fell within two consecutive 64 KiB Apple Color Emoji font reads lasting 44.545 s and 32.784 s. The second read finished after focus loss. |
+| Focus loss to runtime shutdown | 263 completions, including a third 33.768 s font read and 257 shared-cache reads. Treat this time separately from foreground latency. |
+
+No new connection timeout is established by the cumulative store error log. The display reported no dropped frames or waits for release. Sparse output also occurs while idle. There is no guest thread trace for these taps. The store can block a caller on a missing page, but overlap alone cannot prove the entire UI froze for that duration. This run cannot explain the earlier verification hang.
+
+### Optional preload trial
+
+[Experimental 0.3.2 source](https://github.com/wenli767/IpaEngine/commit/64e493f59fe800c6f74bf7a13ec023f2d5d470d0) adds **Settings → Preload iOS files**. Off by default. When selected, the phone's standard IPSW store requests the interaction profile at its next start on an unmetered network with at least 256 MiB free. This is a start-time check. A later network change does not cancel work in progress. The normal store handles missing pieces and foreground requests. Switching off skips subsequent preloads and retains cached files.
+
+The profile covers the first 32 MiB each of the emoji font and the read-only shared-cache file ending in `.26.dyldreadonly`. The 1 MiB entries let the store skip whole completed regions on restart. This is a 64 MiB ceiling on targeted root data. Compressed segment transfers, retries and the separate IPSW cache have different sizes. The APK contains only range metadata for this feature.
+
+All nine requests overlapping the second foreground interval and 19 of 298 in the earlier session fit the profile. That accounts for 113.258 s and 104.194 s respectively of overlapping store activity. These are retrospective matches, **not estimated savings**. Completed ranges are already cached. Benefits depend on future nearby misses, available bandwidth and how soon the background work finishes. Other files, including shared-cache pages in other subfiles, remain on demand. An initial preload may compete for bandwidth.
+
+For an on-device trial, keep the existing login, cache, keyboard and graphics settings. Enable the option on unmetered Wi-Fi. Open Frenzy and let the initial download finish, then navigate normally, including opening a screen with new content. If delays recur, share the ordinary logs immediately. Look for `store: ahead: interaction`, tagged prefetch fills, completion or failures and any remaining on-demand reads across foreground and input intervals. No new prefetch fills are needed if the regions are already present. A faster repeat by itself cannot separate the profile's effect from caching.
+
 ## v0.1.0: reproducible preallocation failure
 
 Targeted guest syscall tracing captured four failures of Darwin `fcntl` command **`0x2a` / 42 (`F_PREALLOCATE`)**, each returning **`EINVAL` (errno 22)**:
