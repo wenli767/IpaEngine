@@ -49,7 +49,7 @@ func selectExperimental(raw string) error {
 
 func experimentalStamp() string {
     if len(experimentalSelected) == 0 {
-        return "experimental-v1:none\n"
+        return "" // exact upstream stamp and behavior with no experimental options
     }
     return "experimental-v1:" + strings.Join(experimentalSelected, ",") + "\n"
 }
