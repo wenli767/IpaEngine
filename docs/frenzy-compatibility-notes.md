@@ -100,6 +100,23 @@ All nine requests overlapping the second foreground interval and 19 of 298 in th
 
 For an on-device trial, keep the existing login, cache, keyboard and graphics settings. Enable the option on unmetered Wi-Fi. Open Frenzy and let the initial download finish, then navigate normally, including opening a screen with new content. If delays recur, share the ordinary logs immediately. Look for `store: ahead: interaction`, tagged prefetch fills, completion or failures and any remaining on-demand reads across foreground and input intervals. No new prefetch fills are needed if the regions are already present. A faster repeat by itself cannot separate the profile's effect from caching.
 
+### S20 repeat with preload enabled
+
+The December 27, 2026 export from 0.3.2-test.64e493f on the same S20 includes an earlier foreground session and a later recorded run. Preload was selected, the keyboard was Standard and keyboard tracing was off. The owner still saw downloads and sluggish interaction. Distinguish the cumulative store history from the board and GPU logs, which cover only the final run.
+
+- **Earlier session.** The interaction preload filled 58 ranges (44,974,080 root bytes) in about three seconds with zero failed batches. The store reported 26.7 MB downloaded. Beyond prefetch, 3,690 on-demand fills overlapped 28.847 s in 215.509 s of Android foreground time. Further iOS files are loaded when used, including other shared-cache files. A completed preload does not guarantee offline operation.
+- **Final run.** The foreground request to content state 2 took 2.254 s with no completed fetch overlapping it. After that, ten 16 KiB fills spanned 1.008 s of 147.894 s before focus loss. The longest was 610 ms. Several runs have warmed the cache, so the change from 39.170 s cannot be assigned to preload alone.
+- **Frame delivery.** Turnip was active with 60 Hz refresh. One stretch delivered 3,355 frames in 55.62 s. Seven consecutive reporting windows around interaction delivered only 53 frames in 7.73 s (6.9 FPS), with no corresponding completed store activity. Times are approximate from accumulating the rounded display intervals and checking nearby timestamped GPU messages against Android input. The relay reported no drops or waits for release. Delivery can fall on static screens and is distinct from presentation or input latency. No sustained GPU saturation or unique cause is established.
+- **Recording.** Per-app trap and path logging was active in the last run. The kernel log reached 65,450,637 bytes. Its cost is unmeasured. Use normal Share logs without Record logs to assess interactive performance. Compare active scrolling with the overlay visible and leave the existing cache intact.
+
+### Performance overlay and runtime choice
+
+[0.3.3 source](https://github.com/wenli767/IpaEngine/commit/d9b91f6b0fb80c64c1cdddf2dea09de8f6c664d2) exposes iDroid's built-in **Settings → Performance overlay** switch, off by default. The top line includes delivered FPS, display mode and rendering path. The second includes the guest request and link and panel state. The download badge uses the overlay's measured bottom edge. Normal log exports include overlay selection and the kernel's last guest display mode so the active scale can be checked after a restart. No change to scheduling, resolution defaults or preload scope.
+
+With the same logical layout, **Graphics → Fast (2×)** draws 4/9 as many guest pixels as Sharp (3×) at the cost of sharpness. Apply it on the next iOS start. The prior export lists the display marker size but omits its contents. Avoid assuming that 3× is in use.
+
+[iDroid 0.12.0](https://github.com/tiann/iDroid/releases/tag/v0.12.0) includes scheduling, buffer sharing, frame pacing and GPU release changes worth benchmarking. It does not replace this fork's on-demand store. A read-only three-way merge check against the 0.11.0 base found changes in 37 of 52 overridden upstream files and text conflicts in 18, including guest startup, input, rendering and firmware preparation. This check used the unmodified upstream tags and the fork's 0.3.3 overrides. No 0.12 runtime was built or measured on this S20. Keep any migration separate from the current test.
+
 ## v0.1.0: reproducible preallocation failure
 
 Targeted guest syscall tracing captured four failures of Darwin `fcntl` command **`0x2a` / 42 (`F_PREALLOCATE`)**, each returning **`EINVAL` (errno 22)**:
