@@ -625,7 +625,7 @@ func pruneLaunchdCache(root string) error {
 	}
 	watch := isWatch(root)
 	appCryptex := watch || hasAppCryptex(root)
-	wantStamp := launchdPruneStamp(root) + appModeStamp(root)
+	wantStamp := launchdPruneStamp(root) + appModeStamp(root) + experimentalStamp()
 	current := stampErr == nil && string(stamp) == wantStamp
 	if origErr == nil {
 		if current {
@@ -778,7 +778,7 @@ func pruneAppMode(doc map[string]any, board, gestalt bool) {
 		for key, rawJob := range lds {
 			job, _ := rawJob.(map[string]any)
 			label, _ := job["Label"].(string)
-			if off[label] || board && !ipaBoardJobs[label] && !(gestalt && label == gestaltJob) {
+			if (off[label] && !experimentalAllowed[label]) || board && !ipaBoardJobs[label] && !experimentalAllowed[label] && !(gestalt && label == gestaltJob) {
 				delete(lds, key)
 			} else if board && label == "com.apple.SpringBoard" {
 				job["ProgramArguments"] = []any{"/" + ipaBoardExe}
@@ -863,7 +863,12 @@ func isMac(root string) bool { return productName(root) == "macOS" }
 // disabledLabels are the labels disabled on the root's kind of device.
 func disabledLabels(watch bool) []string {
 	if !watch {
-		return launchdDisabledLabels
+		if len(experimentalAllowed) == 0 { return launchdDisabledLabels }
+		var kept []string
+		for _, label := range launchdDisabledLabels {
+			if !experimentalAllowed[label] { kept = append(kept, label) }
+		}
+		return kept
 	}
 	var out []string
 	for _, l := range launchdDisabledLabels {
@@ -1089,6 +1094,7 @@ func jobCmd(args []string) (result error) {
 	root := fl.String("root", "", "the root")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
+	experiments := fl.String("experimental-services", "", "comma-separated experimental option IDs (empty: default)")
 	fl.Parse(args)
 	if *root == "" || fl.NArg() != 0 {
 		usage()
@@ -1096,6 +1102,11 @@ func jobCmd(args []string) (result error) {
 	if *islandFill != "" && *islandFill != "yes" && *islandFill != "no" {
 		usage()
 	}
+	// Validate first: invalid input cannot accidentally activate experimental daemons.
+	if err := selectExperimental(*experiments); err != nil {
+		fmt.Fprintf(os.Stderr, "fwprep: %v\n", err)
+	}
+	if isWatch(*root) || isMac(*root) { _ = selectExperimental("") }
 	// macOS has its own offline launchd pruning (pruneMacLaunchd) and no iOS guest daemons,
 	// so `fwprep job` refreshes macOS launchd pruning, shared-cache patches, our Mac
 	// jobs (after cache repairs, which may re-prune launchd from .orig), and the login
@@ -1180,9 +1191,9 @@ func jobCmd(args []string) (result error) {
 	}
 	stageErr := stageSystemApps(*root)
 	jobErr := disableDaemonsBut(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), isWatch(*root), restored)
-	if jobErr == nil {
-		jobErr = pruneLaunchdCache(*root)
-	}
+	if jobErr == nil { jobErr = enableExperimentalDisabledEntries(*root) }
+	if jobErr == nil { jobErr = pruneLaunchdCache(*root) }
+	if jobErr == nil && !isWatch(*root) { jobErr = writeExperimentalReport(*root) }
 	if errors.Is(stageErr, errLaunchIndex) {
 		indexErr := stageErr
 		defer func() { result = errors.Join(indexErr, result) }()
