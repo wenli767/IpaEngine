@@ -12,7 +12,9 @@ Implemented opt-in JIT PAuth optimization (off by default; restart required). On
 
 Opening-to-manual-playable marker 54.94 vs 72.86 s previously. First 40 s after playable: 21.90 vs 47.27 delivered frames/s, p95 gap 102.13 vs 24.20 ms; estimated WebKit-main PAuth attempts/s 436k vs 408k. More touch activity in new capture (1,366 vs 261 kernel input reads overall) and new firmware-store traffic (~10.28 MB vs none), so these are not matched workload comparisons and delivered frames do not establish actual unique scene FPS. No thermal warning. No raw traces committed.
 
-**Next action:** confirm whether the owner enabled JIT PAuth and restarted before this capture. If yes, inspect/record effective startup state and actual executable mapping provenance for the hot PCs, including why the eligible MAP_JIT remap/alias path was not enrolled, before changing the patch policy. Do not treat this capture as evidence against the underlying instruction-trap hypothesis.
+**Repeat S20 capture (Dec 28):** Owner confirms switch enabled for both trials and repeated after restart. Same signed build and device settings; 116.13 s, 96,826 records, no guest partition loss, three summary drops. Again zero event 94 enrollments or patch milestones. Busy WebKit main #121: 8,732 address-PAuth samples (~35.77M attempts, ~465k/s normalized across 76.99 s sampled leader span), 396 FJCVTZS, 58.93 CPU s (44.41 kernel, 14.52 user), 76.5% single-core utilization. Loading marker 63.57 s; no retained touch after 17.59 s, 28.87 delivered frames/s in first 30 s after playable vs 18.30 first v0.3.11 run and 45.53 v0.3.10; interactions differ. No firmware-store traffic or thermal warning. The user's restart did not produce any positive patch evidence; effective native startup state still not in the export.
+
+**Next action:** inspect/record effective native startup state and actual executable mapping provenance for hot PCs, including why the MAP_JIT remap/alias path was not enrolled, before changing patch policy. No additional identical device trial needed. No raw traces committed.
 
 ## v0.3.10 ISA diagnostics
 
