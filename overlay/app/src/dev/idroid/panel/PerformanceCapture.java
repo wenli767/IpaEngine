@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.idroid.panel;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Opt-in boot-scoped performance recorder. Numeric records contain no guest content. */
+final class PerformanceCapture {
+    private static final String PREF = "performance_capture";
+    private static final String CURRENT = "current.bin", PREVIOUS = "previous.bin", STAGING = "staging.bin";
+    private static final int HEADER = 8192, RECORD = 64;
+    private static final int[] SLOTS = {512, 16384, 32768, 32768, 16384, 2048};
+    private static final long SIZE = HEADER + 100864L * RECORD;
+    private static final long MAGIC = 0x4950415045524631L;
+    private static final boolean NATIVE = load();
+    private static volatile long boot;
+    private static File file;
+    private static Context recorderApp;
+    private static Thread sampler;
+
+    static final int BOOT = 1, REATTACH = 2, STOP = 3, FAILURE = 4, PREPARE = 5, LAUNCH = 6,
+            CACHE = 7, GPU_ATTEMPT = 8, APP_OPEN = 9, BOARD_READY = 10, BOOT_OPTIONS = 11,
+            CLOCK = 20, RESOURCES = 21, PROCESS_CPU = 22, THREAD_CPU = 23, PROC_COVERAGE = 24,
+            TOUCH = 25, TOUCH_WRITE = 26, TOUCH_DONE = 27, BITMAP = 28, STORE = 29, PROCESS_MEMORY = 30, INPUT_DROP = 31;
+
+    private PerformanceCapture() {}
+
+    private static boolean load() {
+        try {
+            System.loadLibrary("idroidpanel");
+            return true;
+        } catch (LinkageError e) {
+            return false;
+        }
+    }
+
+    private static native boolean bind(String path, long token);
+    private static native void record(long token, int event, long begin, long end, long source,
+                                      long a, long b, long c);
+    private static native long process(long token, int pid, long startTicks);
+
+    static boolean selected(Context c) {
+        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
+    }
+
+    static void select(Context c, boolean enabled) {
+        c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply();
+    }
+
+    static boolean effective() { return boot != 0; }
+
+    private static File directory(Context c) { return new File(c.getFilesDir(), "performance"); }
+
+    private static void activeToken(Context c, long token) {
+        android.content.SharedPreferences prefs = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        if (prefs.getLong("active", 0) != token) prefs.edit().putLong("active", token).commit();
+    }
+
+    static synchronized void start(Context c) {
+        stop(STOP);
+        activeToken(c, 0);
+        if (!selected(c) || !NATIVE) return;
+        File dir = directory(c);
+        File current = new File(dir, CURRENT);
+        File previous = new File(dir, PREVIOUS);
+        File staging = new File(dir, STAGING);
+        long token = System.nanoTime() & Long.MAX_VALUE;
+        if (token == 0) token = 1;
+        try {
+            Files.createDirectories(dir.toPath());
+            Files.deleteIfExists(staging.toPath());
+            try (RandomAccessFile out = new RandomAccessFile(staging, "rw")) {
+                // Allocate actual blocks before mmap writers start. A sparse mapping can
+                // SIGBUS in a native producer if the filesystem runs out of space.
+                byte[] zeros = new byte[65536];
+                for (long remaining = SIZE; remaining > 0; remaining -= zeros.length)
+                    out.write(zeros, 0, (int) Math.min(remaining, zeros.length));
+                out.seek(0);
+                ByteBuffer h = ByteBuffer.allocate(40).order(ByteOrder.LITTLE_ENDIAN);
+                h.putLong(MAGIC).putLong(token).putLong(System.nanoTime()).putLong(System.currentTimeMillis())
+                        .putLong(Os.sysconf(OsConstants._SC_CLK_TCK));
+                out.write(h.array());
+            }
+            if (current.isFile()) Files.move(current.toPath(), previous.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(staging.toPath(), current.toPath());
+            if (attach(c, current, token, BOOT)) activeToken(c, token);
+        } catch (IOException | RuntimeException e) {
+            staging.delete();
+            android.util.Log.w("IpaPerformance", "Cannot start performance recorder");
+        }
+    }
+
+    static synchronized void reattach(Context c) {
+        if (!NATIVE || effective()) return;
+        long token = c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong("active", 0);
+        if (token != 0) attach(c, new File(directory(c), CURRENT), token, REATTACH);
+    }
+
+    private static boolean attach(Context c, File current, long token, int event) {
+        if (!bind(current.getPath(), token)) return false;
+        file = current;
+        boot = token;
+        mark(event, 0, 0, 0, 0);
+        Context app = c.getApplicationContext();
+        recorderApp = app;
+        sampler = new Thread(() -> sampleLoop(app, token), "ipa-performance");
+        sampler.setDaemon(true);
+        sampler.start();
+        return true;
+    }
+
+    static synchronized void stop(int reason) {
+        if (!effective()) return;
+        mark(reason, 0, 0, 0, 0);
+        boot = 0;
+        if (sampler != null) sampler.interrupt();
+        sampler = null;
+        bind(null, 0);
+        file = null;
+        if (recorderApp != null) activeToken(recorderApp, 0);
+        recorderApp = null;
+    }
+
+    static synchronized void enroll(ProcessBuilder process) {
+        if (!effective()) return;
+        process.environment().put("IPA_PERF_FILE", file.getPath());
+        process.environment().put("IPA_PERF_BOOT", Long.toString(boot));
+    }
+
+    static void enrollGuest(Context c, ProcessBuilder process) {
+        if (!effective()) return;
+        enroll(process);
+        IpaApps.App app = IpaApps.find(c, IpaApps.current(c));
+        if (app == null || app.program == null) return;
+        File root = new File(Kernel.home(c), "root");
+        String prefix = root.getPath() + File.separator;
+        String executable = new File(app.bundle, app.program).getPath();
+        if (executable.startsWith(prefix))
+            process.environment().put("IPA_PERF_APP", executable.substring(prefix.length() - 1));
+    }
+
+    static long token() { return boot; }
+
+    static long now() { return boot == 0 ? 0 : System.nanoTime(); }
+
+    static void mark(int event, long source, long a, long b, long c) {
+        long token = boot;
+        if (token == 0) return;
+        long now = System.nanoTime();
+        record(token, event, now, now, source, a, b, c);
+    }
+
+    static void duration(long token, int event, long start, long source, long a, long b, long c) {
+        if (token != 0 && token == boot && start > 0)
+            record(token, event, start, System.nanoTime(), source, a, b, c);
+    }
+
+    private static void sampleLoop(Context c, long token) {
+        PowerManager power = c.getSystemService(PowerManager.class);
+        android.app.ActivityManager activities = c.getSystemService(android.app.ActivityManager.class);
+        android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+        int uid = android.os.Process.myUid();
+        File root = new File("/proc");
+        long interval = System.nanoTime();
+        long storeBytes = -1;
+        boolean denied = false;
+        while (boot == token && !Thread.currentThread().isInterrupted()) {
+            try {
+                long elapsed = SystemClock.elapsedRealtimeNanos();
+                sampled(token, CLOCK, 0, System.currentTimeMillis(), elapsed, 0);
+                FetchProgress.State store = FetchProgress.read(c);
+                if (store != null) {
+                    long delta = storeBytes < 0 || store.fetched < storeBytes ? -1 : store.fetched - storeBytes;
+                    sampled(token, STORE, 0, delta, store.prefetching() ? 1 : 0, store.failing() ? 1 : 0);
+                    storeBytes = store.fetched;
+                } else {
+                    storeBytes = -1;
+                }
+                activities.getMemoryInfo(memory);
+                int thermal = Build.VERSION.SDK_INT >= 29 && power != null ? power.getCurrentThermalStatus() : -1;
+                duration(token, RESOURCES, interval, 0, thermal, memory.availMem, memory.lowMemory ? 1 : 0);
+                interval = System.nanoTime();
+                if (!denied) {
+                    String[] entries = root.list();
+                    if (entries == null) {
+                        denied = true;
+                        sampled(token, PROC_COVERAGE, 0, 0, 0, 1);
+                    } else {
+                        int owned = 0, measured = 0, errors = 0;
+                        for (String entry : entries) {
+                            if (entry.isEmpty() || entry.charAt(0) < '0' || entry.charAt(0) > '9') continue;
+                            String dir = "/proc/" + entry;
+                            try {
+                                if (Os.stat(dir).st_uid != uid) continue;
+                                if (++owned > 64) break;
+                                ProcStat stat = new ProcStat(dir);
+                                int pid = Integer.parseInt(entry);
+                                long id = process(token, pid, stat.start);
+                                int role = role(dir);
+                                if (id != 0) {
+                                    sampled(token, PROCESS_CPU, id, stat.ticks, stat.faults, role);
+                                    sampled(token, PROCESS_MEMORY, id, stat.rss, stat.minorFaults, stat.majorFaults);
+                                    ++measured;
+                                    if (role == 1 || role == 2) threads(token, dir, id);
+                                }
+                            } catch (IOException | ErrnoException | RuntimeException e) {
+                                ++errors;
+                            }
+                        }
+                        sampled(token, PROC_COVERAGE, 0, owned, measured, errors);
+                    }
+                }
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                return;
+            } catch (RuntimeException e) {
+                android.util.Log.w("IpaPerformance", "Resource sampler ended");
+                return;
+            }
+        }
+    }
+
+    private static void sampled(long token, int event, long source, long a, long b, long c) {
+        if (boot != token) return;
+        long now = System.nanoTime();
+        record(token, event, now, now, source, a, b, c);
+    }
+
+    private static int role(String dir) {
+        final String exe;
+        try {
+            exe = Os.readlink(dir + "/exe");
+        } catch (ErrnoException e) {
+            return 0;
+        }
+        if (exe.endsWith("/libgpuhost.so")) return 3;
+        if (exe.endsWith("/libfwprep.so")) return 4;
+        if (!exe.endsWith("/libikernel.so")) return 0;
+        try {
+            String name = EngineUsage.line(dir + "/comm");
+            if (name.startsWith("WebKit") || name.startsWith("com.apple.WebK")) return 5;
+            if (name.equals("backboardd") || name.equals("SpringBoard") || name.equals("IPABoard")) return 6;
+        } catch (IOException ignored) {
+            // Executable still identifies a guest process.
+        }
+        return 2;
+    }
+
+    private static void threads(long token, String dir, long owner) {
+        String[] entries = new File(dir, "task").list();
+        if (entries == null) return;
+        int count = 0;
+        for (String entry : entries) {
+            if (++count > 16) break;
+            try {
+                ProcStat stat = new ProcStat(dir + "/task/" + entry);
+                long id = process(token, Integer.parseInt(entry), stat.start);
+                if (id != 0) sampled(token, THREAD_CPU, owner, id, stat.ticks, stat.faults);
+            } catch (IOException | RuntimeException ignored) {
+                // An exiting thread has no sample for this interval.
+            }
+        }
+    }
+
+    private static final class ProcStat {
+        final long start, ticks, faults, minorFaults, majorFaults, rss;
+        ProcStat(String dir) throws IOException {
+            String line = EngineUsage.line(dir + "/stat");
+            int end = line.lastIndexOf(')');
+            if (end < 0) throw new IOException("invalid stat");
+            String[] fields = line.substring(end + 2).split(" +");
+            if (fields.length < 22) throw new IOException("short stat");
+            start = Long.parseLong(fields[19]);
+            ticks = Long.parseLong(fields[11]) + Long.parseLong(fields[12]);
+            minorFaults = Long.parseLong(fields[7]);
+            majorFaults = Long.parseLong(fields[9]);
+            faults = minorFaults + majorFaults;
+            rss = Long.parseLong(fields[21]);
+        }
+    }
+
+    // Export opens both file descriptors under the rotation lock, then reads outside it.
+    // An opened inode remains the same even if its name rotates mid-export.
+    private static synchronized RandomAccessFile[] snapshots(Context c) {
+        File dir = directory(c);
+        return new RandomAccessFile[] {snapshot(new File(dir, CURRENT)), snapshot(new File(dir, PREVIOUS))};
+    }
+
+    private static RandomAccessFile snapshot(File file) {
+        try {
+            return new RandomAccessFile(file, "r");
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    static void append(Context c, ZipOutputStream out) throws IOException {
+        if (!selected(c)) return;
+        RandomAccessFile[] files = snapshots(c);
+        try (RandomAccessFile current = files[0]; RandomAccessFile previous = files[1]) {
+            if (current != null) export(current, "performance-current.jsonl", out);
+            if (previous != null) export(previous, "performance-previous.jsonl", out);
+        }
+    }
+
+    private static void line(ZipOutputStream out, String value) throws IOException {
+        out.write((value + "\n").getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static void export(RandomAccessFile in, String name, ZipOutputStream out) throws IOException {
+        if (in.length() != SIZE) return;
+        byte[] headerBytes = new byte[160];
+        ByteBuffer h = ByteBuffer.wrap(headerBytes).order(ByteOrder.LITTLE_ENDIAN);
+        in.readFully(headerBytes);
+        if (h.getLong(0) != MAGIC) return;
+        long origin = h.getLong(16);
+        out.putNextEntry(new ZipEntry(name));
+        line(out, "{\"schema\":1,\"boot\":" + h.getLong(8) + ",\"clock\":\"monotonic_ns\""
+                + ",\"origin\":" + origin + ",\"wall_ms\":" + h.getLong(24)
+                + ",\"cpu_ticks_per_second\":" + h.getLong(32) + "}");
+        byte[] recordBytes = new byte[RECORD];
+        byte[] sequenceBytes = new byte[8];
+        ByteBuffer r = ByteBuffer.wrap(recordBytes).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer sequence = ByteBuffer.wrap(sequenceBytes).order(ByteOrder.LITTLE_ENDIAN);
+        long base = HEADER;
+        for (int p = 0; p < SLOTS.length; ++p) {
+            long end = h.getLong(64 + p * 8);
+            long first = Math.max(1, end - SLOTS[p] + 1L);
+            long missing = 0;
+            for (long seq = first; seq <= end && seq > 0; ++seq) {
+                long offset = base + ((seq - 1) % SLOTS[p]) * RECORD;
+                in.seek(offset);
+                in.readFully(recordBytes);
+                in.seek(offset);
+                in.readFully(sequenceBytes);
+                if (r.getLong(0) != seq || sequence.getLong(0) != seq || !validEvent(p, r.getLong(24))) {
+                    ++missing;
+                    continue;
+                }
+                line(out, "[" + p + "," + seq + "," + r.getLong(24) + "," + r.getLong(8)
+                        + "," + r.getLong(16) + "," + r.getLong(32) + "," + r.getLong(40)
+                        + "," + r.getLong(48) + "," + r.getLong(56) + "]");
+            }
+            line(out, "{\"partition\":" + p + ",\"cutoff\":" + end + ",\"overwritten\":" + (first - 1)
+                    + ",\"missing\":" + missing + ",\"dropped\":" + h.getLong(112 + p * 8) + "}");
+            base += SLOTS[p] * (long) RECORD;
+        }
+        out.closeEntry();
+    }
+
+    private static boolean validEvent(int partition, long event) {
+        switch (partition) {
+            case 0: return event >= 1 && event <= 11;
+            case 1: return event >= 20 && event <= 31;
+            case 2: return event >= 40 && event <= 51;
+            case 3: return event >= 60 && event <= 74;
+            case 4: return event >= 80 && event <= 86;
+            case 5: return event == 27 || event == 42 || event == 44 || event == 46
+                    || event == 51 || event == 64 || event == 68;
+            default: return false;
+        }
+    }
+}

@@ -42,7 +42,10 @@ final class LazyStore {
         File files = root.getParentFile();
         File sourceFile = new File(files, "store.source");
         if (!sourceFile.exists()) return;
-        if (running != null && running.isAlive()) return;
+        if (running != null && running.isAlive()) {
+            PerformanceCapture.mark(PerformanceCapture.STORE, 0, -1, 0, 2);
+            return;
+        }
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         File sock = new File(files, "store.sock");
         try {
@@ -58,6 +61,7 @@ final class LazyStore {
                     .start();
             // ikernel looks for the socket when it maps the cache.
             for (int i = 0; i < 50 && !sock.exists() && running.isAlive(); i++) Thread.sleep(100);
+            PerformanceCapture.mark(PerformanceCapture.STORE, 0, -1, 0, sock.exists() ? 3 : 4);
             if (!sock.exists()) Log.w(TAG, "the lazy store did not start (files/store.log)");
             else if (source.equals("ipsw") && Device.current(c) == Device.PHONE && preload(c)) {
                 // Start early, before the first scene needs a shared-cache page. Never hold up boot.

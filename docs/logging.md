@@ -78,3 +78,25 @@ grep -aE "writev? fd [12]:" ikernel.log
   in the file (`kernel/log.cpp`), so it takes about 55 MB at most. The ZIP has both parts and says what is missing.
 - **Growth:** a Compose app on a Poco X3 NFC wrote about 1 MB while it opened, 15 KB a second at rest, and
   2 MB for eight scrolls.
+
+## Performance logging in v0.3.5 experimental
+
+Enable **Performance logging** in Settings, restart iOS, open the app, enter the scene and reproduce the lag. Use **Settings → Share logs** as usual. The recorder is off by default and independent of **Performance overlay**, **GPU deferred release** and the per-app **Record logs** tool. Turning the setting off removes performance entries from future exports immediately. A running recorder stops at the next iOS shutdown or restart. **Share logs** still includes the ordinary diagnostic logs and carries their privacy risks.
+
+The recorder keeps the last two recorded boots in app-private storage. Each boot uses a fixed 6,463,488-byte ring with separately capped startup, Android, guest, GPU, display and slow-incident partitions. New recorded boots rotate the previous one. UI recreation and a surviving guest reattach to the current boot. A snapshot can contain a producer gap, overwritten samples, interrupted writes or absent optional capabilities. A stored boot can still be shared after the runtime stops.
+
+Use `python3 tools/performance/report.py share-logs.zip` to read the new entries. Add `--window START_SECONDS END_SECONDS` to compare periods from the same export. The report identifies matches, timed candidates and missing evidence.
+
+### Record schema
+
+`performance-current.jsonl` and `performance-previous.jsonl` start with a schema version, boot ID, monotonic origin, wall anchor and CPU tick rate. Each event is `[partition, sequence, event, begin_ns, end_ns, source, a, b, c]`. Source and aliases are scoped to one boot. A partition footer reports snapshot cutoff, overwrites, missing records and dropped writes. The slow partition repeats sampled operation IDs for matching. Clock anchors include Android elapsed realtime and wall time so suspend offsets can be detected. Linux `CLOCK_MONOTONIC`, Java `System.nanoTime()` and the validated host completion timestamps use nanoseconds.
+
+| Events | Meaning |
+|---|---|
+| 1–11 | Runtime start, reattach, stop, failure, preparation, kernel launch, normalized cache outcome, GPU attempt, app-open, board-ready, boot options. |
+| 20–31 | Clock anchor, resources, process/thread CPU ticks and faults, process coverage, touch phase, touch write start/end, software bitmap callback, store byte delta, RSS/faults, dropped pending touches. |
+| 40–51 | Guest process/image lifecycle, sampled compatibility/fault spans, lazy-store request spans, kernel panel receipt, guest exit and categorized syscall wait spans. Compatibility samples use 1/128 for ISA and fault handlers, and 1/32 for nested page rewriting. Selected syscall classes use 1/16. These durations can overlap. |
+| 60–74 | GPU host, peer-client and queue mappings, observed or host-published command submissions, completion observations with usable device times, capture gaps, wait spans, relay sends and client close. |
+| 80–86 | Hardware frame receive, apply, skip/reject, available transaction feedback, layer hide and peer identity. A direct socket peer allows relay sends to be joined with Android receives by the frame packet sequence. |
+
+The guest executable alias is assigned at actual guest exec using the installed bundle's executable for the selected app. If the capture starts without a known selected executable, or the user switches apps during a boot, treat the foreground mapping with that limitation. GPU joins require a confirmed host peer and queue generation. A host ring scan can observe a publication late, so the report only derives publication-to-start timing where the host directly observed the publish. Completion observation is separate from execution. Raw command addresses, process names, touch coordinates, payloads and paths are excluded from the performance entries. The store fallback combines timed guest requests and app-local fetched-byte counters. Root-only scheduler and driver counters, shader-helper internals, per-app payload network activity, and visible pixel-update cadence remain unavailable. Report Android transaction timing and delivered FPS as such.

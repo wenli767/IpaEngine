@@ -3,6 +3,7 @@
 // ikernel: runs one iOS program from the firmware root with this process as its kernel.
 //
 //   ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... /guest/path [args...]
+#include "ipa_perf_guest.h"
 #include <cstdint>
 #include <dirent.h>
 #include <signal.h>
@@ -94,6 +95,7 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  idroid::performance::init();
   {
     struct sigaction sa{};
     sa.sa_sigaction = host_rejects_syscall;

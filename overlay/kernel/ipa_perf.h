@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef IPA_PERF_H
+#define IPA_PERF_H
+
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __cplusplus
+extern "C" {
+static_assert(__atomic_always_lock_free(8, 0), "performance ring requires lock-free 64-bit atomics");
+#else
+_Static_assert(__atomic_always_lock_free(8, 0), "performance ring requires lock-free 64-bit atomics");
+#endif
+
+enum ipa_perf_partition { IPA_META, IPA_ANDROID, IPA_GUEST, IPA_GPU, IPA_DISPLAY, IPA_INCIDENT };
+static const uint32_t ipa_perf_slots[] = {512, 16384, 32768, 32768, 16384, 2048};
+enum { IPA_PERF_HEADER = 8192, IPA_PERF_SIZE = IPA_PERF_HEADER + 100864 * 64 };
+#define IPA_PERF_MAGIC UINT64_C(0x4950415045524631)
+#define IPA_PERF_BUSY (UINT64_C(1) << 63)
+
+struct ipa_perf_record {
+  uint64_t sequence, begin, end, event, source, a, b, c;
+};
+
+struct ipa_perf_header {
+  uint64_t magic, boot, begin, wall_millis, clock_ticks;
+  uint64_t reserved[3];
+  uint64_t cursor[6], lost[6];
+  uint64_t producer_sequence;
+  uint64_t identities[768];
+};
+
+static inline uint64_t ipa_perf_now(void) {
+  struct timespec ts;
+  return clock_gettime(CLOCK_MONOTONIC, &ts) == 0
+      ? (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec : 0;
+}
+
+static inline struct ipa_perf_header* ipa_perf_open(const char* path, uint64_t boot) {
+  if (!path || !boot) return NULL;
+  int fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return NULL;
+  struct stat st;
+  void* view = MAP_FAILED;
+  if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == IPA_PERF_SIZE)
+    view = mmap(NULL, IPA_PERF_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  close(fd);
+  if (view == MAP_FAILED) return NULL;
+  struct ipa_perf_header* h = (struct ipa_perf_header*)view;
+  if (h->magic != IPA_PERF_MAGIC || h->boot != boot) {
+    munmap(view, IPA_PERF_SIZE);
+    return NULL;
+  }
+  return h;
+}
+
+static inline struct ipa_perf_header* ipa_perf_environment(void) {
+  const char* boot = getenv("IPA_PERF_BOOT");
+  return boot ? ipa_perf_open(getenv("IPA_PERF_FILE"), strtoull(boot, NULL, 10)) : NULL;
+}
+
+static inline uint64_t ipa_perf_producer(struct ipa_perf_header* h) {
+  return h ? __atomic_add_fetch(&h->producer_sequence, 1, __ATOMIC_RELAXED) : 0;
+}
+
+// The internal table contains host PID and start ticks. It is never copied into an export.
+// The assigned slot is a boot-local opaque identity. A full table returns unknown (0).
+static inline uint64_t ipa_perf_identity(struct ipa_perf_header* h, uint32_t pid, uint64_t ticks) {
+  if (!h || !pid || !ticks) return 0;
+  const uint64_t key = ((uint64_t)pid << 32) | (uint32_t)ticks;
+  for (unsigned rank = 0; rank < 768; ++rank) {
+    uint64_t* slot = &h->identities[rank];
+    uint64_t val = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if (!val && __atomic_compare_exchange_n(slot, &val, key, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+      return rank + 1;
+    if (val == key) return rank + 1;
+  }
+  return 0;
+}
+
+// Safe startup/connection paths only. Signal hooks use the cached process identity.
+static inline uint64_t ipa_perf_process(struct ipa_perf_header* h, int pid) {
+  if (!h || pid <= 0) return 0;
+  char path[64], line[4096];
+  snprintf(path, sizeof path, "/proc/%d/stat", pid);
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  ssize_t n = read(fd, line, sizeof line - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  char* end = line + n;
+  *end = 0;
+  while (end > line && *end != ')') --end;
+  if (end == line) return 0;
+  for (int field = 3; field <= 22; ++field) {
+    while (*++end == ' ') {}
+    if (field == 22) return ipa_perf_identity(h, (uint32_t)pid, strtoull(end, NULL, 10));
+    while (*end && *end != ' ') ++end;
+    if (!*end) break;
+  }
+  return 0;
+}
+
+// The producer never waits for a reader or another writer. Busy slots are dropped.
+// Atomic payload words plus the sequence on either side let a reader discard a torn record.
+// A writer interrupted by a crash can leave a busy slot. Future wraps drop that slot too.
+static inline void ipa_perf_write(struct ipa_perf_header* h, enum ipa_perf_partition p, uint64_t event,
+                                  uint64_t begin, uint64_t end, uint64_t source,
+                                  uint64_t a, uint64_t b, uint64_t c) {
+  if (!h) return;
+  const uint64_t seq = __atomic_add_fetch(&h->cursor[p], 1, __ATOMIC_RELAXED);
+  size_t offset = IPA_PERF_HEADER;
+  for (unsigned i = 0; i < (unsigned)p; ++i) offset += (size_t)ipa_perf_slots[i] * 64;
+  struct ipa_perf_record* r = (struct ipa_perf_record*)((char*)h + offset) + (seq - 1) % ipa_perf_slots[p];
+  uint64_t old = __atomic_load_n(&r->sequence, __ATOMIC_RELAXED);
+  if ((old & IPA_PERF_BUSY) || old >= seq ||
+      !__atomic_compare_exchange_n(&r->sequence, &old, seq | IPA_PERF_BUSY, 0,
+                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+    __atomic_add_fetch(&h->lost[p], 1, __ATOMIC_RELAXED);
+    return;
+  }
+  __atomic_store_n(&r->begin, begin, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->end, end, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->event, event, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->source, source, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->a, a, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->b, b, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->c, c, __ATOMIC_RELAXED);
+  __atomic_store_n(&r->sequence, seq, __ATOMIC_RELEASE);
+}
+
+static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partition p, uint64_t event,
+                                 uint64_t source, uint64_t a, uint64_t b, uint64_t c) {
+  if (!h) return;
+  uint64_t now = ipa_perf_now();
+  ipa_perf_write(h, p, event, now, now, source, a, b, c);
+}
+
+#ifdef __cplusplus
+}
+#endif
+#endif

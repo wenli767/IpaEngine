@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
 #include "signals.h"
 
 #include <asm/sigcontext.h>
@@ -1708,7 +1709,9 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   // A part of the dyld cache not fetched yet: the store fetches it, and the access goes again.
   if (sig == SIGSEGV || sig == SIGBUS) {
     const int saved_errno = errno;
+    performance::Wait metric(43, 2, 128);
     const bool fetched = fetch_fault(uc, reinterpret_cast<uint64_t>(si->si_addr));
+    metric.finish();
     errno = saved_errno;
     if (fetched) return;
   }
@@ -1777,11 +1780,13 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       }
       return;
     }
-    case SIGILL:
+    case SIGILL: {
+      performance::Wait metric(43, 1, 128);
       if (si->si_code == ILL_ILLOPC && isa_compat::emulate(uc)) return;
       if (emulate_sysreg(uc)) return;
       crash_report(sig, si, uc, "illegal instruction");
       break;
+    }
     case SIGTRAP:
       if (probe_hit(uc)) return;
       crash_report(sig, si, uc, "breakpoint (brk)");

@@ -44,6 +44,7 @@ final class LogShare {
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
         return archive(LogProvider.dir(c), out -> {
+            PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
@@ -51,6 +52,8 @@ final class LogShare {
                     + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
                     + "\n- iOS preload selected: " + LazyStore.preload(c)
                     + "\n- Performance overlay selected: " + PerformanceOverlay.enabled(c)
+                    + (PerformanceCapture.selected(c) ? "\n- Performance logging selected: true"
+                        + "\n- Recorder attached to this app process: " + PerformanceCapture.effective() : "")
                     + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
                     + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))

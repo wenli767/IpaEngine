@@ -104,4 +104,6 @@
     <string name="install_installed">تم التثبيت</string>
     <string name="install_left_out">أجزاء مشفّرة من المتجر لم تُثبَّت، لذا لن تعمل ميزاتها:\n%1$s</string>
     <string name="install_cancel_late">النظام يثبّته الآن، لذا لا يمكن الإلغاء.</string>
+    <string name="ipa_performance_logging">تسجيل الأداء</string>
+    <string name="ipa_performance_logging_detail">يسجّل توقيتات الأداء عند بدء iOS التالي. تتضمنها مشاركة السجلات عند تفعيل الخيار. يؤدي إيقافه إلى استبعادها من المشاركة فورًا وإيقاف التسجيل عند إعادة التشغيل التالية.</string>
 </resources>

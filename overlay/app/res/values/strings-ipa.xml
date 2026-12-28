@@ -124,4 +124,6 @@
     <string name="install_installed">Installed</string>
     <string name="install_left_out">Installed without these parts, which the App Store encrypted. Their features will not work:\n%1$s</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <string name="ipa_performance_logging">Performance logging</string>
+    <string name="ipa_performance_logging_detail">Record performance timings from the next iOS start. Share logs includes them while this switch is on. Turning it off hides them from exports immediately and stops recording at the next restart.</string>
 </resources>

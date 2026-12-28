@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.4-gpu-release]
+    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -24,6 +24,7 @@ env:
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   APP_ID: dev.wenli767.ipaengine.experimental
   APP_NAME: IpaEngine Experimental
+  MILESTONE: ${{ github.ref == 'refs/heads/work/v0.3.4-gpu-release' && '0.3.4' || '0.3.5' }}
 
 jobs:
   test:
@@ -42,6 +43,13 @@ jobs:
         run: sh tools/overlay/stage.sh
       - name: GPU block release safety and synchronous control
         run: python3 out/tree/tests/host/test_gpu_block_return.py
+      - name: Check bounded performance ring and report attribution
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel \
+            tools/performance/ring-test.cpp -o "$RUNNER_TEMP/performance-ring"
+          "$RUNNER_TEMP/performance-ring"
+          python3 tools/performance/report_test.py
       - name: Check preload ranges against the firmware index
         run: python3 tools/overlay/check-preload.py out/tree/app/ios
       - name: fwprep's tests
@@ -119,10 +127,10 @@ jobs:
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          export VERSION_NAME="0.3.4-test.$(git rev-parse --short HEAD)"
+          export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103016 ]; then
-            echo "::error::Version code must exceed the signed v0.3.3 build"
+          if [ "$VERSION_CODE" -le 103017 ]; then
+            echo "::error::Version code must exceed the signed v0.3.4 build"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -147,6 +155,11 @@ jobs:
             "$N/llvm-strings" /tmp/packed-host | grep -F "ipa-gpu-trial v0.3.4"
             "$N/llvm-strip" -o /tmp/host /o/tree/build/gpu/host/bin/gpu-host
             cmp /tmp/packed-host /tmp/host
+            "$N/llvm-strings" /tmp/packed-host > /tmp/host-strings
+            grep -Fxq "IPA_PERF_FILE" /tmp/host-strings
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroidpanel.so > /tmp/panel
+            "$N/llvm-nm" -D /tmp/panel > /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_bind /tmp/panel-symbols
             "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
             "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile
@@ -163,7 +176,7 @@ jobs:
               exit 1
             }
           fi
-          grep -Fq "versionName='0.3.4-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionName='$MILESTONE-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
           grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build

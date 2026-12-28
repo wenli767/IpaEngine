@@ -252,9 +252,14 @@ final class Gpu {
                 if (a.probe != Probe.SERVICES) Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so");
                 cmd.add(SOCKET);
                 long from = log.length();
-                Process p = launch(cmd, dir, log, a.small, trialEnabled(c), PerformanceOverlay.enabled(c));
+                long perfToken = PerformanceCapture.token();
+                long perfStart = PerformanceCapture.now();
+                Process p = launch(cmd, dir, log, a.small, trialEnabled(c), PerformanceOverlay.enabled(c), true);
                 // It listens once it has its device: a moment where there is one.
-                if (listens(p, log, from, SOCKET)) {
+                boolean ready = listens(p, log, from, SOCKET);
+                PerformanceCapture.duration(perfToken, PerformanceCapture.GPU_ATTEMPT, perfStart, 0,
+                        a.driver.ordinal(), a.probe.ordinal(), ready ? 1 : 0);
+                if (ready) {
                     Probe probe = a.effectiveProbe(policy.device, policy.appsOnly, log, from);
                     Log.i(TAG, "the GPU's host is up (" + a.name() + ", " + probe + ")");
                     remember(c, home, a, !timedOut);
@@ -350,7 +355,7 @@ final class Gpu {
                 List<String> cmd = a.command(libs, host, policy.turnip);
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
-                Process p = launch(cmd, dir, log, a.small, false, false);
+                Process p = launch(cmd, dir, log, a.small, false, false, false);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 if (!up && p.isAlive()) timedOut = true;
                 boolean ended = end(p);
@@ -656,7 +661,7 @@ final class Gpu {
     }
 
     private static Process launch(List<String> cmd, File dir, File log, boolean small,
-            boolean defer, boolean metrics) throws IOException {
+            boolean defer, boolean metrics, boolean bootAttempt) throws IOException {
         File mesaCache = new File(dir, ".cache/mesa");
         mesaCache.mkdirs();
         ProcessBuilder b = new ProcessBuilder(cmd)
@@ -672,6 +677,7 @@ final class Gpu {
         if (small) b.environment().put("M2V_SMALL_FLOOR", "1");
         b.environment().put("TMPDIR", new File(dir, "tmp").getPath());
         b.environment().put(ShaderPrecompile.ENV, ShaderPrecompile.dir(dir).getPath());
+        if (bootAttempt) PerformanceCapture.enroll(b);
         return b.start();
     }
 
@@ -871,7 +877,10 @@ final class Gpu {
                 + "|" + Build.FINGERPRINT;
         File marker = new File(dir, ".cache-version");
         List<String> prev = Kernel.lines(marker);
-        if (prev.size() == 2 && fp.equals(prev.get(0))) return;
+        if (prev.size() == 2 && fp.equals(prev.get(0))) {
+            PerformanceCapture.mark(PerformanceCapture.CACHE, 0, 1, 0, 0);
+            return;
+        }
         String key = null;
         try {
             key = GpuCacheKey.content(host, bundleBin, Build.FINGERPRINT);
@@ -879,8 +888,14 @@ final class Gpu {
             Log.w(TAG, "cannot verify GPU cache compatibility", e);
         }
         try {
+            boolean reset = key == null || prev.size() != 2 || !key.equals(prev.get(1));
+            long token = PerformanceCapture.token();
+            long start = PerformanceCapture.now();
             updateCaches(dir, marker, prev, fp, key);
+            PerformanceCapture.duration(token, PerformanceCapture.CACHE, start, 0, reset ? 2 : 1,
+                    key == null ? 1 : 0, 0);
         } catch (IOException e) {
+            PerformanceCapture.mark(PerformanceCapture.CACHE, 0, 3, 0, 0);
             Log.w(TAG, "GPU cache invalidation incomplete; will retry", e);
         }
     }

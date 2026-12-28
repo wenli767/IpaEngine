@@ -172,6 +172,10 @@ final class PanelLink {
      * 0: now, as the server gets it.
      */
     synchronized void touch(long nanos, int finger, int phase, float x, float y, boolean trackpad) {
+        long token = PerformanceCapture.token();
+        long enqueue = token != 0 ? System.nanoTime() : 0;
+        if (token != 0)
+            PerformanceCapture.mark(PerformanceCapture.TOUCH, connection, phase, inputReady ? 1 : 0, nanos);
         if (!inputReady) return;
         // iOS can miss the first orientation during startup. Without a fresh sample,
         // AssistiveTouch can wait for the phone to turn before opening its menu.
@@ -180,6 +184,7 @@ final class PanelLink {
             sensors.refreshOrientation();
         }
         sample(nanos, trackpad ? TRACKPAD : TOUCH).putInt(finger).putInt(phase).putFloat(x).putFloat(y);
+        if (token != 0) outgoing.recordTouch(token, enqueue);
     }
 
     /** An Apple Pencil stylus pose and sample (hostlink.h), taken at `nanos` of the monotonic clock. */
@@ -424,7 +429,11 @@ final class PanelLink {
         in.readFully(pixels.array(), 0, size);
         if (!running) return;
         pixels.rewind();
-        if (!listener.onFrame(width, height, pixels)) releaseFrameBuffer();
+        long token = PerformanceCapture.token();
+        long received = token != 0 ? System.nanoTime() : 0;
+        boolean applied = listener.onFrame(width, height, pixels);
+        if (!applied) releaseFrameBuffer();
+        PerformanceCapture.duration(token, PerformanceCapture.BITMAP, received, 0, applied ? 1 : 0, 0, 0);
     }
 
     private void readLoop() {
@@ -552,6 +561,8 @@ final class PanelLink {
         PanelOutbox.Text previous = PanelOutbox.Text.NONE;
         while (true) {
             boolean input = false;
+            int writeConnection = 0;
+            long writeStarted = 0;
             PanelOutbox.Text text = PanelOutbox.Text.NONE;
             try {
                 // Dequeue and select the socket together. A reconnect in between
@@ -579,10 +590,19 @@ final class PanelLink {
                     text = next;
                     batch = source.removeFirst();
                     out = output;
+                    writeConnection = connection;
                     // Don't switch the layout back while the final chord is in flight.
                     if (text != PanelOutbox.Text.NONE) macTextUntil = Long.MAX_VALUE;
                 }
+                if (batch.touchCount != 0 && batch.perfToken == PerformanceCapture.token()) {
+                    writeStarted = System.nanoTime();
+                    PerformanceCapture.duration(batch.perfToken, PerformanceCapture.TOUCH_WRITE,
+                            batch.firstTouch, writeConnection, batch.touchCount, batch.lastTouch, writeStarted);
+                }
                 batch.writeTo(out);  // unbuffered socket; never wait to fill a batch
+                if (writeStarted != 0)
+                    PerformanceCapture.duration(batch.perfToken, PerformanceCapture.TOUCH_DONE,
+                            writeStarted, writeConnection, batch.touchCount, 0, 0);
                 if (input) {
                     previous = text;
                     lastInput = SystemClock.uptimeMillis();
@@ -590,6 +610,9 @@ final class PanelLink {
             } catch (InterruptedException e) {
                 return;
             } catch (IOException e) {
+                if (writeStarted != 0)
+                    PerformanceCapture.duration(batch.perfToken, PerformanceCapture.TOUCH_DONE,
+                            writeStarted, writeConnection, batch.touchCount, 1, 0);
                 if (!running) return;
                 // The reader notices the broken connection and reconnects.
             } finally {

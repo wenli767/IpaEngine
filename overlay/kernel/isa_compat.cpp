@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
 #include "isa_compat.h"
 
 #include <asm/sigcontext.h>
@@ -121,6 +122,7 @@ plain_forms::Lacks lacks() {
 
 // The trap at pc: true when its page has been rewritten and the instruction is to run again.
 bool rewrite_page(uint64_t pc) {
+  performance::Wait metric(43, 3, 32);
   static uint32_t words[vm::kPage / 4];  // (under the lock)
   const auto l = lacks();
   if (!l.address_pac && !l.rcpc && !l.cntpct) return false;
