@@ -6,9 +6,11 @@ Active work: `work/v0.3.12-jit-lifecycle`, based on v0.3.11. Both v0.3.11 captur
 
 Corrected partial origin removal and deferred alias readiness until successful complete host protection changes. Concurrent, failed, partial or unmap-overlapped changes invalidate rather than re-arm the pair. Only known shared origins, RX execution view, RW non-executable write view, and existing approved branch/return encodings are eligible. No new permissions or direct private-copy patch. Added selected/effective toggle, origin/candidate/activation and bounded missed-PC host mapping evidence to existing export.
 
-Local JIT lifecycle / shared mapping / CAS test and 12 offline reporter tests passed. Full CI and device result pending.
+Local JIT lifecycle / shared mapping / CAS test and 12 offline reporter tests passed. Both old rejection cases independently reproduced using the v0.3.11 header. Full CI test and build jobs passed; device result pending.
 
-**Next action:** after signed APK verification, install over v0.3.11, leave new toggle and Performance logging enabled, restart, run one marked Tiny Town trial and export once. Verify effective toggle, shared alias candidate, protection activation, patch milestones and matched hot-PC VMA evidence; compare trap rate and frame delivery. If no eligible patch remains, use recorded mapping evidence rather than guess.
+**Verified signed APK:** [Download v0.3.12 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52378009629/artifacts/18085521373). Sign in and extract the APK. Source `f0cbc78faff0488cadb0bd49681c71e1be997c68`, version `0.3.12-test.f0cbc78`, code 103029, package `dev.wenli767.ipaengine.experimental`, persistent signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb` (matches v0.3.11). Verified archive and APK integrity, metadata and checksums. ZIP SHA-256 `060e3f871e1dca7560f066b5ca0f4f3f3187a76e450249c41b38554d34ef8328`; APK SHA-256 `932d2472c623abde628f69d377b234001a0c9fc5973396385913a42572ba6077`.
+
+**Next action:** install over v0.3.11, leave new toggle and Performance logging enabled, restart, run one marked Tiny Town trial and export once. Verify effective toggle, shared alias candidate, protection activation, patch milestones and matched hot-PC VMA evidence; compare trap rate and frame delivery. If no eligible patch remains, use recorded mapping evidence rather than guess.
 
 ## v0.3.11 targeted JIT PAuth experiment
 
