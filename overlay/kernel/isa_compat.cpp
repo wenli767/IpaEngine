@@ -511,6 +511,11 @@ void jit_unmap(uint64_t addr, uint64_t len) {
   Hold hold(g_ranges_lock);
   g_jit.forget(addr, len);
 }
+void jit_mapping_replaced(uint64_t addr, uint64_t len) {
+  if (!g_jit_enabled) return;
+  Hold hold(g_ranges_lock);
+  g_jit.mapped_replacement_succeeded(addr, len);
+}
 uint64_t jit_protect_begin(uint64_t addr, uint64_t len) {
   if (!g_jit_enabled) return 0;
   Hold hold(g_ranges_lock);
