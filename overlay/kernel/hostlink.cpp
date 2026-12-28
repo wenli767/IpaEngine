@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ipa_perf_guest.h"
+#include "ipa_audio_stats.h"
 #include "signals.h"
 #include "hostlink.h"
 
@@ -1112,43 +1113,6 @@ constexpr uint32_t kAudioMagic = 0x55414449;  // 'IDAU'
 
 // What the guest's driver writes to `in` (one record per write), out to the socket's
 // client. Ends when the guest has closed the device.
-// Owned by the single speaker link thread. Never sample PCM contents.
-// Cumulative totals survive rate limiting of individual anomaly timestamps.
-struct AudioStats {
-  uint64_t last = 0, next = 0, packets = 0, bytes = 0, dropped = 0;
-  uint64_t peak = 0, blocked = 0, suppressed = 0, budget = 20, sent = 0;
-  void event(uint64_t kind, uint64_t a, uint64_t b) {
-    if (!performance::ring) return;
-    if (!budget) { ++suppressed; return; }
-    --budget;
-    performance::mark(96, kind, a, b);
-  }
-  void totals() {
-    performance::mark(96, 1, packets, bytes);
-    performance::mark(96, 2, dropped, peak);
-    performance::mark(96, 3, blocked, suppressed);
-    performance::mark(96, 9, sent, 0);
-  }
-  void receive(uint64_t size, size_t pending, bool accepted, bool connected) {
-    if (!performance::ring) return;
-    const uint64_t now = ipa_perf_now();
-    if (last && now - last >= 20000000) event(4, now - last, pending);
-    last = now;
-    ++packets;
-    bytes += size;
-    if (!accepted) {
-      dropped += size;
-      event(connected ? 5 : 6, size, pending);
-    }
-    if (pending > peak) peak = pending;
-    if (now >= next) {
-      totals();
-      budget = 20;
-      next = now + 1000000000;
-    }
-  }
-};
-
 void* audio_main(void* arg) {
   AudioStats stats;
   pthread_setname_np(pthread_self(), "audio-link");

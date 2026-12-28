@@ -13,6 +13,8 @@ inline const char* foreground = nullptr;
 inline thread_local uint32_t sample_count[16] = {};
 inline struct ipa_perf_aggregate summaries[16] = {};
 inline uint64_t selected = 0;
+inline uint64_t wait_role = 0;
+inline thread_local uint64_t wait_thread = 0;
 // Sample only the selected app and WebKit children. Randomized per-thread spacing
 // avoids repeatedly sampling the same position in a periodic instruction loop.
 inline bool isa_enabled = false;
@@ -74,7 +76,7 @@ inline void forked() {
   image = ipa_perf_producer(ring);
   for (auto& count : sample_count) count = 0;
   for (auto& stats : summaries) stats = {};
-  selected = 0;
+  selected = wait_role = wait_thread = 0;
   isa_enabled = false;
   isa_until = 4096;
   isa_rng = 0;
@@ -104,6 +106,8 @@ inline void exec(const char* path) {
            strcmp(name, "IPABoard") == 0 || strcmp(name, "ipa-board") == 0) role = 6;
   else if (strstr(path, "/containers/Bundle/Application/")) role = 2;
   selected = role == 1;
+  wait_role = (role == 1 || role == 5 || role == 6) ? role : 0;
+  wait_thread = 0;
   isa_enabled = role == 1 || role == 5;
   isa_until = 4096;
   isa_rng = 0;
@@ -186,6 +190,13 @@ struct Wait {
     if (ended - started > 50000000 && (detail || ipa_perf_admit(ring, selected ? 20 : 4, ended, 5))) {
       if (!operation) operation = ipa_perf_producer(ring);
       ipa_perf_write(ring, IPA_INCIDENT, kind + 1, started, ended, owner, exec, operation, category);
+      // Only already-admitted slow waits. No new clocks or thread lookups
+      // on the normal path. Opaque aliases are scoped to the process image.
+      if (kind == 50 && wait_role && category >= 1 && category <= 4) {
+        if (!wait_thread) wait_thread = ipa_perf_producer(ring);
+        const uint64_t flags = category | (wait_role << 8) | (gettid() == getpid() ? 65536u : 0u);
+        ipa_perf_write(ring, IPA_GUEST, 99, started, ended, owner, operation, wait_thread, flags);
+      }
     }
     started = 0;
   }

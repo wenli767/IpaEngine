@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ipa_perf_guest.h"
+#include "ipa_audio_stats.h"
 #include "../../overlay/gpu/host/ipa_gpu_memory_ledger.h"
 
 #include <algorithm>
@@ -165,6 +166,34 @@ int main() {
   assert(ring->cursor[IPA_GUEST] == 6);
   assert(ring->cursor[IPA_INCIDENT] == 1);
 
+
+  // Real slow-wait hook with a synthetic start, for both leader and worker.
+  exec("/sbin/backboardd");
+  auto check_wait = [&](bool leader) {
+    Wait wait(50, 1);
+    wait.started = ipa_perf_now() - 60000000;
+    wait.finish();
+    const auto& row = guest[ring->cursor[IPA_GUEST] - 1];
+    assert(row.event == 99 && row.source == parent && row.a == wait.operation && row.b);
+    assert(row.c == (1u | (6u << 8) | (leader ? 65536u : 0u)));
+    return row.b;
+  };
+  const auto leader_id = check_wait(true);
+  std::thread worker([&] { assert(check_wait(false) != leader_id); });
+  worker.join();
+
+  idroid::hostlink::AudioStats speaker;
+  speaker.receive(3840, 3840, true, true);
+  speaker.last = ipa_perf_now() - 40000000;
+  speaker.receive(3840, 80000, false, true);
+  speaker.receive(480, 0, false, false);
+  assert(speaker.packets == 3 && speaker.bytes == 8160 && speaker.dropped == 4320);
+  assert(speaker.peak == 80000 && speaker.budget == 17);
+  for (int n = 0; n < 20; ++n) speaker.event(8, 0, 0);
+  assert(speaker.suppressed == 3);
+  speaker.totals();
+  const auto& stats = guest[ring->cursor[IPA_GUEST] - 2];
+  assert(stats.event == 96 && stats.a == 3 && stats.c == 3);
 
   // Model a five-minute S20 run with 9 million raw guest attempts and a
   // busy GPU tail. Identity and slow-stage summaries survive independently.

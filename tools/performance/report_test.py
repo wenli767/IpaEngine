@@ -15,6 +15,16 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_overlapping_wait_attribution(self):
+        report = self.summarize([
+            (4, 81, 25, 25, 1, 1, 0, 0), (4, 81, 425, 425, 1, 2, 0, 0),
+            (2, 99, 5, 225, 7, 42, 14, 65536 | (6 << 8) | 1),
+            (2, 99, 260, 520, 8, 44, 15, (5 << 8) | 4),
+            (2, 99, 425, 600, 8, 45, 16, (5 << 8) | 4)], schema=2)
+        self.assertIn("compositor or board #7 leader #14 Mach IPC 200.0 ms", report)
+        self.assertIn("WebKit #8 worker #15 thread synchronization 165.0 ms", report)
+        self.assertNotIn("worker #16", report)
+
     def test_gameplay_windows_and_audio(self):
         report = self.summarize([
             (0, 12, 10, 10, 0, 1, 1, 0), (0, 12, 20, 20, 0, 2, 1, 0),

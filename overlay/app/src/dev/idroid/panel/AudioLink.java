@@ -188,6 +188,13 @@ final class AudioLink {
         }
     }
 
+    private static int targetMode(AudioTrack track) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) return track.getPerformanceMode();
+        } catch (RuntimeException unavailable) { /* optional counter */ }
+        return -1;
+    }
+
     private void run() {
         raiseAudioPriority();
         byte[] header = new byte[16];
@@ -244,6 +251,7 @@ final class AudioLink {
                         if (Build.VERSION.SDK_INT >= 24) capacity = track.getBufferCapacityInFrames();
                     } catch (RuntimeException unavailable) { /* optional counter */ }
                     probe.emit(15, bufFrames, capacity);
+                    probe.emit(16, targetMode(track), 0);
                 }
                 int target = Math.min(rate * TARGET_MS / 1000, Math.max(1, bufFrames / 2));
                 // Start as soon as the cushion is queued. A short alert may never fill the
@@ -293,12 +301,17 @@ final class AudioLink {
                         }
                     }
                     int n;
+                    long readStart = probe == null ? 0 : System.nanoTime();
                     try {
                         n = in.read(buf, carry, buf.length - carry);
                     } catch (SocketTimeoutException e) {
                         n = 0;
                     }
-                    if (probe != null) probe.read(n, track, written - played, latencyMs);
+                    if (probe != null) {
+                        long elapsed = System.nanoTime() - readStart;
+                        if (elapsed >= 20000000L) probe.event(13, elapsed, n);
+                        probe.read(n, track, written - played, latencyMs);
+                    }
                     // A clean speaker close can follow the final PCM write immediately.
                     // Drain on EOF too, before release discards the queued frames.
                     if (n <= 0) {

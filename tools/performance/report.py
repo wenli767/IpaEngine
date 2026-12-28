@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 98:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 99:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -225,6 +225,34 @@ def capture_phases(records):
         yield attempt, baseline, start, end if end is not None and end <= next_open else None, next_open
 
 
+def wait_overlaps(by_event, origin):
+    # Group by display generation. Emit only the largest gaps, in time order
+    # within each attempt when called with --window. Overlap is not causation.
+    applied = defaultdict(list)
+    for r in by_event[81]:
+        applied[r[5]].append(r[3])
+    gaps = sorted(((b-a, a, b) for series in applied.values()
+                   for a, b in zip(series, series[1:]) if b-a > 100*MS), reverse=True)[:12]
+    if not by_event[99]:
+        return ["Slow wait thread attribution unavailable."] if gaps else []
+    out = []
+    for duration, a, b in sorted(gaps, key=lambda x: x[1]):
+        matches = []
+        for row in by_event[99]:
+            overlap = min(b, row[4]) - max(a, row[3])
+            if overlap <= 0:
+                continue
+            owner, _, thread, flags = row[5:]
+            role = ROLES.get((flags >> 8) & 255, "unknown")
+            category = GUEST_WAITS.get(flags & 255, "other")
+            label = "leader" if flags & 65536 else "worker"
+            matches.append((overlap, f"{role} #{owner} {label} #{thread} {category} {overlap/MS:.1f} ms"))
+        detail = ", ".join(value for _, value in sorted(matches, reverse=True)[:4])
+        out.append(f"Apply gap {duration/MS:.1f} ms at {(a-origin)/SECONDS:.3f}s, "
+                   f"sampled wait overlap only: {detail or 'none retained'}.")
+    return out
+
+
 def audio_findings(by_event, origin):
     labels = {
         96: {1: "packets/bytes", 2: "discarded bytes/peak pending", 3: "EAGAIN/suppressed",
@@ -234,6 +262,7 @@ def audio_findings(by_event, origin):
              4: "read gap ns/bytes", 5: "underrun delta/ahead frames", 6: "ahead frames/latency ms",
              7: "trim bytes/lag bytes", 8: "stop/read result and queued frames", 9: "play target frames",
              10: "reprime ahead/target", 11: "release", 12: "write ns/result",
+             13: "socket read ns/result", 16: "track performance mode",
              14: "reprimes/underrun counter (-1 unknown)", 15: "buffer/capacity frames"}}
     out = []
     for event, name in ((96, "bridge"), (97, "Android")):
@@ -247,7 +276,7 @@ def audio_findings(by_event, origin):
             source, kind, a, b = r[5:]
             label = labels[event].get(kind, str(kind))
             text = f"{(r[3]-origin)/SECONDS:.3f}s #{source} {label}={a}/{b}"
-            if kind in (1, 2, 3, 14, 15) or (event == 96 and kind == 9):
+            if kind in (1, 2, 3, 14, 15, 16) or (event == 96 and kind == 9):
                 latest[source, kind] = text
             elif event != 97 or kind != 6:
                 incidents.append(text)
@@ -609,6 +638,7 @@ def describe(session, window=None):
         out.append("Evidence missing in this window: " + ", ".join(missing) + ".")
     direct, relayed = display_matches(by_event, all_records)
     out.extend(describe_display_matches(by_event, direct, relayed))
+    out.extend(wait_overlaps(by_event, origin))
     out.extend(audio_findings(by_event, origin))
     if by_event[98]:
         out.append(f"Fast conversion dispatch: {len(by_event[98])} sampled FJCVTZS entries.")
