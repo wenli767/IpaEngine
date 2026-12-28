@@ -236,7 +236,9 @@ uint64_t mach(Ctx& c, int n, const uint64_t* a) {
       return static_cast<uint64_t>(vm::deallocate(a[1], a[2]));
     case M__kernelrpc_mach_vm_protect_trap:
       if (a[3]) {
-        if (uint64_t kr = own_space_only(a[0])) return kr;
+        if (isa_compat::jit_maximum_enabled()) {
+          if (uint64_t kr = own_space_only(a[0])) return kr;
+        }
         return static_cast<uint64_t>(
             isa_compat::jit_maximum_protect(a[1], a[2], host_prot(a[4])));
       }
