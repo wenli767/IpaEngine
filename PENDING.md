@@ -1,10 +1,22 @@
 # IPAEngine performance handoff
 
+## v0.3.10 ISA diagnostics
+
+Active work: `work/v0.3.10-isa-diagnostics`. Owner reported no perceptible smoothness improvement in signed v0.3.9 on the S20. Restore v0.3.8 runtime memory behavior (remove the v0.3.9 sparse JIT alias and MADV_REMOVE backport), retaining earlier diagnostics, compatibility fixes, iDroid pin, package, signing and settings. See [v0.3.10 scope](docs/v0.3.10-isa-diagnostics.md).
+
+Reanalysis of private v0.3.8 and v0.3.9 samples identified approximately 480,000 and 498,000 ISA handler attempts/s respectively in the busiest WebKit actor, extrapolated from 1/1024 measured updates over its retained summary span. These are not exact counts, do not identify the instruction, and do not establish causation or full signal cost.
+
+Implemented randomized, bounded raw instruction/PC samples for selected guest and WebKit and main-thread user/kernel CPU split from existing /proc sampling. Existing Share logs and Performance logging controls; no new switch or root requirement. Local staging against pinned iDroid, native ring tests and 10 report tests passed. APK and device execution not yet verified.
+
+**Next action:** Verify the signed experimental build, then perform one marked Tiny You run with Performance logging on, recording completed loading and both slow zoomed-out and smoother zoomed-in movement. Export once. Compare instruction distributions, estimated in-handler CPU and leader user/kernel CPU split in those intervals. No speculative optimization until attribution.
+
 ## v0.3.9 upstream performance
 
 Active work: `work/v0.3.9-upstream-performance`. Baseline is signed v0.3.8-test.769995e; iDroid remains pinned to v0.11.0. See [source audit and scope](docs/v0.3.9-upstream-performance.md). This revision completes the applicable WebKit sparse JIT memory backport; it is not a verified gameplay fix.
 
-**Next action:** Verify the signed experimental APK from CI, then test Tiny You on the S20 with matching settings and shader-cache state. Record actual completed asset loading and perceived zoomed-out/zoomed-in movement, using the existing logger. No new diagnostic feature.
+**Verified signed APK:** [Download v0.3.9 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52360024825/artifacts/18076898387). Sign in to GitHub and extract the APK from the ZIP. Source `ec9a9103e96089453da01c509a2362a8d9453750`, version `0.3.9-test.ec9a910`, code 103026, existing experimental package and signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. CI test and build jobs passed, including persistent signing verification. Downloaded ZIP SHA-256 `a788a5be4487426534d46a4778ee6d90f077c532eba98379c604a6e72d81e7d8`, APK SHA-256 `539f23cdc6ccebd6f7d2d9fb88b049566d97b2d4c79f7de3a00e9b973bd6ea39`; both integrity checks passed. Owner subsequently reported no perceptible smoothness improvement; see v0.3.10 handoff.
+
+**Superseded next action:** proceed with the v0.3.10 focused diagnostic build.
 
 ## v0.3.8 GPU memory diagnostics
 
@@ -103,3 +115,4 @@ Thermal status reached Android SEVERE (3) at about 167 s and remained there; thi
 ## One next action
 
 Fix and regression-test the offline performance reporter’s compositor/board queue attribution and display-relay identity join, then re-run it against this existing capture. Use the resulting thread/process evidence to decide whether a narrowly targeted per-thread Mach IPC trace is needed. Do not rebuild the APK or change GPU behavior until that attribution is trustworthy.
+

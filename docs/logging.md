@@ -118,12 +118,12 @@ system diagnostics, and logcat filtering in IpaEngine's processes depends on
 Android's process-level logging API.
 
 
-## Comprehensive capture and Tiny You markers in v0.3.7 experimental
+## Comprehensive capture and Tiny Town markers in v0.3.7 experimental
 
 Enable **Logging** and **Performance logging**, stop IpaEngine, and open Frenzy
 again. Use the ordinary screens first. When the recorder attaches, a small
 button appears inside the app panel. Tap **Mark opening** just before opening
-Tiny You. Tap **Mark playable** once you can move. Keep playing briefly and
+Tiny Town. Tap **Mark playable** once you can move. Keep playing briefly and
 use **Settings → Share logs**. Both timestamps and the continuous baseline share
 the same monotonic clock, one boot, one 32 MiB recorder and one ordinary ZIP.
 The markers report what the tester sees and do not inspect Frenzy's internal
@@ -153,7 +153,7 @@ duration and ring depth remain available when hardware counters are denied.
 
 ## GPU memory in v0.3.8 experimental
 
-The Tiny You markers and all existing performance data stay in the same
+The Tiny Town markers and all existing performance data stay in the same
 Share logs ZIP. The graphics host samples Vulkan heaps once per second while
 recording. Mode 1 is live driver allocation accounting via
 `VK_EXT_device_memory_report`. Mode 2 is the driver's per-process heap usage
@@ -175,3 +175,33 @@ capacity, assigned and retiring bytes, live count, and high-water mark or
 accounting inconsistency. Event 91 contains the Vulkan measurement mode and
 allocation health counters. The current GPU-memory support on the Galaxy S20
 must be confirmed from a fresh capture.
+
+## v0.3.10 instruction diagnostics
+
+The existing opt-in Performance logging switch also samples ISA compatibility
+attempts from the selected guest executable and WebKit-class guest processes.
+No new setting, root access, per-instruction trace, register contents, guest
+data, payloads or file paths are collected. The existing 32 MiB recorder and
+Share logs export remain unchanged in size.
+
+- Event 92 (guest partition): original guest PC, 32-bit instruction word (bit
+  32 marks the process leader), and in-handler thread CPU nanoseconds (-1
+  unavailable). Begin/end are monotonic wall timestamps. Mean randomized
+  sample stride approximately 4096 attempts per thread; initial 4096 and
+  partial intervals can omit rare instructions. Sampling begins after the
+  existing instruction read in isa_compat::emulate; attempts that fall back
+  elsewhere are not included in the sampled timing. Signal delivery and
+  return, before/after handler execution, are not included.
+- Event 93 (summary partition): leader user ticks, system ticks and reserved
+  zero from the already-read /proc stat, on the standard sampler cadence.
+  Kernel ticks cover all kernel work, not just ISA signal handling.
+
+The desktop reporter groups instruction encodings, process role and leader/
+worker, retains unknown opcodes, ranks hot PCs, reports the sampled and estimated
+in-handler CPU and compares leader CPU mode totals. Use its existing
+`--window START END` option for the loading and movement intervals. The PC
+can be symbolized offline against the matching firmware cache (upstream
+`scripts/sym.sh`); address range alone does not identify JavaScriptCore or JIT
+code. Export is private, as with earlier diagnostics; do not commit raw traces.
+Sample rates and CPU cost extrapolations are estimates; inspect loss footers.
+The extra sampling's S20 overhead is not measured yet.

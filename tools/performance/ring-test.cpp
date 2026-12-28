@@ -129,6 +129,27 @@ int main() {
   assert(waitpid(child, &status, 0) == child && status == 0);
   assert(ring->cursor[IPA_GUEST] == 4);
 
+  // Instruction sampling is off by default, gated to the selected guest and
+  // WebKit; the record retains the original instruction and PC, not registers.
+  using namespace idroid::performance;
+  const auto before_isa = ring->cursor[IPA_GUEST];
+  isa_until = 1;
+  { IsaSample sample(0x180001234, 0x1e7e0020); }
+  assert(ring->cursor[IPA_GUEST] == before_isa);
+  exec("/System/Library/WebKit/com.apple.WebKit.WebContent");
+  assert(isa_enabled);
+  isa_until = 1;
+  { IsaSample sample(0x180001234, 0x1e7e0020); }
+  assert(ring->cursor[IPA_GUEST] == before_isa + 1);
+  auto* guest = reinterpret_cast<ipa_perf_record*>(reinterpret_cast<char*>(ring) +
+      IPA_PERF_HEADER + (ipa_perf_slots[0] + ipa_perf_slots[1]) * sizeof(ipa_perf_record));
+  assert(guest[before_isa].event == 92 && guest[before_isa].a == 0x180001234);
+  assert(guest[before_isa].b == ((1ull << 32) | 0x1e7e0020));
+  assert(guest[before_isa].source == parent);
+  assert(isa_until >= 2048 && isa_until <= 6143);
+  exec("/System/Library/standalone");
+  assert(!isa_enabled);
+
   // A marked load and main-thread evidence must survive the unrelated GPU wrap.
   const auto phase_begin = ipa_perf_now();
   ipa_perf_write(ring, IPA_META, 12, phase_begin, phase_begin, 0, 1, 1, 0);
@@ -141,7 +162,7 @@ int main() {
   const auto phase_end = phase_begin + 2000000000;
   idroid::performance::main_cpu_span(11, phase_end, phase_end, cpu);
   ipa_perf_write(ring, IPA_META, 12, phase_end, phase_end, 0, 2, 1, 0);
-  assert(ring->cursor[IPA_GUEST] == 5);
+  assert(ring->cursor[IPA_GUEST] == 6);
   assert(ring->cursor[IPA_INCIDENT] == 1);
 
 

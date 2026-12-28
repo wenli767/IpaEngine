@@ -53,7 +53,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_PerformanceCapture_record(
   if (pthread_rwlock_tryrdlock(&perf_lock) != 0) return;
   if (perf_view && (uint64_t)token == perf_view->boot) {
     enum ipa_perf_partition partition = event < 20 ? IPA_META
-        : (event >= 32 && event <= 39 ? IPA_SUMMARY : IPA_ANDROID);
+        : ((event >= 32 && event <= 39) || event == 93 ? IPA_SUMMARY : IPA_ANDROID);
     ipa_perf_write(perf_view, partition, event, begin, end, source, a, b, c);
     if (event == 27 && end - begin > 50000000)
       ipa_perf_write(perf_view, IPA_INCIDENT, event, begin, end, source, a, b, c);

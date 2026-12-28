@@ -45,7 +45,7 @@ final class PerformanceCapture {
             CLOCK = 20, RESOURCES = 21, PROCESS_CPU = 22, THREAD_CPU = 23, PROC_COVERAGE = 24,
             TOUCH = 25, TOUCH_WRITE = 26, TOUCH_DONE = 27, BITMAP = 28, STORE = 29, PROCESS_MEMORY = 30, INPUT_DROP = 31,
             MAIN_CPU = 32, MAIN_SCHED = 33, PROCESS_IO = 34, UID_NETWORK = 35,
-            DEVICE_COUNTER = 36, PRESSURE = 37, SAMPLER = 38, DETAIL_COVERAGE = 39;
+            DEVICE_COUNTER = 36, PRESSURE = 37, SAMPLER = 38, DETAIL_COVERAGE = 39, MAIN_CPU_SPLIT = 93;
 
     private PerformanceCapture() {}
 
@@ -331,6 +331,8 @@ final class PerformanceCapture {
             ProcStat thread = new ProcStat(task);
             if (thread.start != processStat.start) return false;
             sampled(token, MAIN_CPU, owner, thread.ticks, thread.state, thread.cpu);
+            // Already parsed from the same /proc stat; no additional device polling.
+            sampled(token, MAIN_CPU_SPLIT, owner, thread.userTicks, thread.systemTicks, 0);
             String[] sched = EngineUsage.line(task + "/schedstat").trim().split("\\s+");
             if (sched.length < 3) return false;
             long running = Long.parseLong(sched[0]), queued = Long.parseLong(sched[1]);
@@ -360,7 +362,7 @@ final class PerformanceCapture {
     }
 
     private static final class ProcStat {
-        final long start, ticks, faults, minorFaults, majorFaults, rss, state, cpu;
+        final long start, ticks, userTicks, systemTicks, faults, minorFaults, majorFaults, rss, state, cpu;
         ProcStat(String dir) throws IOException {
             String line = EngineUsage.line(dir + "/stat");
             int end = line.lastIndexOf(')');
@@ -368,7 +370,9 @@ final class PerformanceCapture {
             String[] fields = line.substring(end + 2).split(" +");
             if (fields.length < 22) throw new IOException("short stat");
             start = Long.parseLong(fields[19]);
-            ticks = Long.parseLong(fields[11]) + Long.parseLong(fields[12]);
+            userTicks = Long.parseLong(fields[11]);
+            systemTicks = Long.parseLong(fields[12]);
+            ticks = userTicks + systemTicks;
             minorFaults = Long.parseLong(fields[7]);
             majorFaults = Long.parseLong(fields[9]);
             faults = minorFaults + majorFaults;
@@ -454,14 +458,14 @@ final class PerformanceCapture {
         switch (partition) {
             case 0: return event >= 1 && event <= 13;
             case 1: return event >= 20 && event <= 31;
-            case 2: return event >= 40 && event <= 53;
+            case 2: return (event >= 40 && event <= 53) || event == 92;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46
                     || event == 51 || event == 53 || event == 64 || event == 68;
             case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
                     || event == 62 || event == 70 || event == 85;
-            case 7: return (event >= 87 && event <= 91) || (event >= 32 && event <= 39);
+            case 7: return (event >= 87 && event <= 91) || event == 93 || (event >= 32 && event <= 39);
             default: return false;
         }
     }

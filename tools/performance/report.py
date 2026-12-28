@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 91:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 93:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -231,14 +231,14 @@ def phase_findings(records, origin):
     queues = [r[3] for r in records if r[2] in (63, 71)]
     for attempt, baseline, start, end, next_open in capture_phases(records):
         if start is None:
-            out.append(f"Tiny You attempt {attempt}: invalid or missing opening marker.")
+            out.append(f"Tiny Town attempt {attempt}: invalid or missing opening marker.")
             continue
         if end is None:
-            out.append(f"Tiny You attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
+            out.append(f"Tiny Town attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
                        "No playable marker was recorded.")
-        for label, lo, hi in (("Frenzy before Tiny You", baseline, start),
-                              ("Tiny You loading", start, end),
-                              ("Tiny You after playable", end, next_open)):
+        for label, lo, hi in (("Frenzy before Tiny Town", baseline, start),
+                              ("Tiny Town loading", start, end),
+                              ("Tiny Town after playable", end, next_open)):
             if lo is None or hi is None or lo >= hi:
                 continue
             duration = (hi - lo) / SECONDS
@@ -566,6 +566,7 @@ def describe(session, window=None):
     out.extend(device_findings(by_event, all_records))
     out.extend(gpu_memory_findings(by_event))
     out.extend(main_thread_findings(by_event, all_records, ticks))
+    out.extend(isa_findings(by_event[92], by_event[93], all_records, lo, hi, origin, coverage, ticks))
     slow_main = [r for r in records if r[2] == 53]
     if slow_main:
         row = max(slow_main, key=lambda r: r[4]-r[3])
@@ -579,6 +580,85 @@ def describe(session, window=None):
     out.append("Compare the affected interval with a smoother interval in the same scene. "
                "Overlapping waits are candidates for investigation.")
     return "\n".join(out)
+
+
+def isa_instruction(word, pc):
+    # Masks mirror the pinned compatibility implementation. Unknown words are
+    # retained as hex, not silently attributed to JavaScriptCore.
+    if word & 0xfffffc00 == 0x1e7e0000:
+        return "FJCVTZS"
+    if word & 0xffe0fc00 == 0x9ac03000:
+        return "PACGA"
+    if 0x180000000 <= pc < 0x310000000 and word & 0xffff8000 == 0x8000:
+        return "PACGA (soft UDF encoding)"
+    reg = word & 0xffffffe0
+    if reg in (0xd53be000, 0xd53be020, 0xd53be040):
+        return {0xd53be000: "CNTFRQ_EL0", 0xd53be020: "CNTPCT_EL0",
+                0xd53be040: "CNTVCT_EL0"}[reg]
+    if word & 0x3ffffc00 == 0x38bfc000:
+        return "LDAPR"
+    if (word in (0xd65f0bff, 0xd65f0fff) or
+            word & 0xffdff800 in (0xd71f0800, 0xd61f0800) or
+            word & 0xffffe000 in (0xdac10000, 0xdac12000) or
+            reg in (0xdac143e0, 0xdac147e0) or word & 0xff200400 == 0xf8200400):
+        return "address PAuth"
+    if word & 0xff000000 == 0xce000000:
+        return "SHA3-family encoding"
+    return f"unclassified 0x{word:08x}"
+
+
+def isa_findings(rows, splits, all_records, lo, hi, origin, coverage, ticks):
+    if not rows:
+        return []
+    roles = defaultdict(list)
+    for r in all_records:
+        if r[2] == 41:
+            roles[r[5]].append((r[4], r[7]))
+    out = ["Sampled ISA attempts (mean stride 4096; estimated counts, not exact; "
+           "CPU covers the in-handler body only, excluding signal delivery/return)."]
+    loss = coverage.get(2, {})
+    if any(loss.get(k, 0) for k in ("overwritten", "missing", "dropped")):
+        out.append("ISA sample partition has retention loss: totals are retained samples only.")
+    buckets = defaultdict(list)
+    for r in rows:
+        leader = bool(r[7] & (1 << 32))
+        label = isa_instruction(r[7] & 0xffffffff, r[6])
+        role = next((kind for at, kind in reversed(roles[r[5]]) if at <= r[3]), 0)
+        buckets[(r[5], role, leader, label)].append(r)
+    # Rank by count and show total sampled CPU separately; one address is not
+    # assumed to be a framework or a JIT allocation without a matching cache map.
+    for (pid, role, leader, label), samples in sorted(
+            buckets.items(), key=lambda pair: len(pair[1]), reverse=True)[:20]:
+        cpu = [r[8] for r in samples if 0 <= r[8] < (1 << 63)]
+        pcs = Counter(r[6] for r in samples)
+        pc, count = pcs.most_common(1)[0]
+        region = "shared-cache address range" if 0x180000000 <= pc < 0x310000000 else "outside cache range"
+        cpu_text = (f"{sum(cpu)/MS:.3f} ms sampled CPU ({len(cpu)}/{len(samples)} timed)"
+                    if cpu else "CPU timing unavailable")
+        if len(cpu) == len(samples):
+            cpu_text += f", ~{sum(cpu)*4096/SECONDS:.3f} s estimated in-handler CPU"
+        out.append(f"ISA #{pid} {ROLES.get(role, 'unknown')} "
+                   f"{'main' if leader else 'worker'}: {label}, {len(samples)} samples "
+                   f"(~{len(samples)*4096:,} attempts), {cpu_text}; "
+                   f"top PC 0x{pc:x} ({count}, {region}).")
+    seconds = max(0, hi - lo) / SECONDS
+    if seconds:
+        out.append(f"ISA estimate across this {seconds:.2f} s report window: "
+                   f"~{len(rows)*4096/seconds:,.0f} attempts/s (all sampled actors).")
+    for pid, _ in Counter(r[5] for r in rows).most_common(2):
+        stat = [r for r in splits if r[5] == pid]
+        if len(stat) > 1 and ticks > 0:
+            user = stat[-1][6] - stat[0][6]
+            system = stat[-1][7] - stat[0][7]
+            if user >= 0 and system >= 0:
+                out.append(f"ISA #{pid} leader CPU split: {user/ticks:.3f} s user, "
+                           f"{system/ticks:.3f} s kernel across "
+                           f"{(stat[-1][4]-stat[0][4])/SECONDS:.2f} s. "
+                           "Kernel CPU includes all syscalls and signals, not just ISA traps.")
+        timeline = Counter((r[3] - origin)//(10*SECONDS) for r in rows if r[5] == pid)
+        out.append(f"ISA #{pid} retained samples per 10 s: " + ", ".join(
+            f"{k*10}s={v}" for k, v in sorted(timeline.items())))
+    return out
 
 
 def main():

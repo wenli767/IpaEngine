@@ -13,6 +13,11 @@ inline const char* foreground = nullptr;
 inline thread_local uint32_t sample_count[16] = {};
 inline struct ipa_perf_aggregate summaries[16] = {};
 inline uint64_t selected = 0;
+// Sample only the selected app and WebKit children. Randomized per-thread spacing
+// avoids repeatedly sampling the same position in a periodic instruction loop.
+inline bool isa_enabled = false;
+inline thread_local uint32_t isa_until = 4096;
+inline thread_local uint32_t isa_rng = 0;
 inline thread_local bool main_thread = false;
 inline thread_local uint32_t main_traps = 0;
 
@@ -70,6 +75,9 @@ inline void forked() {
   for (auto& count : sample_count) count = 0;
   for (auto& stats : summaries) stats = {};
   selected = 0;
+  isa_enabled = false;
+  isa_until = 4096;
+  isa_rng = 0;
   main_thread = false;
   main_traps = 0;
   for (auto& bucket : main_cpu) bucket = {};
@@ -96,11 +104,45 @@ inline void exec(const char* path) {
            strcmp(name, "IPABoard") == 0 || strcmp(name, "ipa-board") == 0) role = 6;
   else if (strstr(path, "/containers/Bundle/Application/")) role = 2;
   selected = role == 1;
+  isa_enabled = role == 1 || role == 5;
+  isa_until = 4096;
+  isa_rng = 0;
   main_thread = selected && gettid() == getpid();
   main_traps = 0;
   for (auto& bucket : main_cpu) bucket = {};
   mark(41, image, role);
 }
+
+// One sampled compatibility attempt, mean interval 4096 traps per thread.
+// event 92: source=process, a=original PC, b=instruction word + leader bit 32,
+// c=thread CPU nanoseconds (-1 if unavailable). No register values or memory dumps.
+// The interval excludes kernel signal delivery/return and the initial instruction fetch.
+struct IsaSample {
+  uint64_t started = 0, cpu = 0, owner = 0, exec_id = 0, pc = 0, opcode = 0;
+  IsaSample(uint64_t address, uint32_t word) {
+    if (!ring || !isa_enabled || !process || --isa_until) return;
+    if (!isa_rng) isa_rng = static_cast<uint32_t>(ipa_perf_now()) ^ static_cast<uint32_t>(gettid());
+    if (!isa_rng) isa_rng = 1;
+    isa_rng ^= isa_rng << 13;
+    isa_rng ^= isa_rng >> 17;
+    isa_rng ^= isa_rng << 5;
+    isa_until = 2048 + (isa_rng & 4095);
+    owner = process;
+    exec_id = image;
+    pc = address;
+    opcode = word | (gettid() == getpid() ? 1ull << 32 : 0);
+    started = ipa_perf_now();
+    cpu = ipa_perf_clock(CLOCK_THREAD_CPUTIME_ID);
+  }
+  ~IsaSample() {
+    if (!started || process != owner || image != exec_id) return;
+    const uint64_t end_cpu = ipa_perf_clock(CLOCK_THREAD_CPUTIME_ID);
+    const uint64_t ended = ipa_perf_now();
+    if (ended < started) return;
+    ipa_perf_write(ring, IPA_GUEST, 92, started, ended, owner, pc, opcode,
+                   cpu && end_cpu >= cpu ? end_cpu - cpu : UINT64_MAX);
+  }
+};
 
 // Only preallocated memory, lock-free atomics and the async-signal-safe monotonic clock.
 // A duration's start and end are matched by its sampled operation ID.

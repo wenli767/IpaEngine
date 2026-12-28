@@ -15,6 +15,26 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_isa_samples_distinguish_class_thread_and_unknown(self):
+        report = self.summarize([
+            (6, 41, 1, 1, 11, 1, 5, 0),
+            (2, 92, 100, 101, 11, 0x180001234, (1 << 32) | 0x1e7e0020, 2000),
+            (2, 92, 102, 103, 11, 0x180001234, (1 << 32) | 0x1e7e0020, 3000),
+            (2, 92, 105, 106, 11, 0x400001234, 0x9ac03000, -1),
+            (2, 92, 107, 108, 11, 0x400001238, 0x12345678, 0),
+            (7, 93, 99, 99, 11, 10, 5, 0),
+            (7, 93, 200, 200, 11, 17, 8, 0),
+        ], schema=2)
+        self.assertIn("WebKit main: FJCVTZS, 2 samples (~8,192 attempts)", report)
+        self.assertIn("0.005 ms sampled CPU (2/2 timed)", report)
+        self.assertIn("WebKit worker: PACGA", report)
+        self.assertIn("CPU timing unavailable", report)
+        self.assertIn("unclassified 0x12345678", report)
+        self.assertIn("top PC 0x180001234", report)
+        self.assertIn("0.070 s user, 0.030 s kernel", report)
+        self.assertIn("excluding signal delivery/return", report)
+        self.assertNotIn("invalid rows", report)
+
     def test_join_queue_by_peer_process_and_sequence(self):
         report = self.summarize([
             (2, 41, 1, 1, 11, 1, 1, 0),
@@ -98,7 +118,7 @@ class ReportTest(unittest.TestCase):
             (7, 36, 3800, 3800, 1, 0, 305000000, 0),
             (0, 12, 4000, 4000, 0, 1, 2, 0),
         ], schema=2)
-        self.assertIn("Tiny You loading (1): 1.00–3.50 s, 2.50 s; 1 applied frames", report)
+        self.assertIn("Tiny Town loading (1): 1.00–3.50 s, 2.50 s; 1 applied frames", report)
         self.assertIn("No playable marker was recorded", report)
         self.assertIn("GPU busy window source: unavailable", report)
         self.assertIn("GPU clocks: 305.0–305.0 MHz", report)
@@ -146,7 +166,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Shared surface pool: 23.0–41.0 MiB", report)
         self.assertIn("final sample: 45.0 MiB", report)
         self.assertIn("1 dropped/unknown allocation events", report)
-        self.assertIn("Tiny You loading", report)
+        self.assertIn("Tiny Town loading", report)
 
     def test_missing_peer_does_not_claim_renderer_or_content_cadence(self):
         report = self.summarize([
