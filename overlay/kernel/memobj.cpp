@@ -24,6 +24,7 @@
 
 #include "entry_maps.h"
 #include "flush.h"
+#include "shared_zero.h"
 #include "ipc.h"
 #include "isa_compat.h"
 #include "lock.h"
@@ -704,7 +705,7 @@ bool realize_remote_map(int32_t eid, uint64_t addr, uint64_t len, uint64_t offse
   if (r != MAP_FAILED) {
     close(fd);
     if (prot & PROT_EXEC)
-      __builtin___clear_cache(reinterpret_cast<char*>(addr), reinterpret_cast<char*>(addr + len));
+      flush::present(addr, addr + len);
     vm::mark(addr, len, true);
     bump_maps_gen(addr, addr + len);
     return true;
@@ -1181,6 +1182,7 @@ int zero_mappings(uint64_t lo, uint64_t hi) {
   visit_maps(lo, [&](uint64_t map_lo, uint64_t map_hi, uint64_t, int prot, bool shared, const char* path) {
     kr = map_lo > at ? kKernInvalidAddress : zero_refusal(at, prot, shared, path);
     const uint64_t end = std::min(map_hi, hi);
+    if (!kr && shared && shared_zero::give_back(at, end, path, can_store)) at = end;
     while (!kr && at < end) {
       const uint64_t n = std::min(vm::round_down(at) + vm::kPage, end) - at;
       // All of the guest page or none of it: what it maps may end inside.
@@ -2397,7 +2399,7 @@ int make_entry(uint64_t* size, uint64_t offset, uint32_t permission, uint32_t pa
           }
           mapped_any = true;
           if (s.prot & PROT_EXEC) {
-            __builtin___clear_cache(reinterpret_cast<char*>(s.lo), reinterpret_cast<char*>(s.hi));
+            flush::present(s.lo, s.hi);
           }
         }
         if (!map_error) {
@@ -2571,7 +2573,7 @@ int map_entry(uint64_t index, uint64_t* addr_io, uint64_t size, uint64_t mask, u
   }
   close(fd);
   if (prot & PROT_EXEC)
-    __builtin___clear_cache(reinterpret_cast<char*>(addr), reinterpret_cast<char*>(addr + len));
+    flush::present(addr, addr + len);
   bump_maps_gen(addr, addr + len);
   *addr_io = addr;
   ILOG(kVm, "map memory entry %llu (file %d+%#llx) at %#llx+%#llx", (unsigned long long)index, file_id,

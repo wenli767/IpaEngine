@@ -98,7 +98,7 @@ class ReportTest(unittest.TestCase):
             (7, 36, 3800, 3800, 1, 0, 305000000, 0),
             (0, 12, 4000, 4000, 0, 1, 2, 0),
         ], schema=2)
-        self.assertIn("Tiny Town loading (1): 1.00–3.50 s, 2.50 s; 1 applied frames", report)
+        self.assertIn("Tiny You loading (1): 1.00–3.50 s, 2.50 s; 1 applied frames", report)
         self.assertIn("No playable marker was recorded", report)
         self.assertIn("GPU busy window source: unavailable", report)
         self.assertIn("GPU clocks: 305.0–305.0 MHz", report)
@@ -146,7 +146,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Shared surface pool: 23.0–41.0 MiB", report)
         self.assertIn("final sample: 45.0 MiB", report)
         self.assertIn("1 dropped/unknown allocation events", report)
-        self.assertIn("Tiny Town loading", report)
+        self.assertIn("Tiny You loading", report)
 
     def test_missing_peer_does_not_claim_renderer_or_content_cadence(self):
         report = self.summarize([

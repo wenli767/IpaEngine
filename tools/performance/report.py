@@ -231,14 +231,14 @@ def phase_findings(records, origin):
     queues = [r[3] for r in records if r[2] in (63, 71)]
     for attempt, baseline, start, end, next_open in capture_phases(records):
         if start is None:
-            out.append(f"Tiny Town attempt {attempt}: invalid or missing opening marker.")
+            out.append(f"Tiny You attempt {attempt}: invalid or missing opening marker.")
             continue
         if end is None:
-            out.append(f"Tiny Town attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
+            out.append(f"Tiny You attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
                        "No playable marker was recorded.")
-        for label, lo, hi in (("Frenzy before Tiny Town", baseline, start),
-                              ("Tiny Town loading", start, end),
-                              ("Tiny Town after playable", end, next_open)):
+        for label, lo, hi in (("Frenzy before Tiny You", baseline, start),
+                              ("Tiny You loading", start, end),
+                              ("Tiny You after playable", end, next_open)):
             if lo is None or hi is None or lo >= hi:
                 continue
             duration = (hi - lo) / SECONDS

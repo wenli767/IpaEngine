@@ -8,7 +8,7 @@
 
 namespace idroid::flush {
 
-// Flushes the code of [lo, hi), a shared mapping: only its pages that are in memory. A page that comes
+// Flushes the code of [lo, hi), a file-backed or shared mapping: only its pages that are in memory. A page that comes
 // later is flushed by Linux.
 void present(uint64_t lo, uint64_t hi);
 

@@ -118,12 +118,12 @@ system diagnostics, and logcat filtering in IpaEngine's processes depends on
 Android's process-level logging API.
 
 
-## Comprehensive capture and Tiny Town markers in v0.3.7 experimental
+## Comprehensive capture and Tiny You markers in v0.3.7 experimental
 
 Enable **Logging** and **Performance logging**, stop IpaEngine, and open Frenzy
 again. Use the ordinary screens first. When the recorder attaches, a small
 button appears inside the app panel. Tap **Mark opening** just before opening
-Tiny Town. Tap **Mark playable** once you can move. Keep playing briefly and
+Tiny You. Tap **Mark playable** once you can move. Keep playing briefly and
 use **Settings → Share logs**. Both timestamps and the continuous baseline share
 the same monotonic clock, one boot, one 32 MiB recorder and one ordinary ZIP.
 The markers report what the tester sees and do not inspect Frenzy's internal
@@ -153,7 +153,7 @@ duration and ring depth remain available when hardware counters are denied.
 
 ## GPU memory in v0.3.8 experimental
 
-The Tiny Town markers and all existing performance data stay in the same
+The Tiny You markers and all existing performance data stay in the same
 Share logs ZIP. The graphics host samples Vulkan heaps once per second while
 recording. Mode 1 is live driver allocation accounting via
 `VK_EXT_device_memory_report`. Mode 2 is the driver's per-process heap usage
