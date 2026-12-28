@@ -5,7 +5,6 @@
 #include "jit_pauth.h"
 
 #include <asm/sigcontext.h>
-#include <fcntl.h>
 #include <sys/auxv.h>
 #include <sys/random.h>
 #include <sys/uio.h>
@@ -23,7 +22,6 @@
 #include "loader.h"
 #include "lock.h"
 #include "log.h"
-#include "maps_reader.h"
 #include "old_cpu.h"
 #include "pacga.h"
 #include "plain_forms.h"
@@ -125,38 +123,9 @@ bool g_jit_reported = false;
 uint64_t g_jit_miss_samples = 0;
 uint64_t g_jit_patches = 0;
 
-// Bounded read-only VMA evidence on the first few sampled misses. Use the
-// existing stack-only text parser, no map locks or dynamic allocation, no paths.
-void observe_jit_vma(uint64_t pc) {
-  const int saved = errno;
-  const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
-  uint64_t bytes = 0;
-  bool found = false;
-  if (fd >= 0) {
-    memobj::MapsReader reader(pc, vm::kGuestLo, vm::guest_hi());
-    char chunk[4096];
-    while (bytes < (1u << 20)) {
-      const ssize_t n = read(fd, chunk, sizeof chunk);
-      if (n <= 0) break;
-      bytes += static_cast<uint64_t>(n);
-      if (reader.take(chunk, static_cast<size_t>(n))) {
-        if (reader.lo <= pc && pc < reader.hi) {
-          performance::mark(95, reader.lo, reader.hi - reader.lo,
-                            9 | (reader.prot << 8) | (reader.shared ? (1u << 11) : 0));
-          found = true;
-        }
-        break;
-      }
-    }
-    close(fd);
-  }
-  if (!found) performance::mark(95, pc, bytes, 10);
-  errno = saved;
-}
-
 // Only previously recorded shared MAP_JIT aliases are eligible. Never use
 // write_code(), whose private-copy fallback would sever the JIT alias.
-bool patch_jit_branch(uint64_t pc, uint32_t insn, bool sampled, bool* probe) {
+bool patch_jit_branch(uint64_t pc, uint32_t insn, bool sampled) {
   const uint32_t plain = jit_pauth::replacement(insn);
   if (!plain) return false;
   Hold hold(g_ranges_lock);
@@ -166,7 +135,6 @@ bool patch_jit_branch(uint64_t pc, uint32_t insn, bool sampled, bool* probe) {
       ++g_jit_miss_samples;
       if ((g_jit_miss_samples & (g_jit_miss_samples - 1)) == 0) {
         performance::mark(95, pc, g_jit_miss_samples, 6 | (g_jit.state(pc) << 8));
-        if (g_jit_miss_samples <= 64) *probe = true;
       }
     }
     return false;
@@ -526,9 +494,7 @@ bool emulate(ucontext_t* uc) {
     const uint64_t pc = m.pc;
     if (address_pac(m, insn)) {
       if (g_jit_enabled) {
-        bool probe = false;
-        patch_jit_branch(pc, insn, isa_sample.started != 0, &probe);
-        if (probe) observe_jit_vma(pc);
+        patch_jit_branch(pc, insn, isa_sample.started != 0);
       }
       return true;
     }
