@@ -1,5 +1,9 @@
 # IPAEngine fork — current handoff
 
+**Active development is on [work/v0.3.4-gpu-release](https://github.com/wenli767/IpaEngine/tree/work/v0.3.4-gpu-release).** For the current verified status, build and single next action, read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.4-gpu-release/PENDING.md). The older handoff below describes the main branch's historical v0.2.1 planning state, not current working-branch progress. No experimental code is merged here.
+
+## Historical main-branch handoff
+
 **Status (2026-12-27):** The v0.2.1 plan has been revised and all four Technical Review findings are **resolved at the planning level**. **v0.2.1 is not implemented, installed or released.** The fork's source baseline remains upstream IPAEngine v0.2.0 merged at `5bf7c48c53803c3a44c30a68040a364d55e5d90e`; no S20 tests of v0.2.1 exist.
 
 ## Next action
