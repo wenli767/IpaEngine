@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.3-performance]
+    branches: [work/v0.3.4-gpu-release]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -40,6 +40,8 @@ jobs:
           cache: false
       - name: Stage (iDroid with the overlay)
         run: sh tools/overlay/stage.sh
+      - name: GPU block release safety and synchronous control
+        run: python3 out/tree/tests/host/test_gpu_block_return.py
       - name: Check preload ranges against the firmware index
         run: python3 tools/overlay/check-preload.py out/tree/app/ios
       - name: fwprep's tests
@@ -117,10 +119,10 @@ jobs:
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          export VERSION_NAME="0.3.3-test.$(git rev-parse --short HEAD)"
+          export VERSION_NAME="0.3.4-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103000 ]; then
-            echo "::error::Version code must exceed the previously signed v0.2 series"
+          if [ "$VERSION_CODE" -le 103016 ]; then
+            echo "::error::Version code must exceed the signed v0.3.3 build"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -136,6 +138,20 @@ jobs:
             $BT/apksigner verify --print-certs /o/ipa-engine.apk
             $BT/aapt2 dump badging /o/ipa-engine.apk | head -1' > "$RUNNER_TEMP/apk.txt"
           unzip -p out/ipa-engine.apk assets/ios/interaction.profile | cmp - overlay/app/ios/interaction.profile
+          # Check the rebuilt host actually made it into the APK. The builder
+          # repacks/strips the original library; compare it to the same stripped
+          # pinned binary, never to a 0.12 artifact.
+          docker run --rm --network none -v "$PWD/artifacts:/a:ro" -v "$PWD/out:/o:ro" ipa-apk-builder sh -eu -c '
+            N=/opt/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libgpuhost.so > /tmp/packed-host
+            "$N/llvm-strings" /tmp/packed-host | grep -F "ipa-gpu-trial v0.3.4"
+            "$N/llvm-strip" -o /tmp/host /o/tree/build/gpu/host/bin/gpu-host
+            cmp /tmp/packed-host /tmp/host
+            "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
+            "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu_compile.so | cmp - /tmp/compile
+          '
           cat "$RUNNER_TEMP/apk.txt"
           grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
           grep -q 'Signer: certificate SHA-256 digest:' "$RUNNER_TEMP/apk.txt" || { echo "::error::APK has no verified signing certificate"; exit 1; }
@@ -147,7 +163,7 @@ jobs:
               exit 1
             }
           fi
-          grep -Fq "versionName='0.3.3-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionName='0.3.4-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
           grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build

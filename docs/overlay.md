@@ -36,6 +36,12 @@ The prebuilt parts come from the APK of the pinned release (its GitHub release p
 sh tools/overlay/prebuilt.sh path/to/iDroid-v0.11.0.apk
 ```
 
+On the v0.3.4 experiment branch, staging applies the locked GPU-host-only patch series
+from iDroid #3891 and the fork's reversible trial controls. Build replaces only the
+GPU host, linking to the pinned release APK library with matching reims-vgpu headers.
+See [v0.3.4 plan](v0.3.4-gpu-release-plan.md). Do not repin or reuse the patch series
+on another iDroid version without a fresh compatibility review.
+
 Pin a release, not a commit between releases: the prebuilt parts have to match the iDroid
 they run with, and only a release has an APK.
 

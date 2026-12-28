@@ -97,6 +97,11 @@ public final class IpaSettingsActivity extends Activity {
         ui.switchRow(g, getString(R.string.settings_performance),
                 getString(R.string.settings_performance_detail), PerformanceOverlay.enabled(this),
                 (button, checked) -> PerformanceOverlay.setEnabled(this, checked));
+        ui.switchRow(g, getString(R.string.ipa_gpu_trial), getString(R.string.ipa_gpu_trial_detail),
+                Gpu.trialEnabled(this), (button, checked) -> {
+                    Gpu.setTrialEnabled(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
         boolean preload = LazyStore.preload(this);
         ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
                 v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)

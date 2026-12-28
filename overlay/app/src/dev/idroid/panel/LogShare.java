@@ -51,6 +51,7 @@ final class LogShare {
                     + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
                     + "\n- iOS preload selected: " + LazyStore.preload(c)
                     + "\n- Performance overlay selected: " + PerformanceOverlay.enabled(c)
+                    + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
                     + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));

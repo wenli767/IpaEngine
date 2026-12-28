@@ -12,6 +12,12 @@
 set -e
 [ $# -eq 1 ] || { echo "usage: sync.sh REV" >&2; exit 2; }
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# The patch series is specifically matched to v0.11. Retire/review it before
+# advancing the submodule rather than treating it as a full-file overlay.
+if [ -f "$ROOT/tools/overlay/patches/idroid-3891.patch" ]; then
+  echo "sync.sh: review/remove the v0.11 GPU-host trial patch series before repinning" >&2
+  exit 1
+fi
 cd "$ROOT"
 U=upstream/idroid
 git -C $U fetch -q origin

@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- IpaEngine's own strings. -->
 <resources>
+    <string name="ipa_gpu_trial">Experimental GPU block release</string>
+    <string name="ipa_gpu_trial_detail">Defer eligible small GPU block releases. Stop iOS and reopen to apply. Enable Performance overlay for wait measurements.</string>
     <!-- The running notification's button that ends iOS and the app (StopRuntime). -->
     <string name="running_stop">Stop</string>
 
