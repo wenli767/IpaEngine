@@ -4,7 +4,9 @@
 
 Active work: `work/v0.3.9-upstream-performance`. Baseline is signed v0.3.8-test.769995e; iDroid remains pinned to v0.11.0. See [source audit and scope](docs/v0.3.9-upstream-performance.md). This revision completes the applicable WebKit sparse JIT memory backport; it is not a verified gameplay fix.
 
-**Next action:** Verify the signed experimental APK from CI, then test Tiny You on the S20 with matching settings and shader-cache state. Record actual completed asset loading and perceived zoomed-out/zoomed-in movement, using the existing logger. No new diagnostic feature.
+**Verified signed APK:** [Download v0.3.9 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52360024825/artifacts/18076898387). Sign in to GitHub and extract the APK from the ZIP. Source `ec9a9103e96089453da01c509a2362a8d9453750`, version `0.3.9-test.ec9a910`, code 103026, existing experimental package and signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. CI test and build jobs passed, including persistent signing verification. Downloaded ZIP SHA-256 `a788a5be4487426534d46a4778ee6d90f077c532eba98379c604a6e72d81e7d8`, APK SHA-256 `539f23cdc6ccebd6f7d2d9fb88b049566d97b2d4c79f7de3a00e9b973bd6ea39`; both integrity checks passed. Device behavior not yet verified.
+
+**Next action:** Test Tiny You on the S20 with matching settings and shader-cache state. Record actual completed asset loading and perceived zoomed-out/zoomed-in movement, using the existing logger. No new diagnostic feature.
 
 ## v0.3.8 GPU memory diagnostics
 
