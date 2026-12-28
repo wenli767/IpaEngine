@@ -1,6 +1,12 @@
 # IPAEngine performance handoff
 
-**v0.3.7 diagnostics:** The signed test is intended to cover regular Frenzy use, Tiny Town loading and gameplay in one export. Verify the build and watch for CPU, GPU, scheduler, resource and marker availability on the S20. No new on-device result yet.
+## v0.3.7 diagnostics
+
+[Download v0.3.7 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52254438454/artifacts/18033766615). Sign in to GitHub and extract the APK from the ZIP. GitHub Actions compiled and verified `0.3.7-test.5b76296`, version code `103023`, with the existing experimental package and signing certificate. APK SHA-256 `d2f30326f487c94bb365aab8d12d35616c2ee25a90566d0110fa1a2da364904f`. The artifact is downloadable. The build passed the native ring and GPU release safety tests, eight reporter tests, and APK packaging and signing checks. Device availability and capture overhead have not been measured on the S20.
+
+The recorder preserves one boot under the existing 32 MiB cap, with Tiny Town opening/playable markers, main-thread and device scheduling observations, GPU queue and execution measurements, resource counters and explicit availability indicators in the same Share logs export. This is a diagnostics build. App-internal call stacks, exact visible scene updates and counters inaccessible to the app remain outside its coverage.
+
+**Next action:** Enable Logging and Performance logging on the S20, stop IpaEngine and reopen Frenzy. Use Frenzy normally, tap **Mark opening** before opening Tiny Town, and tap **Mark playable** when it responds to movement. Continue playing briefly and export one ZIP with **Share logs**.
 
 ## v0.3.6 logging experiment
 
