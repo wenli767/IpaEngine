@@ -40,7 +40,19 @@ int main() {
   Table::MaxRequest ereq{}, wreq{};
   assert(t.maximum_request(a,2*n,rx,&ereq)==1);
   assert(ereq.old_max==rwx && ereq.old_current==rwx);
+  assert(t.reserve_maximum_ceiling(ereq));
+  assert(!t.current_allowed(a,2*n,rwx)); // pending max blocks escalation
+  auto abort_ticket=t.begin_protect(a,2*n);
+  t.abort_maximum_ceiling(ereq); // failed host mprotect restores old limit
+  assert(t.current_allowed(a,2*n,rwx));
+  t.end_protect(abort_ticket,rwx,false); // failed operation invalidates the pair
+  t.forget(a,2*n);
+  assert(t.added(a,2*n,rwx));
+  assert(t.shared_alias(t.origin(a,2*n),a,b,2*n,rwx,rwx));
+  assert(t.maximum_request(a,2*n,rx,&ereq)==1);
   assert(t.maximum_request(b,2*n,rw,&wreq)==1);
+  assert(t.reserve_maximum_ceiling(ereq));
+  assert(t.reserve_maximum_ceiling(wreq));
   assert(t.maximum_request(a+n,n,rx,nullptr)==-1);
   assert(t.maximum_request(a,2*n,rw,nullptr)==-1);
   auto ticket = t.begin_protect(a,2*n);
@@ -92,6 +104,19 @@ int main() {
   assert(unknown.added(a,2*n)); // no verified guest RWX mapping
   assert(unknown.shared_alias(unknown.origin(a,2*n),a,b,2*n,rwx,rwx));
   assert(unknown.maximum_request(a,2*n,rx,nullptr)==-1);
+  Table invalidated_after_success;
+  assert(invalidated_after_success.added(a,2*n,rwx));
+  assert(invalidated_after_success.shared_alias(
+      invalidated_after_success.origin(a,2*n),a,b,2*n,rwx,rwx));
+  Table::MaxRequest unrearmed{};
+  assert(invalidated_after_success.maximum_request(a,2*n,rx,&unrearmed)==1);
+  assert(invalidated_after_success.reserve_maximum_ceiling(unrearmed));
+  auto in_flight=invalidated_after_success.begin_protect(a,2*n);
+  invalidated_after_success.forget(a,2*n); // concurrent remap invalidates pair
+  assert(!invalidated_after_success.commit_maximum(unrearmed));
+  invalidated_after_success.end_protect(in_flight,rx,true);
+  assert(!invalidated_after_success.current_allowed(a,2*n,rwx));
+
   Table races;
   assert(races.added(a,2*n,rwx));
   assert(races.shared_alias(races.origin(a,2*n),a,b,2*n,rwx,rwx));
