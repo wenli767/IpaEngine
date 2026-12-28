@@ -407,6 +407,8 @@ static uint64_t host_frequency() {
   return f;
 }
 
+bool jit_maximum_enabled() { return g_jit_enabled; }
+
 bool jit_current_allowed(uint64_t addr, uint64_t len, int prot) {
   if (!g_jit_enabled) return true;
   Hold hold(g_ranges_lock);
