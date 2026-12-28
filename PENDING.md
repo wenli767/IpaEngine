@@ -6,7 +6,16 @@
 
 The recorder preserves one boot under the existing 32 MiB cap, with Tiny Town opening/playable markers, main-thread and device scheduling observations, GPU queue and execution measurements, resource counters and explicit availability indicators in the same Share logs export. This is a diagnostics build. App-internal call stacks, exact visible scene updates and counters inaccessible to the app remain outside its coverage.
 
-**Next action:** Enable Logging and Performance logging on the S20, stop IpaEngine and reopen Frenzy. Use Frenzy normally, tap **Mark opening** before opening Tiny Town, and tap **Mark playable** when it responds to movement. Continue playing briefly and export one ZIP with **Share logs**.
+### S20 marked capture
+
+Build `0.3.7-test.5b76296`, Galaxy S20 SM-G981U1 on Android 13, 780×1568@2, preload and Performance logging on, overlay and GPU deferred release off. The 181.87 s capture retained all main partitions with no overwritten or missing records and two dropped summary writes. Tiny Town opening and playable markers were 22.810 s and 88.044 s since recorder start, giving a manually marked 65.23 s load. No raw trace or personal data is checked in.
+
+- The early Frenzy window from board-ready to the opening marker delivered 172 frames in 10.64 s. Frenzy's process read about 131 MB and wrote about 47 MB between its retained samples. The GPU cache had reset at startup and 56 pipeline create requests were recorded in the early window. The busy WebKit process appeared after the opening marker. Early Frenzy performance and sustained Tiny Town gameplay must be evaluated separately.
+- Android UID traffic received about 6 MB during the marked load, with multiple bursts. The firmware store counter stayed flat. A WebKit process's main thread used 47.44 CPU-seconds over 63.15 sampled seconds. Aggregate network and CPU activity do not identify what the playable state was waiting on.
+- Tiny Town delivered 58.1 frames/s from 88.04–98 s and 10.1 frames/s during substantial touch activity from 98–133 s. During the slow stretch, valid GPU busy windows reached at most 32.4%, compositor command execution p95 was 14.17 ms, and frequently observed host publication-to-GPU-start latency was p95 3.36 ms. The evidence places the sustained delivery slowdown upstream of sustained GPU execution saturation. The same WebKit main thread used 30.42 CPU-seconds over 34.75 sampled seconds. It was also busy during the faster stretch, so high CPU alone does not establish causation. The delivery drop preceded Android reporting thermal severity 3, and delivery recovered partly with severity 3 still active.
+- GPU busy windows, Android UID byte counters and main-thread scheduling counters were confirmed available. GPU frequency, GPU mapped memory and system PSI were unavailable. The Android sampler used 8.81 CPU-seconds over the capture (median 46.1 ms per poll), excluding native instrumentation. Total on-device ON/OFF overhead remains unmeasured.
+
+**Next action:** Attribute the WebKit main thread's CPU work and find the upstream dependency that changes when Tiny Town's delivery falls, using the faster interval as a control before selecting a fix.
 
 ## v0.3.6 logging experiment
 
