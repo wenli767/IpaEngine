@@ -43,7 +43,7 @@ The recorder exported successfully but overwrote 8.96 million guest records and 
 
 ## v0.3.5 retention revision
 
-The owner chose one saved boot with a 32 MiB cap. The revised recorder separates attribution and interval summaries from the raw rolling tails, reduces repetitive guest compatibility events and retains detail and slow spans within separate quotas. The original v0.3.5 export format remains readable. Local sustained-volume tests preserve the identity journal while intentionally wrapping the GPU ring and simulating over nine million guest attempts. No device measurements of this revision are available yet.
+The owner chose one saved boot with a 32 MiB cap. The revised recorder separates attribution and interval summaries from the raw rolling tails, reduces repetitive guest compatibility events and retains detail and slow spans within separate quotas. The original v0.3.5 export format remains readable. Local sustained-volume tests preserve the identity journal while intentionally wrapping the GPU ring and simulating over nine million guest attempts. No device measurements were available when this revision was built; see the subsequent S20 retention-revision capture below.
 
 ## Verified retention revision APK
 
