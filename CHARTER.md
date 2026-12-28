@@ -19,7 +19,7 @@ The longer-term aim is a generally useful, lightweight IPAEngine fork, not a har
 
 ## Current milestone and authority
 
-The latest device-tested experiment is **v0.3.12**, preserved on [`work/v0.3.12-jit-lifecycle`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.12-jit-lifecycle). The experimental v0.3.13 maximum-protection successor is **built and host-CI verified, but not device-tested** on [`work/v0.3.13-jit-max-protection`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection); it has **not** been validated on the S20. `main` retains its historical source baseline, not these experimental changes.
+The latest device-tested experiment is **v0.3.13**, on [`work/v0.3.13-jit-max-protection`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection). The Dec 28 S20 recording verified JIT RX/RW protection activation and at least 32,768 branch patches; lower PAuth and kernel CPU rates were measured, but **visible gameplay smoothness and causation remain unverified**. The previous v0.3.12 evidence is preserved on [`work/v0.3.12-jit-lifecycle`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.12-jit-lifecycle). `main` retains its historical source baseline, not these experimental changes.
 
 - [Active experimental work, verification status and one next action](https://github.com/wenli767/IpaEngine/blob/work/v0.3.13-jit-max-protection/PENDING.md)
 - [Last device-verified v0.3.12 evidence and reviewed design](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md)
