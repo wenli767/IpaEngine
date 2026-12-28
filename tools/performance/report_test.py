@@ -15,6 +15,17 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_jit_patch_milestones(self):
+        report = self.summarize([
+            (6, 41, 1, 1, 11, 1, 5, 0),
+            (2, 94, 50, 50, 11, 0, 1, 16384),
+            (2, 94, 100, 100, 11, 1, 0xd65f0fff, 0xd65f03c0),
+            (2, 94, 200, 200, 11, 16, 0xd73f0e1e, 0xd63f0000),
+        ], schema=2)
+        self.assertIn("JIT PAuth #11: at least 16 branch/return patches", report)
+        self.assertIn("1 retained verified alias enrollments", report)
+        self.assertNotIn("invalid rows", report)
+
     def test_isa_samples_distinguish_class_thread_and_unknown(self):
         report = self.summarize([
             (6, 41, 1, 1, 11, 1, 5, 0),

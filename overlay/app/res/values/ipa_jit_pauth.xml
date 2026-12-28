@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipa_jit_pauth">JIT PAuth optimization (experimental)</string>
+    <string name="ipa_jit_pauth_detail">Reduce repeated pointer-authentication traps on unsupported CPUs. Applies after restarting IPAEngine; turn off if an app stops working.</string>
+</resources>

@@ -205,3 +205,5 @@ can be symbolized offline against the matching firmware cache (upstream
 code. Export is private, as with earlier diagnostics; do not commit raw traces.
 Sample rates and CPU cost extrapolations are estimates; inspect loss footers.
 The extra sampling's S20 overhead is not measured yet.
+
+Event 94 (guest partition): a positive A is the cumulative successful JIT authenticated branch/return replacement count (first and power-of-two milestones); B/C are original/replacement words. A=0, B=1, C=alias length records successful shared-alias enrollment. Absence is not proof that there were no JIT sites.

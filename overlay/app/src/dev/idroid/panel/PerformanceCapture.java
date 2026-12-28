@@ -458,7 +458,7 @@ final class PerformanceCapture {
         switch (partition) {
             case 0: return event >= 1 && event <= 13;
             case 1: return event >= 20 && event <= 31;
-            case 2: return (event >= 40 && event <= 53) || event == 92;
+            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46

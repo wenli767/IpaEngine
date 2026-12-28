@@ -76,6 +76,7 @@
 #include "threads.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "jit_pauth.h"
 #include "kevent.h"
 #include "proc.h"
 #include "trap.h"
@@ -1276,6 +1277,9 @@ Sys do_mmap(const uint64_t* a) {
   }
   if (flags & d::MAP_FIXED_) vm::mark(addr, len, true);
   memobj::bump_maps_gen(addr, addr + len);
+  // The guest receives an anywhere mapping only after this registration.
+  if (anon && (flags & d::MAP_JIT_) && !(flags & d::MAP_FIXED_))
+    isa_compat::note_jit(addr, len);
   ILOG(kVm, "mmap %#llx+%#llx prot %d flags %#x fd %d off %#llx", (unsigned long long)addr,
        (unsigned long long)len, prot, flags, fd, (unsigned long long)off);
   return Sys::ok(addr);

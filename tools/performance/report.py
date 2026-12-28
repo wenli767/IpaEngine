@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 93:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 94:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -567,6 +567,16 @@ def describe(session, window=None):
     out.extend(gpu_memory_findings(by_event))
     out.extend(main_thread_findings(by_event, all_records, ticks))
     out.extend(isa_findings(by_event[92], by_event[93], all_records, lo, hi, origin, coverage, ticks))
+    patches = defaultdict(int)
+    aliases = defaultdict(int)
+    for r in by_event[94]:
+        if r[6] == 0 and r[7] == 1:
+            aliases[r[5]] += 1
+        elif r[6] > 0:
+            patches[r[5]] = max(patches[r[5]], r[6])
+    for actor in sorted(set(patches) | set(aliases)):
+        out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); " 
+                   f"{aliases[actor]} retained verified alias enrollments.")
     slow_main = [r for r in records if r[2] == 53]
     if slow_main:
         row = max(slow_main, key=lambda r: r[4]-r[3])

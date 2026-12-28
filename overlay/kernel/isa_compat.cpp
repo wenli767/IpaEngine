@@ -2,6 +2,7 @@
 
 #include "ipa_perf_guest.h"
 #include "isa_compat.h"
+#include "jit_pauth.h"
 
 #include <asm/sigcontext.h>
 #include <sys/auxv.h>
@@ -14,6 +15,7 @@
 #include <bit>
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
@@ -115,6 +117,44 @@ bool generic_pac(mcontext_t& m, unsigned rm, unsigned rn, unsigned rd) {
 // plain form and go on being done in software.
 plain_forms::CodeRanges g_ranges;
 Lock g_ranges_lock;
+jit_pauth::Table g_jit;
+bool g_jit_enabled = false;
+uint64_t g_jit_patches = 0;
+
+// Only previously recorded shared MAP_JIT aliases are eligible. Never use
+// write_code(), whose private-copy fallback would sever the JIT alias.
+bool patch_jit_branch(uint64_t pc, uint32_t insn) {
+  const uint32_t plain = jit_pauth::replacement(insn);
+  if (!plain) return false;
+  Hold hold(g_ranges_lock);
+  const uint64_t dst = g_jit.alias(pc);
+  if (!dst || !vm::range_in_guest(dst, 4) || !vm::range_in_guest(pc, 4)) return false;
+  auto* rw = reinterpret_cast<uint32_t*>(dst);
+  const auto* rx = reinterpret_cast<const uint32_t*>(pc);
+  // A JIT or another trap handler may have changed the instruction.
+  if (__atomic_load_n(rx, __ATOMIC_ACQUIRE) != insn ||
+      !jit_pauth::replace_word(rw, insn, plain)) return false;
+  __builtin___clear_cache(reinterpret_cast<char*>(dst), reinterpret_cast<char*>(dst + 4));
+  __builtin___clear_cache(reinterpret_cast<char*>(pc), reinterpret_cast<char*>(pc + 4));
+  // First patch and each power of two: bounded positive evidence without
+  // emitting a record for every patched instruction.
+  ++g_jit_patches;
+  if ((g_jit_patches & (g_jit_patches - 1)) == 0)
+    performance::mark(94, g_jit_patches, insn, plain);
+  return true;
+}
+
+bool jit_rewritten_meanwhile(uint64_t pc, uint32_t insn) {
+  if (!jit_pauth::plain_branch(insn)) return false;
+  Hold hold(g_ranges_lock);
+  if (!g_jit_patches) return false;
+  const uint64_t dst = g_jit.alias(pc);
+  if (!dst || !vm::range_in_guest(dst, 4) ||
+      __atomic_load_n(reinterpret_cast<const uint32_t*>(dst), __ATOMIC_ACQUIRE) != insn)
+    return false;
+  __builtin___clear_cache(reinterpret_cast<char*>(pc), reinterpret_cast<char*>(pc + 4));
+  return true;
+}
 
 plain_forms::Lacks lacks() {
   return {g_address_pac, g_rcpc, g_cntpct.load(std::memory_order_relaxed)};
@@ -291,6 +331,8 @@ void init() {
   const unsigned long hwcap = getauxval(AT_HWCAP);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
+  const char* jit = getenv("IPA_JIT_PAUTH");
+  g_jit_enabled = g_address_pac && jit && strcmp(jit, "1") == 0;
   g_generic_pac = !(hwcap & HWCAP_PACG);
   g_rcpc = !(hwcap & HWCAP_LRCPC);
   g_sha3 = !(hwcap & HWCAP_SHA3);
@@ -319,6 +361,34 @@ static uint64_t host_frequency() {
   return f;
 }
 
+void note_jit(uint64_t addr, uint64_t len) {
+  if (!g_jit_enabled) return;
+  Hold hold(g_ranges_lock);
+  g_jit.added(addr, len);
+}
+uint64_t jit_origin(uint64_t src, uint64_t len) {
+  if (!g_jit_enabled) return 0;
+  Hold hold(g_ranges_lock);
+  return g_jit.origin(src, len);
+}
+void note_jit_alias(uint64_t token, uint64_t src, uint64_t dst, uint64_t len,
+                    int src_prot, int dst_prot) {
+  if (!g_jit_enabled || !token) return;
+  Hold hold(g_ranges_lock);
+  if (g_jit.shared_alias(token, src, dst, len, src_prot, dst_prot))
+    performance::mark(94, 0, 1, len);
+}
+void jit_unmap(uint64_t addr, uint64_t len) {
+  if (!g_jit_enabled) return;
+  Hold hold(g_ranges_lock);
+  g_jit.forget(addr, len);
+}
+void jit_protect(uint64_t addr, uint64_t len, int prot) {
+  if (!g_jit_enabled) return;
+  Hold hold(g_ranges_lock);
+  g_jit.protect(addr, len, prot);
+}
+
 void note_image(uint64_t header, uint64_t len) {
   Hold hold(g_ranges_lock);
   g_ranges.forget(header, header + len);
@@ -335,7 +405,7 @@ void forget(uint64_t addr, uint64_t len) {
   g_ranges.forget(addr, addr + len);
 }
 
-void reset_after_fork() { new (&g_ranges_lock) Lock(); loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
+void reset_after_fork() { new (&g_ranges_lock) Lock(); g_jit = {}; g_jit_patches = 0; loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
 
 void forget_all() {
   reset_after_fork();
@@ -394,7 +464,14 @@ bool emulate(ucontext_t* uc) {
   }
   if (g_rcpc && (insn & 0x3ffffc00u) == 0x38bfc000u)
     return ldapr(m, insn);
-  if (g_address_pac && address_pac(m, insn)) return true;
+  if (g_address_pac) {
+    const uint64_t pc = m.pc;
+    if (address_pac(m, insn)) {
+      if (g_jit_enabled) patch_jit_branch(pc, insn);
+      return true;
+    }
+    if (g_jit_enabled && jit_rewritten_meanwhile(pc, insn)) return true;
+  }
   return rewritten_meanwhile(m.pc);
 }
 

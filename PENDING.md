@@ -1,5 +1,13 @@
 # IPAEngine performance handoff
 
+## v0.3.11 targeted JIT PAuth experiment
+
+Active work: `work/v0.3.11-jit-pauth`. Based on v0.3.10; the v0.3.9 speculative memory changes stay reverted. Private S20 v0.3.10 trace: WebKit main actor 126 retained 11,888 sampled address-PAuth attempts (96.66% of selected instructions, ~48.7M extrapolated attempts), including 5,807 RETAB samples; 411 FJCVTZS samples. The main thread used ~83.4 CPU seconds in 108.64 seconds, ~62 seconds kernel and ~21.4 user. Hot PCs outside the shared cache suggest dynamically generated code, but JIT provenance was not recorded. See [experiment scope](docs/v0.3.11-jit-pauth.md).
+
+Implemented opt-in JIT PAuth optimization (off by default; restart required). Only already-emulated authenticated branch/return opcodes in confirmed shared writable MAP_JIT aliases are eligible; no new executable mappings or protection relaxation, no change on address-PAuth-capable hosts. Existing diagnostics and Share logs remain. Local alias/CAS tests and 11 reporter tests passed. Device effect and alias coverage are unverified.
+
+**Next action:** after signed build verification, install, enable the new switch and Performance logging, restart, and repeat one marked Tiny You run with zoomed-out and zoomed-in movement. Share logs once. Compare actual patch/alias milestones, per-instruction sample rate, kernel CPU and frame delivery against v0.3.10. If no aliases or patches are recorded, do not infer that the hypothesis was disproved.
+
 ## v0.3.10 ISA diagnostics
 
 Active work: `work/v0.3.10-isa-diagnostics`. Owner reported no perceptible smoothness improvement in signed v0.3.9 on the S20. Restore v0.3.8 runtime memory behavior (remove the v0.3.9 sparse JIT alias and MADV_REMOVE backport), retaining earlier diagnostics, compatibility fixes, iDroid pin, package, signing and settings. See [v0.3.10 scope](docs/v0.3.10-isa-diagnostics.md).
