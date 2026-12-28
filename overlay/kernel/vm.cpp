@@ -392,8 +392,9 @@ void release(uint64_t addr, uint64_t len) {
   lazy::forget(addr, len);
   note_ro_cache_write(addr, len);
   ILOG(kVm, "release %#llx+%#llx", (unsigned long long)addr, (unsigned long long)len);
-  mmap(reinterpret_cast<void*>(addr), len, PROT_NONE,
-       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+  if (mmap(reinterpret_cast<void*>(addr), len, PROT_NONE,
+           MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) != MAP_FAILED)
+    isa_compat::jit_mapping_replaced(addr, len);
   mark(addr, len, false);
   memobj::bump_maps_gen(addr, addr + len);
 }
@@ -535,6 +536,7 @@ static int map_region(uint64_t* addr_io, uint64_t size, uint64_t mask, uint32_t 
     if (claimed) mark(addr, len, false);
     return 3;
   }
+  isa_compat::jit_mapping_replaced(addr, len);
   if (!claimed) mark(addr, len, true);
   if (!staged && prot == (PROT_READ | PROT_WRITE)) memobj::g_plain.add(addr, addr + len);
   memobj::bump_maps_gen(addr, addr + len);
@@ -850,6 +852,7 @@ bool share_at(uint64_t src, uint64_t len, uint64_t dst) {
   // An old size of 0 maps a shared mapping's pages again and leaves the mapping where it is.
   bool ok = mremap(reinterpret_cast<void*>(src), 0, len, MREMAP_MAYMOVE | MREMAP_FIXED,
                    reinterpret_cast<void*>(dst)) != MAP_FAILED;
+  if (ok) isa_compat::jit_mapping_replaced(dst, len);
   memobj::bump_maps_gen();
   return ok;
 }
