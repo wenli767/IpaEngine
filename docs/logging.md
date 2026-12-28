@@ -101,3 +101,18 @@ Use `python3 tools/performance/report.py share-logs.zip` to read the new entries
 | 87 | Completed interval summaries. Fields are category, measured event count and maximum observed duration or frame gap. Coalescing and missing intervals remain distinguishable from zero-duration measurements. |
 
 The guest executable alias is assigned at actual guest exec using the installed bundle's executable for the selected app. If the capture starts without a known selected executable, or the user switches apps during a boot, treat the foreground mapping with that limitation. GPU joins require a confirmed host peer and queue generation. A host ring scan can observe a publication late, so the report only derives publication-to-start timing where the host directly observed the publish. Completion observation is separate from execution. Raw command addresses, process names, touch coordinates, payloads and paths are excluded from the performance entries. The store fallback combines timed guest requests and app-local fetched-byte counters. Root-only scheduler and driver counters, shader-helper internals, per-app payload network activity, and visible pixel-update cadence remain unavailable. Report Android transaction timing and delivered FPS as such.
+
+
+## Turning logging off in v0.3.6 experimental
+
+Turn **Settings → Logging** off, stop IpaEngine, then reopen the same app. This
+disables Performance logging, per-app recording, keyboard tracing and Share logs,
+and stops persistent kernel, GPU host, board and firmware-store diagnostic output
+during play. Existing captures are kept. The default is on, preserving the
+previous behavior and individual recording preferences. Turn Logging on and
+restart to resume recording.
+
+Driver readiness and firmware extraction checks can use temporary startup
+output. IpaEngine discards that output after the check. Android can still generate
+system diagnostics, and logcat filtering in IpaEngine's processes depends on
+Android's process-level logging API.

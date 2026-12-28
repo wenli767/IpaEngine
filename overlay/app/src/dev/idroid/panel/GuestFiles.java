@@ -188,7 +188,8 @@ final class GuestFiles {
         // preserve stagedDmg when space is low so a later boot can unpack it without re-downloading.
         if (!hasAppCryptexSpace(c, home)) return;
         boolean fromBackfill = dmg.equals(stagedDmg);
-        File extractLog = new File(home, "fwprep-cryptex.log");
+        boolean logging = RuntimeLogging.enabled(c);
+        File extractLog = new File(home, logging ? "fwprep-cryptex.log" : "fwprep-cryptex.tmp");
         try {
             cryptexesDir.mkdirs();
             Process p = new ProcessBuilder(fwprep.getPath(), "extract", dmg.getPath(), staging.getPath())
@@ -224,6 +225,7 @@ final class GuestFiles {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            if (!logging) extractLog.delete();
             FirmwareInstall.deleteTree(staging);
             FirmwareInstall.deleteTree(old);
         }
@@ -322,7 +324,7 @@ final class GuestFiles {
             Process p = new ProcessBuilder(fwprep.getPath(), "camera", root.getPath(),
                     new File(staging, "ISP.mediacapture").getPath(), inventory.getPath())
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(c.getFilesDir(), "fwprep-camera.log")).start();
+                    .redirectOutput(RuntimeLogging.output(c, new File(c.getFilesDir(), "fwprep-camera.log"))).start();
             if (!BootWait.exited(p, 30)) {
                 p.destroyForcibly();
                 Log.w(TAG, "Camera preparation timed out");
@@ -388,7 +390,7 @@ final class GuestFiles {
         try {
             Process p = new ProcessBuilder(cmd)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(root.getParentFile(), "fwprep-registry.log"))
+                    .redirectOutput(RuntimeLogging.output(c, new File(root.getParentFile(), "fwprep-registry.log")))
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
             else if (p.exitValue() != 0) Log.w(TAG, "fwprep registry failed (files/fwprep-registry.log)");
@@ -452,7 +454,7 @@ final class GuestFiles {
             }
             Process p = new ProcessBuilder(command)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(root.getParentFile(), "fwprep-job.log"))
+                    .redirectOutput(RuntimeLogging.output(c, new File(root.getParentFile(), "fwprep-job.log")))
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
             else if (p.exitValue() != 0) Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");

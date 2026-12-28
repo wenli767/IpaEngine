@@ -1,5 +1,7 @@
 # IPAEngine performance handoff
 
+**v0.3.6 logging experiment:** [work/v0.3.6-logging](https://github.com/wenli767/IpaEngine/tree/work/v0.3.6-logging) adds a master Logging switch. Verify the signed APK and compare the same Frenzy scene on the S20 across two fresh starts with Logging on and off. Earlier v0.3.5 results below identify the diagnostic baseline.
+
 **Active experiment (Dec 27, 2026):** [work/v0.3.4-gpu-release](https://github.com/wenli767/IpaEngine/tree/work/v0.3.4-gpu-release), exact build source [9063a45](https://github.com/wenli767/IpaEngine/commit/9063a45792051e95e579f381fe9d8a599b9afa31), based on [v0.3.3 handoff](https://github.com/wenli767/IpaEngine/blob/d287c20e088e148887ae97e6ce8fbbb2d3356d20/PENDING.md). Frenzy reaches persistent login on S20 SM-G981U1 (Snapdragon 865, Android 13; iOS 27.2.1/24B156 in prior trial); camera response remains unresolved. The owner tested the signed v0.3.4 build on the S20 in both modes on Dec 27; no publication.
 
 The [reviewed v0.3.4 plan](docs/v0.3.4-gpu-release-plan.md) records the v0.11 source match, host-only iDroid #3891 backport, opt-in release switch and bounded timing counters. iDroid remains pinned at 4dd8a9ade0fcb81839612122e55c1730877cf5cc. #3892 and protocol migration remain out of scope. The synchronous control still shares upstream allocator/diagnostic changes with the deferred path; not byte-identical to v0.3.3.

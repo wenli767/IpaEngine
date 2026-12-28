@@ -55,10 +55,13 @@ final class LazyStore {
             profile(c, files, "keyboard.profile");
             profile(c, files, "symbols.profile");
             new File(files, "store.progress").delete();  // a stopped store's
-            running = new ProcessBuilder(fwprep.getPath(), "store", "-root", root.getPath(), "-source", source)
+            boolean logging = RuntimeLogging.enabled(c);
+            ProcessBuilder builder = new ProcessBuilder(fwprep.getPath(), "store", "-root", root.getPath(), "-source", source)
                     .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.appendTo(new File(files, "store.log")))
-                    .start();
+                    .redirectOutput(logging ? ProcessBuilder.Redirect.appendTo(new File(files, "store.log"))
+                            : ProcessBuilder.Redirect.to(RuntimeLogging.DISCARD));
+            if (!logging) builder.environment().put(RuntimeLogging.QUIET_ENV, "1");
+            running = builder.start();
             // ikernel looks for the socket when it maps the cache.
             for (int i = 0; i < 50 && !sock.exists() && running.isAlive(); i++) Thread.sleep(100);
             PerformanceCapture.mark(PerformanceCapture.STORE, 0, -1, 0, sock.exists() ? 3 : 4);

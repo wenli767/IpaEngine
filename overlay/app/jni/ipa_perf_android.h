@@ -1,5 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../kernel/ipa_perf.h"
+#include "../../kernel/ipa_logging.h"
+
+JNIEXPORT void JNICALL Java_dev_idroid_panel_RuntimeLogging_setQuiet(JNIEnv* env, jclass cls, jboolean quiet) {
+  (void)env;
+  (void)cls;
+  static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+  static jboolean muted;
+  static int previous_priority;
+  pthread_mutex_lock(&log_lock);
+  if (quiet && !muted) {
+    previous_priority = ipa_set_log_priority(ANDROID_LOG_SILENT);
+  } else if (!quiet && muted) {
+    ipa_set_log_priority(previous_priority);
+  }
+  muted = quiet;
+  pthread_mutex_unlock(&log_lock);
+}
 
 // Binds the Android producer to one boot. Hot paths drop telemetry during rotation.
 static pthread_rwlock_t perf_lock = PTHREAD_RWLOCK_INITIALIZER;

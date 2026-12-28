@@ -104,6 +104,9 @@
     <string name="install_installed">تم التثبيت</string>
     <string name="install_left_out">أجزاء مشفّرة من المتجر لم تُثبَّت، لذا لن تعمل ميزاتها:\n%1$s</string>
     <string name="install_cancel_late">النظام يثبّته الآن، لذا لا يمكن الإلغاء.</string>
+    <string name="ipa_runtime_logging">التسجيل</string>
+    <string name="ipa_runtime_logging_detail">أوقف تسجيل IpaEngine ومشاركة السجلات. أعد تشغيل iOS لتطبيق الإعداد. قد تستمر رسائل تشخيص نظام Android.</string>
+    <string name="ipa_runtime_logging_disabled">فعّل التسجيل في الإعدادات لتسجيل السجلات أو مشاركتها.</string>
     <string name="ipa_performance_logging">تسجيل الأداء</string>
     <string name="ipa_performance_logging_detail">يسجّل توقيتات الأداء عند بدء iOS التالي. تتضمنها مشاركة السجلات عند تفعيل الخيار. يؤدي إيقافه إلى استبعادها من المشاركة فورًا وإيقاف التسجيل عند إعادة التشغيل التالية.</string>
 </resources>

@@ -110,8 +110,10 @@ func openStore(r, source, logPath string, keep int64) (*store, error) {
 		words: map[string][]byte{},
 	}
 	var err error
-	if s.log, err = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-		return nil, err
+	if os.Getenv("IPA_NO_LOGGING") != "1" {
+		if s.log, err = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+			return nil, err
+		}
 	}
 	if url, ok := strings.CutPrefix(source+" ", "ipsw "); ok {
 		s.ipsw, err = openIPSWSource(filepath.Join(dir, "ios.index.gz"), strings.TrimSpace(url),
@@ -132,8 +134,10 @@ func openStore(r, source, logPath string, keep int64) (*store, error) {
 func (s *store) listen(sock string) (net.Listener, error) {
 	dir := filepath.Dir(s.roots[0])
 	var err error
-	if s.namesLog, err = os.OpenFile(filepath.Join(dir, "store-names.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-		return nil, err
+	if os.Getenv("IPA_NO_LOGGING") != "1" {
+		if s.namesLog, err = os.OpenFile(filepath.Join(dir, "store-names.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+			return nil, err
+		}
 	}
 	if s.names, err = openNames(s.roots[0], s.namesLog); err != nil {
 		return nil, fmt.Errorf("%s: %w", namesFile, err)
@@ -158,7 +162,9 @@ func (s *store) close() {
 	if s.ipsw != nil {
 		s.ipsw.file.Close()
 	}
-	s.log.Close()
+	if s.log != nil {
+		s.log.Close()
+	}
 	if s.namesLog != nil {
 		s.namesLog.Close()
 	}
@@ -469,7 +475,7 @@ func (s *store) fill(p string, off, n int64, ahead bool) (int64, error) {
 		fetched += int64(len(b))
 		s.prog.fetched.Add(int64(len(b)))
 	}
-	if fetched > 0 {
+	if fetched > 0 && s.log != nil {
 		tag := ""
 		if ahead {
 			tag = "\tprefetch"

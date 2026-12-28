@@ -205,7 +205,9 @@ final class Gpu {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
         if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
-        File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
+        boolean quiet = !RuntimeLogging.enabled(c);
+        File dir = new File(home, "gpu");
+        File log = quiet ? new File(dir, "host-startup.tmp") : new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {
             DriverPolicy policy = DriverPolicy.current(c, home);
@@ -234,7 +236,7 @@ final class Gpu {
                 // host's options (-v, --trace: a line for each command buffer), after
                 // the driver's, so that they can change them. Production boots omit -v.
                 List<String> cmd = a.command(libs, host, policy.turnip);
-                cmd.addAll(hostFlags(home));
+                if (!quiet) cmd.addAll(hostFlags(home));
                 PhoneDisplay drawn = a.probe.cpuRendering() ? lighter : display;
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
                 // them, and the identity says what the guest was told to draw. A watch's stay the
@@ -254,7 +256,8 @@ final class Gpu {
                 long from = log.length();
                 long perfToken = PerformanceCapture.token();
                 long perfStart = PerformanceCapture.now();
-                Process p = launch(cmd, dir, log, a.small, trialEnabled(c), PerformanceOverlay.enabled(c), true);
+                Process p = launch(cmd, dir, log, a.small,
+                        trialEnabled(c), !quiet && PerformanceOverlay.enabled(c), true, quiet);
                 // It listens once it has its device: a moment where there is one.
                 boolean ready = listens(p, log, from, SOCKET);
                 PerformanceCapture.duration(perfToken, PerformanceCapture.GPU_ATTEMPT, perfStart, 0,
@@ -292,6 +295,8 @@ final class Gpu {
             Log.w(TAG, "no GPU's host (files/gpu-host.log): drawing on the CPU");
         } catch (IOException | InterruptedException e) {
             Log.w(TAG, "no GPU's host: drawing on the CPU", e);
+        } finally {
+            if (quiet) log.delete();
         }
         return Collections.emptyList();
     }
@@ -345,7 +350,9 @@ final class Gpu {
         File host = new File(libs, HOST);
         if (!host.exists()) return Probe.NO_HOST;
         File home = Kernel.home(c);
-        File dir = new File(home, "gpu"), log = new File(home, "gpu-probe.log");
+        boolean quiet = !RuntimeLogging.enabled(c);
+        File dir = new File(home, "gpu");
+        File log = quiet ? new File(dir, "probe-startup.tmp") : new File(home, "gpu-probe.log");
         new File(dir, "tmp").mkdirs();
         log.delete();
         DriverPolicy policy = DriverPolicy.current(c, home);
@@ -353,9 +360,10 @@ final class Gpu {
             boolean timedOut = false;
             for (Attempt a : attempts(c, home, policy)) {
                 List<String> cmd = a.command(libs, host, policy.turnip);
-                Collections.addAll(cmd, "-v", SOCKET + "-probe");
+                if (!quiet) cmd.add("-v");
+                cmd.add(SOCKET + "-probe");
                 long from = log.length();
-                Process p = launch(cmd, dir, log, a.small, false, false, false);
+                Process p = launch(cmd, dir, log, a.small, false, false, false, quiet);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 if (!up && p.isAlive()) timedOut = true;
                 boolean ended = end(p);
@@ -368,6 +376,8 @@ final class Gpu {
             Log.w(TAG, "the GPU's host did not start (files/gpu-probe.log)");
         } catch (IOException | InterruptedException e) {
             Log.w(TAG, "the GPU's host did not start", e);
+        } finally {
+            if (quiet) log.delete();
         }
         return Probe.REFUSED;
     }
@@ -661,7 +671,7 @@ final class Gpu {
     }
 
     private static Process launch(List<String> cmd, File dir, File log, boolean small,
-            boolean defer, boolean metrics, boolean bootAttempt) throws IOException {
+            boolean defer, boolean metrics, boolean bootAttempt, boolean quiet) throws IOException {
         File mesaCache = new File(dir, ".cache/mesa");
         mesaCache.mkdirs();
         ProcessBuilder b = new ProcessBuilder(cmd)
@@ -670,6 +680,7 @@ final class Gpu {
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
         b.environment().put("IPA_GPU_DEFER", defer ? "1" : "0");
         b.environment().put("IPA_GPU_METRICS", metrics ? "1" : "0");
+        if (quiet) b.environment().put(RuntimeLogging.QUIET_ENV, "1");
         b.environment().put("HOME", dir.getPath());
         b.environment().put("XDG_CACHE_HOME", new File(dir, ".cache").getPath());
         b.environment().put("MESA_SHADER_CACHE_DIR", mesaCache.getPath());

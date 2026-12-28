@@ -285,6 +285,10 @@ public final class HomeActivity extends Activity {
     }
 
     private void confirmRecord(IpaApps.App app) {
+        if (!RuntimeLogging.enabled(this)) {
+            Toast.makeText(this, R.string.ipa_runtime_logging_disabled, Toast.LENGTH_LONG).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.record_confirm, app.name))
                 .setMessage(R.string.record_detail)

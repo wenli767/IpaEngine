@@ -4,6 +4,7 @@
 //
 //   ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... /guest/path [args...]
 #include "ipa_perf_guest.h"
+#include "ipa_logging.h"
 #include <cstdint>
 #include <dirent.h>
 #include <signal.h>
@@ -95,6 +96,9 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#if defined(__ANDROID__)
+  if (getenv("IPA_NO_LOGGING")) ipa_set_log_priority(ANDROID_LOG_SILENT);
+#endif
   idroid::performance::init();
   {
     struct sigaction sa{};

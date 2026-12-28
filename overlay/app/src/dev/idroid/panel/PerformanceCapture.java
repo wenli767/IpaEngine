@@ -59,7 +59,8 @@ final class PerformanceCapture {
     private static native long process(long token, int pid, long startTicks);
 
     static boolean selected(Context c) {
-        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
+        return RuntimeLogging.enabled(c)
+                && c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
     }
 
     static void select(Context c, boolean enabled) {
@@ -111,7 +112,7 @@ final class PerformanceCapture {
     }
 
     static synchronized void reattach(Context c) {
-        if (!NATIVE || effective()) return;
+        if (!selected(c) || !NATIVE || effective()) return;
         long token = c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong("active", 0);
         if (token != 0) attach(c, new File(directory(c), CURRENT), token, REATTACH);
     }

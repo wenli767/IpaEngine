@@ -34,6 +34,7 @@ typedef struct { double x, y, w, h; } CGRect;
 extern void *dlopen(const char *path, int mode);
 extern void *dlsym(void *handle, const char *symbol);
 extern int open(const char *path, int flags, ...);
+extern char *getenv(const char *name);
 extern ssize_t read(int fd, void *buf, size_t n);
 extern ssize_t write(int fd, const void *buf, size_t n);
 extern int close(int fd);
@@ -78,7 +79,10 @@ static void (*poolPop)(void *);
 #define M1(R, o, s, T1, a) ((R(*)(id, SEL, T1))msgSend)((id)(o), selector(s), a)
 #define M2(R, o, s, T1, a, T2, b) ((R(*)(id, SEL, T1, T2))msgSend)((id)(o), selector(s), a, b)
 
+static int quietLog;
+
 static void blog(const char *fmt, ...) {
+  if (quietLog) return;
   struct { long sec; int usec; } tv;
   gettimeofday(&tv, 0);
   char buf[512];
@@ -1030,6 +1034,7 @@ static BOOL didFinishLaunching(id self, SEL cmd, id app, id options) {
 }
 
 int main(int argc, char **argv) {
+  quietLog = getenv("IPA_NO_LOGGING") != 0;
   blog("start");
   if (!bundleID(g_ident, sizeof g_ident)) {
     blog("no app in %s", kConfig);

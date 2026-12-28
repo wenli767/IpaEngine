@@ -76,6 +76,7 @@ final class RecordLog {
 
     /** ikernel's options for the recording, or none. */
     static List<String> options(Context c) {
+        if (!RuntimeLogging.enabled(c)) return java.util.Collections.emptyList();
         String programs = prefs(c).getString(PROGRAMS, null);
         return programs == null ? Collections.emptyList() : Arrays.asList(
                 "--log", "trap,path",                       // each request to iOS, and the files looked for

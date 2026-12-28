@@ -101,6 +101,7 @@ final class Kernel {
         // A surviving guest child can still answer the panel after launchd was killed.
         // Only trust the socket when we have no launchd handle (an earlier app process).
         if (process == null && panelAnswers(c)) {
+            RuntimeLogging.setProcessLogging(RuntimeLogging.enabled(c));
             PerformanceCapture.reattach(c);
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
@@ -136,6 +137,8 @@ final class Kernel {
         AskDialog.forget(c);
         AppTurn.forget(c);
         quietLogs(home);
+        boolean logging = RuntimeLogging.enabled(c);
+        RuntimeLogging.setProcessLogging(logging);
         OrientationLockSync.forget(c);
         new InstallJobs(home).discardPreviews();
         String panelSocket = PanelLink.socketPath(c).getPath();
@@ -313,12 +316,13 @@ final class Kernel {
             cmd.add(customSerial);
         }
         if (!safe && device == Device.PHONE) {
-            if (NumberPad.prefs(c).getBoolean("trace", false)) {
+            if (logging && NumberPad.prefs(c).getBoolean("trace", false)) {
                 cmd.add("--system-env");
                 cmd.add("IPA_KEYBOARD_TRACE=1");
             }
             cmd.addAll(RecordLog.options(c));
         }
+        if (!logging) java.util.Collections.addAll(cmd, "--system-env", RuntimeLogging.QUIET_ENV + "=1");
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
@@ -332,11 +336,12 @@ final class Kernel {
             if (video != null) cmd.addAll(beforeExtra, decoders);
         }
         try {
-            LogShare.beforeBoot(home);
+            if (logging) LogShare.beforeBoot(home);
             ProcessBuilder launcher = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"));
+                    .redirectOutput(logging ? new File(home, "ikernel.log") : RuntimeLogging.DISCARD);
+            if (!logging) launcher.environment().put(RuntimeLogging.QUIET_ENV, "1");
             PerformanceCapture.enrollGuest(c, launcher);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
                     cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
@@ -440,6 +445,7 @@ final class Kernel {
      * fails writes the reason last, and the log of a long run is large (64 KiB read).
      */
     static String why(Context c) {
+        if (!RuntimeLogging.enabled(c)) return null;
         File log = new File(home(c), "ikernel.log");
         final int tail = 64 * 1024;
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
