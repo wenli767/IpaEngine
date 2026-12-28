@@ -1,6 +1,20 @@
 # IPAEngine performance handoff
 
-## v0.3.13 experimental JIT maximum-protection implementation
+## v0.3.14 experimental gameplay trial
+
+**Current branch** [work/v0.3.14-gameplay-performance](https://github.com/wenli767/IpaEngine/tree/work/v0.3.14-gameplay-performance). See the [acceptance plan](docs/v0.3.14-gameplay-performance-plan.md), [audio decision gate](docs/v0.3.14-audio-continuity-plan.md) and [event definitions](docs/logging.md). v0.3.13 remains the latest S20-tested build. No v0.3.14 device performance claim or public release.
+
+**Verified build.** [Download v0.3.14 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52411086108/artifacts/18098082690). Sign in to GitHub and extract `IpaEngine-TEST-e7d2f9b.apk` from the ZIP. Source `e7d2f9b713e1f60c3e92ef83ca394cf4f26784ad`, version `0.3.14-test.e7d2f9b`, code 103049. Package `dev.wenli767.ipaengine.experimental` and signing certificate SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb` match v0.3.13. Actions #49 passed staging, host tests, native build, signature and package checks. Downloaded ZIP integrity and APK SHA-256 `4fc7aa24fd3b6ced8531dfffbf7e8f623c2afda5b319211c8554b0ea6ccadc58` verified. Install in place without removing data.
+
+**Implemented.** Fast number conversion is off by default, applies after restart and is suppressed by safe boot. Where JSCVT is missing it routes FJCVTZS directly to the same software handler before unrelated instruction checks. The trap still occurs. JIT PAuth and the iDroid v0.11.0 pin are unchanged. The opt-in sampler uses smaller read buffers with unchanged proc fields and cadence. The reporter now measures complete early and later 20-second delivery windows. Share logs tracks the roles and threads of sampled slow waits and adds bounded bridge and AudioTrack observations. No change to audio buffering, guest HAL, IPC scheduling, renderer or cache policy. The exact causes of the stalls and audible skips remain open.
+
+**Baseline.** S20 v0.3.13-test.29319ec, two unmatched runs. Marked loading took 35.318 and 40.271 s. WebKit leader FJCVTZS samples during loading numbered 396 and 401, including 156 and 159 at the same site. First 20 seconds after playable gave 35 and 18 such samples, with 5 and 25 apply gaps over 100 ms. The worst gaps of 381 and 531 ms coincided with queue 295 and 245 submission gaps of 381 and 522 ms respectively. A sampled board IPC wait overlapped about 492 ms of the second stall. The older traces lack thread attribution. Timing overlap cannot establish a cause.
+
+**One next action.** Run the matched S20 comparison in the plan. Preserve v0.3.13 controls before upgrading if available. Keep JIT PAuth and Performance logging on. Compare Fast number conversion off and on with a full runtime restart per change. Mark opening and playable, repeat the same movement and continuous music path for at least 40 seconds after playable and export before starting another recorded boot. Keep private logs and aligned recordings out of Git. Never uninstall or reset app data for this trial.
+
+---
+
+## Historical v0.3.13 experimental JIT maximum-protection implementation
 
 **Current implementation branch:** [`work/v0.3.13-jit-max-protection`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection). **Host CI and signed APK succeeded; S20 JIT activation is now device-verified.** v0.3.13 is the latest tested experiment, but a complete gameplay-performance fix is not established. No release, tag or upstream submission.
 
@@ -16,7 +30,6 @@
 
 **v0.3.14 integrated performance plan (Dec 28, 2026; documentation only):** The owner confirms noticeably smoother gameplay with v0.3.13, but **long opening → playable (35.318 s and 40.27 s in two marked S20 runs; native iOS under 5 s by owner report)**, **residual frame delivery stalls (5 vs 25 gaps over 100 ms in unmatched first 20 s windows, maxima 381 vs 531 ms)**, **rapid music interruptions** (15 near-silent ~30–60 ms intervals around 41–55 s of a 71.3 s recording), and remaining **ISA/IPC/CPU/GPU efficiency costs** all stay in scope. These are not proven to share a cause. [Authoritative updated v0.3.14 implementation and acceptance plan](docs/v0.3.14-gameplay-performance-plan.md): provisional goals **under 20 s opening → playable**, **≥50% fewer >100 ms frame gaps**, **≥80% fewer audible dropouts**, and no CPU/GPU, JIT, latency or data regressions; targets are *not promises*. [Audio technical workstream](docs/v0.3.14-audio-continuity-plan.md) is subordinate. Preserve v0.3.13 signed JIT and all diagnostics. Guest iOS audio HAL remains a prebuilt arm64e component not rebuilt by current Linux APK CI. Raw recordings/logs stay private.
 
-**One current next action:** Trace the upstream pause using the existing role-6 and inferred relay matches (queue 295, 381.2 ms at 76.18 s in the first capture). Evaluate loading and audio alongside it under the linked plan. Distinguish marked loading from video observations and unknown background completion. Gate any buffer trial on Android starvation with continuous upstream delivery. Preserve matched baseline trials before upgrading and compare repeated runs in one coordinated S20 session, exporting before each new recorded boot. Keep one signed experimental successor with independent switches.
 
 ---
 
