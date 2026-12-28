@@ -1,6 +1,6 @@
 # IPAEngine fork — current handoff
 
-**Development paused at [work/v0.3.12-jit-lifecycle](https://github.com/wenli767/IpaEngine/tree/work/v0.3.12-jit-lifecycle).** For the latest verified build, on-device observations, identified blocker, and next action on resumption, read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md). The older handoff below describes the main branch's historical v0.2.1 planning state, not current working-branch progress. No experimental code is merged here.
+**Experimental implementation active at [work/v0.3.13-jit-max-protection](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection).** Read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.13-jit-max-protection/PENDING.md) for current code, CI status and the one next action. **v0.3.12 remains the last device-tested build**, with evidence in its [historical handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md). v0.3.13 has not been verified on the S20. The older handoff below describes this main branch's historical v0.2.1 planning state; no experimental code is merged into main.
 
 ## Historical main-branch handoff
 
