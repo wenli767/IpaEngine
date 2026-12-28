@@ -292,6 +292,7 @@ inline bool replace_word(uint32_t* rw, uint32_t original, uint32_t plain) {
 
 namespace idroid::isa_compat {
 void note_jit(uint64_t addr, uint64_t len, int guest_prot);
+bool jit_maximum_enabled();
 bool jit_current_allowed(uint64_t addr, uint64_t len, int prot);
 int jit_maximum_protect(uint64_t addr, uint64_t len, int requested_max);
 bool jit_maximum_at(uint64_t addr, int* max, uint64_t* lo = nullptr, uint64_t* hi = nullptr);
