@@ -11,7 +11,7 @@ import java.util.ArrayList;
 /** Read bounded, public device counters from the existing sampler thread. */
 final class PerformanceDeviceProbe {
     static final int GPU_CLOCK = 1, GPU_BUSY = 2, GPU_MEMORY = 3, CPU_CLOCK = 4, PRESSURE = 5, NETWORK = 6;
-    private static final String KGSL = "/sys/class/kgsl/kgsl-3d/";
+    private static final String KGSL = "/sys/class/kgsl/kgsl-3d0/";
     private final ArrayList<Counter> counters = new ArrayList<>();
     private boolean networkAvailable = true, networkProbed;
     private final int uid = android.os.Process.myUid();
@@ -22,7 +22,12 @@ final class PerformanceDeviceProbe {
         counters.add(new Counter(token, GPU_MEMORY, 0, KGSL + "gpumem_mapped"));
         // Conventional CPUFreq policy names are keyed by their first CPU.
         File policies = new File("/sys/devices/system/cpu/cpufreq");
-        String[] entries = policies.list();
+        String[] entries;
+        try {
+            entries = policies.list();
+        } catch (SecurityException e) {
+            entries = null;
+        }
         int count = 0;
         if (entries != null) {
             for (String name : entries) {
@@ -42,7 +47,14 @@ final class PerformanceDeviceProbe {
     void sample(long token) {
         for (Counter counter : counters) counter.sample(token);
         if (networkAvailable) {
-            long rx = TrafficStats.getUidRxBytes(uid), tx = TrafficStats.getUidTxBytes(uid);
+            long rx, tx;
+            try {
+                rx = TrafficStats.getUidRxBytes(uid);
+                tx = TrafficStats.getUidTxBytes(uid);
+            } catch (RuntimeException e) {
+                // Optional Android telemetry cannot stop the sampling loop.
+                rx = tx = -1;
+            }
             boolean available = rx >= 0 && tx >= 0;
             if (!networkProbed || !available) capability(token, NETWORK, 0, available);
             networkAvailable = available;

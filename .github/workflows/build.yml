@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' }}
 
 permissions:
   contents: read
