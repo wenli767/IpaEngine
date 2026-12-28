@@ -19,12 +19,14 @@ The longer-term aim is a generally useful, lightweight IPAEngine fork, not a har
 
 ## Current milestone and authority
 
-**v0.2.1** is an **experimental services and diagnostics** milestone: Settings controls for a small candidate-service allowlist; configurable, low-overhead, bounded diagnostic capture and ZIP export without ADB; and repeatable S20 testing. **It is not a committed Frenzy fix.**
+The latest device-tested experiment is **v0.3.12**, maintained on [`work/v0.3.12-jit-lifecycle`](https://github.com/wenli767/IpaEngine/tree/work/v0.3.12-jit-lifecycle). Work is paused; the proposed successor's maximum-protection correction has **not** been implemented, built or validated on device. `main` retains its historical source baseline, not these experimental changes.
 
-- [Current v0.2.1 implementation plan](docs/v0.2.1-implementation-plan.md)
-- [Technical review of that plan](docs/v0.2.1-technical-review.md)
+- [Current verified evidence, reviewed next-version plan and one next action](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md)
+- [v0.3.12 JIT lifecycle investigation](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/docs/v0.3.12-jit-lifecycle.md)
+- [Performance logging and Share logs](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/docs/logging.md)
 - [Recorded Frenzy findings](docs/frenzy-compatibility-notes.md)
-- [Current next action](PENDING.md)
-- Existing [README](README.md), [build details](docs/overlay.md), and [source structure](docs/structure.md) remain authoritative for how upstream IPAEngine works.
+- Existing [README](README.md), [build details](docs/overlay.md), and [source structure](docs/structure.md) remain references for the upstream-derived baseline.
+
+**Historical planning:** v0.2.1 proposed reversible candidate-service controls and bounded diagnostics; its [implementation plan](docs/v0.2.1-implementation-plan.md) and [technical review](docs/v0.2.1-technical-review.md) are retained for history, **not** the current implementation handoff.
 
 The owner's current instructions supersede earlier project plans. Altering this charter's objectives or publishing/contributing externally requires the owner's explicit direction.
