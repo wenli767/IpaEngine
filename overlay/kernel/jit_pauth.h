@@ -43,7 +43,7 @@ struct Table {
   struct Ceiling { uint64_t base, len; int max; };
   struct MaxRequest {
     uint64_t exec, write, len, id;
-    int old_current, old_max, requested;
+    int old_current, other_current, old_max, requested;
     unsigned side;
   };
   Origin origins[32]{};
@@ -159,10 +159,17 @@ struct Table {
       const int old_max = e ? p.em : p.wm;
       if (!old_max || (requested & ~old_max)) return -1;
       if (out) *out = {p.exec, p.write, p.len, p.id,
-                       e ? p.ep : p.wp, old_max, requested, e ? 1u : 2u};
+                       e ? p.ep : p.wp, e ? p.wp : p.ep,
+                       old_max, requested, e ? 1u : 2u};
       return 1;
     }
     return 0;
+  }
+  // Maximum requests made before alias enrollment defeat initial-max proof:
+  // pinned iDroid used to acknowledge them without recording their state.
+  void observe_unmatched_maximum(uint64_t addr, uint64_t len) {
+    for (auto& o : origins)
+      if (o.token && overlap(addr, len, o.base, o.len)) o.initial_max = 0;
   }
   // Called only after the matching host mprotect and VMA readback succeeded.
   // A competing remap/protect changes id/pending state and cannot re-arm.
@@ -259,7 +266,10 @@ inline bool replace_word(uint32_t* rw, uint32_t original, uint32_t plain) {
 }  // namespace idroid::jit_pauth
 
 namespace idroid::isa_compat {
-void note_jit(uint64_t addr, uint64_t len);
+void note_jit(uint64_t addr, uint64_t len, int guest_prot);
+bool jit_current_allowed(uint64_t addr, uint64_t len, int prot);
+int jit_maximum_protect(uint64_t addr, uint64_t len, int requested_max);
+bool jit_maximum_at(uint64_t addr, int* max);
 uint64_t jit_origin(uint64_t src, uint64_t len);
 void note_jit_alias(uint64_t token, uint64_t src, uint64_t dst, uint64_t len,
                     int src_prot, int dst_prot);
