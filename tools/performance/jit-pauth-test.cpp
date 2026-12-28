@@ -25,7 +25,7 @@ int main() {
   assert(!t.shared_alias(1,a,b,n,rx,rw));
   // WebKit reserves a pool, replaces both guard pages, then aliases the
   // interior while both mappings still have RWX. v0.3.11 rejected both steps.
-  assert(t.added(a-n, 4*n));
+  assert(t.added(a-n, 4*n, rwx));
   const auto original = t.origin(a,2*n);
   assert(original);
   t.forget(a-n,n); t.forget(a+2*n,n);
@@ -37,12 +37,26 @@ int main() {
   assert(!t.shared_alias(token,a,b,3*n,rwx,rwx));
   assert(t.shared_alias(token,a,b,2*n,rwx,rwx));
   assert(t.state(a)==2 && !t.alias(a));
+  Table::MaxRequest ereq{}, wreq{};
+  assert(t.maximum_request(a,2*n,rx,&ereq)==1);
+  assert(ereq.old_max==rwx && ereq.old_current==rwx);
+  assert(t.maximum_request(b,2*n,rw,&wreq)==1);
+  assert(t.maximum_request(a+n,n,rx,nullptr)==-1);
+  assert(t.maximum_request(a,2*n,rw,nullptr)==-1);
   auto ticket = t.begin_protect(a,2*n);
   assert(!t.origin(a,n) && !t.alias(a));
+  assert(t.commit_maximum(ereq));
   assert(t.end_protect(ticket,rx,true)==0 && !t.alias(a));
+  int max=0;
+  assert(t.maximum_at(a,&max) && max==rx);
+  assert(!t.current_allowed(a,2*n,rwx));
+  assert(t.current_allowed(a,2*n,rx));
   ticket = t.begin_protect(b,2*n);
   assert(!t.alias(a));
+  assert(t.commit_maximum(wreq));
   assert(t.end_protect(ticket,rw,true)==1);
+  assert(t.maximum_at(b,&max) && max==rw);
+  assert(!t.current_allowed(b,2*n,rwx));
   assert(t.alias(a+4)==b+4 && t.alias(a+2*n-4)==b+2*n-4);
   assert(!t.alias(a+1) && !t.alias(a+2*n) && !t.alias(b));
   ticket = t.begin_protect(b+n,n); // partial change fails closed
@@ -63,10 +77,27 @@ int main() {
   assert(!t.alias(a));
   t.forget(a+n,n); // interior source removal retains only untouched fragment
   assert(t.origin(a,n) && !t.origin(a,2*n));
+  assert(t.maximum_at(a,&max) && max==rx);
+  assert(!t.maximum_at(a+n,&max));
+  assert(!t.current_allowed(a,n,rwx));
   assert(!t.shared_alias(current,a,b,n,rx,rw));
   Table split;
   assert(split.added(a,3*n)); split.forget(a+n,n);
   assert(split.origin(a,n) && split.origin(a+2*n,n) && !split.origin(a,3*n));
+  Table unknown;
+  assert(unknown.added(a,2*n)); // no verified guest RWX mapping
+  assert(unknown.shared_alias(unknown.origin(a,2*n),a,b,2*n,rwx,rwx));
+  assert(unknown.maximum_request(a,2*n,rx,nullptr)==-1);
+  Table races;
+  assert(races.added(a,2*n,rwx));
+  assert(races.shared_alias(races.origin(a,2*n),a,b,2*n,rwx,rwx));
+  Table::MaxRequest race_req{};
+  assert(races.maximum_request(a,2*n,rx,&race_req)==1);
+  auto stale=races.begin_protect(a,2*n);
+  auto competing=races.begin_protect(a,2*n); // invalidates the pair
+  assert(!races.commit_maximum(race_req));
+  races.end_protect(stale,rx,true); races.end_protect(competing,rx,true);
+  assert(!races.alias(a));
   char path[]="/tmp/ipa-jit-test-XXXXXX";
   int fd=mkstemp(path);
   assert(fd>=0); unlink(path);
@@ -77,13 +108,21 @@ int main() {
   close(fd);
   Table real;
   auto exec_addr=reinterpret_cast<uint64_t>(x), write_addr=reinterpret_cast<uint64_t>(w);
-  assert(real.added(exec_addr,4096));
+  assert(real.added(exec_addr,4096,rwx));
   assert(real.shared_alias(real.origin(exec_addr,4096),exec_addr,write_addr,4096,rwx,rwx));
   assert(!real.alias(exec_addr));
+  Table::MaxRequest xr{}, wr{};
+  assert(real.maximum_request(exec_addr,4096,rx,&xr)==1);
   auto xt=real.begin_protect(exec_addr,4096);
-  assert(mprotect(x,4096,rx)==0); real.end_protect(xt,rx,true);
+  assert(mprotect(x,4096,rx)==0);
+  assert(real.commit_maximum(xr));
+  real.end_protect(xt,rx,true);
+  assert(!real.alias(exec_addr));
+  assert(real.maximum_request(write_addr,4096,rw,&wr)==1);
   auto wt=real.begin_protect(write_addr,4096);
-  assert(mprotect(w,4096,rw)==0); real.end_protect(wt,rw,true);
+  assert(mprotect(w,4096,rw)==0);
+  assert(real.commit_maximum(wr));
+  real.end_protect(wt,rw,true);
   assert(real.alias(exec_addr)==write_addr);
   *w=0xd65f0fff;
   assert(*x==*w);
