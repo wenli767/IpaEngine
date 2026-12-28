@@ -6,7 +6,9 @@ Active work: `work/v0.3.11-jit-pauth`. Based on v0.3.10; the v0.3.9 speculative 
 
 Implemented opt-in JIT PAuth optimization (off by default; restart required). Only already-emulated authenticated branch/return opcodes in confirmed shared writable MAP_JIT aliases are eligible; no new executable mappings or protection relaxation, no change on address-PAuth-capable hosts. Existing diagnostics and Share logs remain. Local alias/CAS tests and 11 reporter tests passed. Device effect and alias coverage are unverified.
 
-**Next action:** after signed build verification, install, enable the new switch and Performance logging, restart, and repeat one marked Tiny You run with zoomed-out and zoomed-in movement. Share logs once. Compare actual patch/alias milestones, per-instruction sample rate, kernel CPU and frame delivery against v0.3.10. If no aliases or patches are recorded, do not infer that the hypothesis was disproved.
+**Verified signed APK:** [Download v0.3.11 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52371098741/artifacts/18082596578). Sign in to GitHub and extract the APK. Source `6bb878fab48fd2258fcc4ddc71487cf9899ee964`, version `0.3.11-test.6bb878f`, code 103028, package `dev.wenli767.ipaengine.experimental`, persistent signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb` (matches v0.3.10). Both CI jobs passed including native/Java compilation, tests, package and signer verification. Downloaded artifact ZIP and APK passed integrity and checksum verification. ZIP SHA-256 `2d39cb138adde45aeb5cd5c94148d6ba3c80471c9449f5b9176824cdb38656e4`, APK SHA-256 `45708699e9cfa92e9c230606bb3c77a5f7df00b313be17c7cb43ba6424cbd27c`.
+
+**Next action:** install, enable the new switch and Performance logging, restart, and repeat one marked Tiny You run with zoomed-out and zoomed-in movement. Share logs once. Compare actual patch/alias milestones, per-instruction sample rate, kernel CPU and frame delivery against v0.3.10. If no aliases or patches are recorded, do not infer that the hypothesis was disproved.
 
 ## v0.3.10 ISA diagnostics
 
