@@ -45,6 +45,10 @@ The recorder exported successfully but overwrote 8.96 million guest records and 
 
 The owner chose one saved boot with a 32 MiB cap. The revised recorder separates attribution and interval summaries from the raw rolling tails, reduces repetitive guest compatibility events and retains detail and slow spans within separate quotas. The original v0.3.5 export format remains readable. Local sustained-volume tests preserve the identity journal while intentionally wrapping the GPU ring and simulating over nine million guest attempts. No device measurements of this revision are available yet.
 
+## Verified retention revision APK
+
+[Download v0.3.5 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52239488795/artifacts/18026853211). Sign in to GitHub and extract the APK from the ZIP. The signed retention build is `0.3.5-test.ca201e5`, version code 103019. GitHub Actions passed source staging, native and Java compilation, the retained identity stress test and report regression checks. The downloadable ZIP and APK checksums, package, and signing certificate were verified. The signer and package match the first v0.3.5 build. APK SHA-256 `bb4fae69532f16921e9aafec4b1d1650e7839ee7592044f92d45d4451bacb810`.
+
 ## One next action
 
-Verify the signed retention revision and use an S20 capture to distinguish guest frame production from host submission delay before choosing a gameplay change.
+Install the updated experimental APK over the first v0.3.5 build and run one ordinary S20 capture. Confirm renderer/queue attribution survives the run and assess the remaining lag before choosing a gameplay change. Device results for this revision are pending.
