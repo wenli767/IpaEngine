@@ -30,10 +30,25 @@ inline bool overlap(uint64_t a, uint64_t n, uint64_t b, uint64_t m) {
 
 // Track the actual shared backing independently of its current protection.
 struct Table {
-  struct Origin { uint64_t base, len, token, pending; };
-  struct Pair { uint64_t exec, write, len, pending; int ep, wp; unsigned sides; };
+  // A successful guest MAP_JIT request with current RWX proves the initial
+  // maximum includes all three rights. Host VMA permissions alone do not.
+  struct Origin { uint64_t base, len, token, pending; int initial_max; };
+  struct Pair {
+    uint64_t exec, write, len, pending;
+    int ep, wp;
+    unsigned sides;
+    int em, wm;  // Guest maximum rights, independently of current permissions.
+    uint64_t id; // Invalidated when this address is reused or the pair is replaced.
+  };
+  struct Ceiling { uint64_t base, len; int max; };
+  struct MaxRequest {
+    uint64_t exec, write, len, id;
+    int old_current, old_max, requested;
+    unsigned side;
+  };
   Origin origins[32]{};
   Pair pairs[32]{};
+  Ceiling ceilings[64]{};
   uint64_t next = 0;
 
   uint64_t generation() { if (!++next) ++next; return next; }
@@ -42,22 +57,26 @@ struct Table {
       if (o.token && !o.pending && contains(o.base, o.len, at, len)) return o.token;
     return 0;
   }
-  bool insert(uint64_t at, uint64_t len) {
+  bool insert(uint64_t at, uint64_t len, int proven_max = 0) {
     if (!len || at > UINT64_MAX - len) return false;
     for (auto& o : origins) if (!o.token) {
-      o = {at, len, generation(), 0}; return true;
+      o = {at, len, generation(), 0, proven_max}; return true;
     }
     return false;
   }
-  bool added(uint64_t at, uint64_t len) {
+  bool added(uint64_t at, uint64_t len, int mapped_current = 0) {
     if (!len || at > UINT64_MAX - len) return false;
     forget(at, len);
-    return insert(at, len);
+    // Only a successful guest request for RWX establishes a complete maximum.
+    const int proof = mapped_current == (PROT_READ | PROT_WRITE | PROT_EXEC)
+        ? mapped_current : 0;
+    return insert(at, len, proof);
   }
   static bool exec_prot(int prot) { return prot == (PROT_READ | PROT_EXEC); }
   static bool write_prot(int prot) { return prot == (PROT_READ | PROT_WRITE); }
   static bool ready(const Pair& p) {
-    return p.len && !p.pending && exec_prot(p.ep) && write_prot(p.wp);
+    return p.len && !p.pending && exec_prot(p.ep) && write_prot(p.wp) &&
+           p.em == (PROT_READ | PROT_EXEC) && p.wm == (PROT_READ | PROT_WRITE);
   }
   // The original mapping can be RWX and the new alias initially inherits RWX.
   // Retain their relationship, but do not allow writes until both successful
@@ -71,8 +90,15 @@ struct Table {
     for (auto& q : pairs)
       if (q.len && (overlap(q.exec, q.len, dst, len) || overlap(q.write, q.len, dst, len) ||
                     overlap(q.exec, q.len, src, len) || overlap(q.write, q.len, src, len))) return false;
+    int proven_max = 0;
+    for (const auto& o : origins)
+      if (o.token == token && contains(o.base, o.len, src, len)) {
+        proven_max = o.initial_max;
+        break;
+      }
     for (auto& q : pairs) if (!q.len) {
-      q = {src, dst, len, 0, src_prot, dst_prot, 0}; return true;
+      q = {src, dst, len, 0, src_prot, dst_prot, 0, proven_max, proven_max, generation()};
+      return true;
     }
     return false;
   }
@@ -89,18 +115,103 @@ struct Table {
       if (o.token && contains(o.base, o.len, pc, 4)) return 1;
     return 0;
   }
+  bool insert_ceiling(uint64_t addr, uint64_t len, int max) {
+    if (!len || addr > UINT64_MAX - len) return false;
+    for (auto& c : ceilings)
+      if (c.len && c.base == addr && c.len == len) {
+        if (max & ~c.max) return false;
+        c.max = max;
+        return true;
+      }
+    for (auto& c : ceilings) if (!c.len) {
+      c = {addr, len, max};
+      return true;
+    }
+    return false;
+  }
+  bool current_allowed(uint64_t addr, uint64_t len, int requested) const {
+    if (!len || addr > UINT64_MAX - len) return false;
+    for (const auto& c : ceilings)
+      if (c.len && overlap(addr, len, c.base, c.len) && (requested & ~c.max))
+        return false;
+    return true;
+  }
+  bool maximum_at(uint64_t at, int* value) const {
+    for (const auto& c : ceilings)
+      if (c.len && contains(c.base, c.len, at, 1)) {
+        if (value) *value = c.max;
+        return true;
+      }
+    return false;
+  }
+  // 0: untracked (existing iDroid fallback); 1: eligible; -1: known pair,
+  // but the requested range/rights/old maximum are not proven.
+  int maximum_request(uint64_t addr, uint64_t len, int requested, MaxRequest* out) const {
+    if (!len || addr > UINT64_MAX - len) return -1;
+    for (const auto& p : pairs) if (p.len) {
+      const bool e = overlap(addr, len, p.exec, p.len);
+      const bool w = overlap(addr, len, p.write, p.len);
+      if (!e && !w) continue;
+      if (p.pending || e == w || requested != (e ? (PROT_READ | PROT_EXEC)
+                                                       : (PROT_READ | PROT_WRITE)) ||
+          addr != (e ? p.exec : p.write) || len != p.len)
+        return -1;
+      const int old_max = e ? p.em : p.wm;
+      if (!old_max || (requested & ~old_max)) return -1;
+      if (out) *out = {p.exec, p.write, p.len, p.id,
+                       e ? p.ep : p.wp, old_max, requested, e ? 1u : 2u};
+      return 1;
+    }
+    return 0;
+  }
+  // Called only after the matching host mprotect and VMA readback succeeded.
+  // A competing remap/protect changes id/pending state and cannot re-arm.
+  bool commit_maximum(const MaxRequest& req) {
+    for (auto& p : pairs) if (p.len && p.id == req.id &&
+                             p.exec == req.exec && p.write == req.write &&
+                             p.len == req.len && p.pending &&
+                             (p.sides & req.side) == req.side &&
+                             (req.side == 1 ? p.em : p.wm) == req.old_max) {
+      if (!insert_ceiling(req.side == 1 ? req.exec : req.write, req.len,
+                          req.requested)) return false;
+      if (req.side == 1) p.em = req.requested;
+      else p.wm = req.requested;
+      return true;
+    }
+    return false;
+  }
   void forget(uint64_t addr, uint64_t len) {
     if (!len || addr > UINT64_MAX - len) return;
     for (auto& p : pairs)
       if (overlap(addr, len, p.exec, p.len) || overlap(addr, len, p.write, p.len)) p = {};
+    // Preserve maximum ceilings on unaffected fragments across partial unmaps.
+    // If the bounded table is full, conservatively retain the stricter
+    // whole-range ceiling rather than permitting a later rights escalation.
+    for (auto& c : ceilings) if (c.len && overlap(addr, len, c.base, c.len)) {
+      Ceiling old = c;
+      const uint64_t old_end = old.base + old.len, removed_end = addr + len;
+      const bool left = addr > old.base, right = removed_end < old_end;
+      if (left && right) {
+        bool split = false;
+        for (auto& spare : ceilings) if (!spare.len) {
+          spare = {removed_end, old_end - removed_end, old.max};
+          split = true;
+          break;
+        }
+        if (split) c.len = addr - old.base;
+        // No free slot: keep the strict ceiling, including the unmapped hole.
+      } else if (left) c.len = addr - old.base;
+      else if (right) c = {removed_end, old_end - removed_end, old.max};
+      else c = {};
+    }
     // WebKit installs guard pages with MAP_FIXED at both ends of the initial
     // JIT reservation. Preserve only untouched fragments, with fresh tokens.
     for (auto& o : origins) if (o.token && overlap(addr, len, o.base, o.len)) {
       Origin old = o; o = {};
       if (old.pending) continue; // no provenance while a protection change is in flight
-      if (addr > old.base) insert(old.base, addr - old.base);
+      if (addr > old.base) insert(old.base, addr - old.base, old.initial_max);
       if (addr + len < old.base + old.len)
-        insert(addr + len, old.base + old.len - (addr + len));
+        insert(addr + len, old.base + old.len - (addr + len), old.initial_max);
     }
   }
   uint64_t begin_protect(uint64_t addr, uint64_t len) {
