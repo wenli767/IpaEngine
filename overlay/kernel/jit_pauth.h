@@ -190,19 +190,28 @@ struct Table {
                              (req.side == 1 ? p.em : p.wm) == req.old_max) {
       if (!insert_ceiling(req.side == 1 ? req.exec : req.write, req.len,
                           req.requested)) return false;
-      if (req.side == 1) p.em = req.requested;
-      else p.wm = req.requested;
+      if (req.side == 1) {
+        p.em = req.requested;
+        // Future remaps of this original source must not reuse its old RWX
+        // maximum as proof after a successful narrowing.
+        for (auto& o : origins)
+          if (o.token && overlap(req.exec, req.len, o.base, o.len))
+            o.initial_max &= req.requested;
+      } else {
+        p.wm = req.requested;
+      }
       return true;
     }
     return false;
   }
-  void forget(uint64_t addr, uint64_t len) {
+  // A tentative on_unmap notification must not discard a maximum ceiling:
+  // host MAP_FIXED/mremap may fail and leave the old protected mapping alive.
+  // Only invoke this after a confirmed replacement or unmap succeeded.
+  void mapped_replacement_succeeded(uint64_t addr, uint64_t len) {
     if (!len || addr > UINT64_MAX - len) return;
-    for (auto& p : pairs)
-      if (overlap(addr, len, p.exec, p.len) || overlap(addr, len, p.write, p.len)) p = {};
-    // Preserve maximum ceilings on unaffected fragments across partial unmaps.
-    // If the bounded table is full, conservatively retain the stricter
-    // whole-range ceiling rather than permitting a later rights escalation.
+    // Preserve ceilings on untouched fragments across partial replacement.
+    // If the bounded table is full, retain a restrictive old ceiling rather
+    // than permit a later escalation through stale guest mapping state.
     for (auto& c : ceilings) if (c.len && overlap(addr, len, c.base, c.len)) {
       Ceiling old = c;
       const uint64_t old_end = old.base + old.len, removed_end = addr + len;
@@ -220,6 +229,13 @@ struct Table {
       else if (right) c = {removed_end, old_end - removed_end, old.max};
       else c = {};
     }
+  }
+  void forget(uint64_t addr, uint64_t len) {
+    if (!len || addr > UINT64_MAX - len) return;
+    for (auto& p : pairs)
+      if (overlap(addr, len, p.exec, p.len) || overlap(addr, len, p.write, p.len)) p = {};
+    // The backing may still exist if the host replacement fails, so preserve
+    // the narrowed maximum until the caller confirms the operation succeeded.
     // WebKit installs guard pages with MAP_FIXED at both ends of the initial
     // JIT reservation. Preserve only untouched fragments, with fresh tokens.
     for (auto& o : origins) if (o.token && overlap(addr, len, o.base, o.len)) {
@@ -284,6 +300,7 @@ uint64_t jit_origin(uint64_t src, uint64_t len);
 void note_jit_alias(uint64_t token, uint64_t src, uint64_t dst, uint64_t len,
                     int src_prot, int dst_prot);
 void jit_unmap(uint64_t addr, uint64_t len);
+void jit_mapping_replaced(uint64_t addr, uint64_t len);
 uint64_t jit_protect_begin(uint64_t addr, uint64_t len);
 void jit_protect_end(uint64_t ticket, int prot, bool success);
 struct JitProtectChange {
