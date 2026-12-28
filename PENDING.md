@@ -28,7 +28,7 @@ Local JIT lifecycle / shared mapping / CAS test and 12 offline reporter tests pa
 
 **Review disposition:** The plan has been updated with source-grounded protection validation, query coherence, failure-safe bookkeeping and regression requirements; these are still **requirements, not verified implementation**. The guest WebKit call path, old-maximum availability, feasibility of narrow current/max reporting, CI and device benefit remain open. No performance fix is claimed. **The one current next action** is the opt-in integrated successor outlined in F-1–F-4, beginning with the source-level feasibility gate in F-2, followed by one marked S20 run if CI and protection safety pass.
 
-<!-- Historical observations below are retained for evidence; only the v0.3.12 plan above is an active handoff. -->
+**Historical record:** The sections below preserve earlier build measurements and decisions; all their recorded next actions are superseded by the v0.3.12 plan above.
 
 ## v0.3.11 targeted JIT PAuth experiment
 
