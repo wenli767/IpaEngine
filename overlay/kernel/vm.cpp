@@ -585,6 +585,19 @@ int protect(uint64_t a, uint64_t size, int prot) {
   uint64_t addr = round_down(a), len = round_up(end) - addr;
   if (!len) return 0;
   if (!range_in_guest(addr, len)) return 1;
+  if (!isa_compat::jit_current_allowed(addr, len, prot)) return 2;
+  if (isa_compat::jit_ceiling_overlaps(addr, len)) {
+    // A verified JIT ceiling does not use private dyld-cache CoW fallback.
+    // Apply host protection before updating guest bookkeeping so a failure
+    // cannot leave reported rights or the alias tracker stale.
+    isa_compat::JitProtectChange change(addr, len, prot);
+    if (mprotect(reinterpret_cast<void*>(addr), len, prot) != 0) return 2;
+    memobj::on_protect(addr, len, prot);
+    lazy::after_protect(addr, len, prot);
+    memobj::bump_maps_gen(addr, addr + len);
+    change.succeeded = true;
+    return 0;
+  }
   const bool ro_hit = overlaps_ro_cache(addr, len);
   if (prot & PROT_WRITE) note_ro_cache_write(addr, len);
   const bool check_exec_ro = ro_hit && (prot & PROT_WRITE) && !(prot & PROT_EXEC) && len <= (4ull << 20);
