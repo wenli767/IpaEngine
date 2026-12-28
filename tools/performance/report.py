@@ -588,7 +588,16 @@ def describe(session, window=None):
         elif kind == 9:
             out.append(f"JIT PAuth #{actor}: missed-PC host VMA {a:#x}+{b:#x}, prot={(c >> 8) & 7}, shared={bool(c & 2048)}.")
         elif kind == 10:
-            out.append(f"JIT PAuth #{actor}: missed-PC VMA unavailable for {a:#x}, scanned {b} bytes.")
+            out.append(f"JIT PAuth #{actor}: historical missed-PC VMA unavailable for {a:#x}, scanned {b} bytes.")
+        elif kind in (12, 13, 14):
+            label = {12: "applied", 13: "rejected", 14: "no matching tracked pair"}[kind]
+            old_current = (c >> 12) & 7
+            old_max = (c >> 16) & 7
+            reason = (c >> 24) & 255
+            out.append(f"JIT maximum #{actor}: {label} {a:#x}+{b:#x}; requested={(c >> 8) & 7}, "
+                       f"current={old_current}, previous maximum={old_max}, reason={reason}.")
+        elif kind == 15:
+            out.append(f"JIT maximum #{actor}: pair generation {a}, event sample {b}, reason={(c >> 8) & 255}.")
         else:
             lifecycle[actor][kind] += 1 if kind != 3 else a
     for actor, counts in sorted(lifecycle.items()):
