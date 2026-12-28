@@ -180,6 +180,37 @@ struct Table {
     for (auto& o : origins)
       if (o.token && overlap(addr, len, o.base, o.len)) o.initial_max = 0;
   }
+  // Reserve ceiling capacity and constrain concurrent current-protection calls
+  // BEFORE making the host change. If the host call succeeds but the pair is
+  // invalidated, retaining this ceiling prevents a later RWX escalation.
+  bool reserve_maximum_ceiling(const MaxRequest& req) {
+    const uint64_t at = req.side == 1 ? req.exec : req.write;
+    for (const auto& c : ceilings)
+      if (c.len && overlap(at, req.len, c.base, c.len) &&
+          (c.base != at || c.len != req.len)) return false;
+    for (const auto& p : pairs)
+      if (p.len && !p.pending && p.id == req.id && p.exec == req.exec &&
+          p.write == req.write && p.len == req.len &&
+          (req.side == 1 ? p.em : p.wm) == req.old_max)
+        return insert_ceiling(at, req.len, req.requested);
+    return false;
+  }
+  // Restore the old ceiling only if the same pair is still pending. If another
+  // mutation invalidated the pair, leaving a stricter ceiling is safer.
+  void abort_maximum_ceiling(const MaxRequest& req) {
+    const uint64_t at = req.side == 1 ? req.exec : req.write;
+    for (const auto& p : pairs)
+      if (p.len && p.pending && p.id == req.id &&
+          p.exec == req.exec && p.write == req.write && p.len == req.len &&
+          (req.side == 1 ? p.em : p.wm) == req.old_max) {
+        for (auto& c : ceilings)
+          if (c.len && c.base == at && c.len == req.len &&
+              c.max == req.requested) {
+            c.max = req.old_max;
+            return;
+          }
+      }
+  }
   // Called only after the matching host mprotect and VMA readback succeeded.
   // A competing remap/protect changes id/pending state and cannot re-arm.
   bool commit_maximum(const MaxRequest& req) {
