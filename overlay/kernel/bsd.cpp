@@ -3375,6 +3375,18 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       int prot = linux_prot(a[2]);
       if (!isa_compat::jit_current_allowed(addr, len, prot))
         return Sys::fail(d::EACCES_);
+      if (isa_compat::jit_ceiling_overlaps(addr, len)) {
+        isa_compat::JitProtectChange jit_change(addr, len, prot);
+        const int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+        Sys r = host(result);
+        if (result == 0) {
+          memobj::on_protect(addr, len, prot);
+          lazy::after_protect(addr, len, prot);
+          memobj::bump_maps_gen(addr, addr + len);
+          jit_change.succeeded = true;
+        }
+        return r;
+      }
       if (prot & PROT_WRITE) vm::note_ro_cache_write(addr, len);
       isa_compat::JitProtectChange jit_change(addr, len, prot);
       memobj::on_protect(addr, len, prot);
