@@ -650,7 +650,11 @@ int deallocate(uint64_t a, uint64_t size) {
 }
 
 bool write_code(uint64_t addr, const void* bytes, size_t n, bool cache_kept) {
+  if (!n || addr > UINT64_MAX - n || addr + n > UINT64_MAX - (kPage - 1)) return false;
   uint64_t page = round_down(addr), len = round_up(addr + n) - page;
+  // The generic code-rewrite fallback can temporarily enable RWX or replace
+  // the mapping. Neither is permitted for an opt-in narrowed shared JIT view.
+  if (isa_compat::jit_ceiling_overlaps(page, len)) return false;
   memobj::prepare_write(page, len);
   memobj::g_plain.forget(page, page + len);
   if (!cache_kept) note_ro_cache_write(page, len);
