@@ -75,11 +75,15 @@ int main() {
   ticket=t.begin_protect(b,2*n); t.forget(b,2*n);
   t.end_protect(ticket,rw,true);
   assert(!t.alias(a));
-  t.forget(a+n,n); // interior source removal retains only untouched fragment
+  t.forget(a+n,n); // tentative unmap invalidates pair, not its ceiling
   assert(t.origin(a,n) && !t.origin(a,2*n));
   assert(t.maximum_at(a,&max) && max==rx);
+  assert(t.maximum_at(a+n,&max) && max==rx);
+  assert(!t.current_allowed(a+n,n,rwx)); // failed host unmap must not grant rights
+  t.mapped_replacement_succeeded(a+n,n);
   assert(!t.maximum_at(a+n,&max));
   assert(!t.current_allowed(a,n,rwx));
+  assert(t.current_allowed(a+n,n,rwx)); // confirmed replacement resets reused range
   assert(!t.shared_alias(current,a,b,n,rx,rw));
   Table split;
   assert(split.added(a,3*n)); split.forget(a+n,n);
