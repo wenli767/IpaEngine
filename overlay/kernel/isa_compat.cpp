@@ -34,6 +34,7 @@
 namespace idroid::isa_compat {
 namespace {
 
+bool g_fast_convert = false;
 bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_sha3;
 std::atomic<bool> g_cntpct{false};
 bool g_pacga_stubs = true;
@@ -376,6 +377,8 @@ void init() {
   const unsigned long hwcap = getauxval(AT_HWCAP);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
+  const char* fast = getenv("IPA_FAST_CONVERT");
+  g_fast_convert = g_jscvt && fast && strcmp(fast, "1") == 0;
   const char* jit = getenv("IPA_JIT_PAUTH");
   g_jit_requested = jit && strcmp(jit, "1") == 0;
   g_jit_enabled = g_address_pac && g_jit_requested;
@@ -580,6 +583,12 @@ bool emulate(ucontext_t* uc) {
       g_jit_reported = true;
       performance::mark(95, g_jit_requested, g_jit_enabled, 4);
     }
+  }
+  // A complete FJCVTZS decode cannot be a PACGA stub branch, counter
+  // access or old-CPU replacement. Keep the original exception semantics.
+  if (g_fast_convert && (insn & 0xfffffc00u) == 0x1e7e0000u) {
+    if (isa_sample.started) performance::mark(98, m.pc, insn, 1);
+    return jscvt(m, insn);
   }
   // Before the feature flags: a host that has all of JSCVT, PAuth and RCpc still traps these.
   const uint32_t op = insn & 0xffffffe0u;

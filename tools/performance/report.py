@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 95:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 98:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -225,6 +225,39 @@ def capture_phases(records):
         yield attempt, baseline, start, end if end is not None and end <= next_open else None, next_open
 
 
+def audio_findings(by_event, origin):
+    labels = {
+        96: {1: "packets/bytes", 2: "discarded bytes/peak pending", 3: "EAGAIN/suppressed",
+             4: "arrival gap ns/pending", 5: "overflow bytes/pending", 6: "no client bytes/pending",
+             7: "disconnect pending bytes", 8: "blocked bytes/count", 9: "sent incl headers", 10: "connect"},
+        97: {1: "Hz/channels*100+bits", 2: "read/written incl padding", 3: "trim bytes/suppressed",
+             4: "read gap ns/bytes", 5: "underrun delta/ahead frames", 6: "ahead frames/latency ms",
+             7: "trim bytes/lag bytes", 8: "stop/read result and queued frames", 9: "play target frames",
+             10: "reprime ahead/target", 11: "release", 12: "write ns/result",
+             14: "reprimes/underrun counter (-1 unknown)", 15: "buffer/capacity frames"}}
+    out = []
+    for event, name in ((96, "bridge"), (97, "Android")):
+        rows = by_event[event]
+        if not rows:
+            out.append(f"Audio {name}: no retained evidence.")
+            continue
+        latest = {}
+        incidents = []
+        for r in rows:
+            source, kind, a, b = r[5:]
+            label = labels[event].get(kind, str(kind))
+            text = f"{(r[3]-origin)/SECONDS:.3f}s #{source} {label}={a}/{b}"
+            if kind in (1, 2, 3, 14, 15) or (event == 96 and kind == 9):
+                latest[source, kind] = text
+            elif event != 97 or kind != 6:
+                incidents.append(text)
+        out.append(f"Audio {name}: last retained counters per source (cumulative, may predate window end).")
+        out.extend(latest.values())
+        out.append(f"Audio {name}: {len(incidents)} retained events, showing first 40. Gaps include idle time.")
+        out.extend(incidents[:40])
+    return out
+
+
 def phase_findings(records, origin):
     out = []
     frames = [r[3] for r in records if r[2] == 81]
@@ -236,6 +269,20 @@ def phase_findings(records, origin):
         if end is None:
             out.append(f"Tiny Town attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
                        "No playable marker was recorded.")
+        if end is not None:
+            for phase, offset in (("early", 0), ("later", 20)):
+                first = end + offset * SECONDS
+                if next_open < first + 20 * SECONDS:
+                    continue
+                window = sorted((r[3], r[5]) for r in records
+                                if r[2] == 81 and first <= r[3] < first + 20 * SECONDS)
+                gaps = [(b[0]-a[0])/MS for a, b in zip(window, window[1:])]
+                if gaps and len({g for _, g in window}) == 1:
+                    out.append(f"Tiny You attempt {attempt}, {phase} 20s: {len(window)/20:.2f} delivered fps, "
+                               f"{sum(d > 100 for d in gaps)} gaps >100 ms, p95 {percentile(gaps,.95):.2f}, "
+                               f"p99 {percentile(gaps,.99):.2f}, max {max(gaps):.2f} ms.")
+                else:
+                    out.append(f"Tiny You attempt {attempt}, {phase}: insufficient continuous delivery evidence.")
         for label, lo, hi in (("Frenzy before Tiny Town", baseline, start),
                               ("Tiny Town loading", start, end),
                               ("Tiny Town after playable", end, next_open)):
@@ -562,6 +609,9 @@ def describe(session, window=None):
         out.append("Evidence missing in this window: " + ", ".join(missing) + ".")
     direct, relayed = display_matches(by_event, all_records)
     out.extend(describe_display_matches(by_event, direct, relayed))
+    out.extend(audio_findings(by_event, origin))
+    if by_event[98]:
+        out.append(f"Fast conversion dispatch: {len(by_event[98])} sampled FJCVTZS entries.")
     out.extend(phase_findings(all_records, origin))
     out.extend(device_findings(by_event, all_records))
     out.extend(gpu_memory_findings(by_event))

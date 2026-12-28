@@ -1112,7 +1112,45 @@ constexpr uint32_t kAudioMagic = 0x55414449;  // 'IDAU'
 
 // What the guest's driver writes to `in` (one record per write), out to the socket's
 // client. Ends when the guest has closed the device.
+// Owned by the single speaker link thread. Never sample PCM contents.
+// Cumulative totals survive rate limiting of individual anomaly timestamps.
+struct AudioStats {
+  uint64_t last = 0, next = 0, packets = 0, bytes = 0, dropped = 0;
+  uint64_t peak = 0, blocked = 0, suppressed = 0, budget = 20, sent = 0;
+  void event(uint64_t kind, uint64_t a, uint64_t b) {
+    if (!performance::ring) return;
+    if (!budget) { ++suppressed; return; }
+    --budget;
+    performance::mark(96, kind, a, b);
+  }
+  void totals() {
+    performance::mark(96, 1, packets, bytes);
+    performance::mark(96, 2, dropped, peak);
+    performance::mark(96, 3, blocked, suppressed);
+    performance::mark(96, 9, sent, 0);
+  }
+  void receive(uint64_t size, size_t pending, bool accepted, bool connected) {
+    if (!performance::ring) return;
+    const uint64_t now = ipa_perf_now();
+    if (last && now - last >= 20000000) event(4, now - last, pending);
+    last = now;
+    ++packets;
+    bytes += size;
+    if (!accepted) {
+      dropped += size;
+      event(connected ? 5 : 6, size, pending);
+    }
+    if (pending > peak) peak = pending;
+    if (now >= next) {
+      totals();
+      budget = 20;
+      next = now + 1000000000;
+    }
+  }
+};
+
 void* audio_main(void* arg) {
+  AudioStats stats;
   pthread_setname_np(pthread_self(), "audio-link");
   setpriority(PRIO_PROCESS, 0, -8);
   const int in = static_cast<int>(reinterpret_cast<intptr_t>(arg));
@@ -1132,6 +1170,7 @@ void* audio_main(void* arg) {
   std::vector<uint8_t> out;     // what the client's socket has not taken yet
   std::vector<uint8_t> record(1 << 16);
   auto drop_client = [&] {
+    if (client >= 0) stats.event(7, out.size(), 0);
     if (client >= 0) close(client);
     client = -1;
     out.clear();
@@ -1147,11 +1186,16 @@ void* audio_main(void* arg) {
     while (client >= 0 && !out.empty()) {
       ssize_t w = send(client, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
       if (w > 0) {
+        if (performance::ring) stats.sent += w;
         out.erase(out.begin(), out.begin() + w);
       } else if (w < 0 && errno == EINTR) {
         continue;
       } else {
         if (!(w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) drop_client();
+        else if (performance::ring) {
+          ++stats.blocked;
+          stats.event(8, out.size(), stats.blocked);
+        }
         break;
       }
     }
@@ -1185,6 +1229,7 @@ void* audio_main(void* arg) {
       if (fd >= 0) {  // the newcomer is the client
         drop_client();
         client = fd;
+        stats.event(10, 0, 0);
         queue_format();
       }
     }
@@ -1206,12 +1251,15 @@ void* audio_main(void* arg) {
         queue_format();
         may_lag = static_cast<size_t>(f[1]) * f[2] * (f[3] / 8) / 5;
         logf("ikernel: speaker: %u Hz, %u channels, %u bits", f[1], f[2], f[3]);
-      } else if (client >= 0 && out.size() <= may_lag) {
-        out.insert(out.end(), record.data(), record.data() + r);
+      } else {
+        const bool accepted = client >= 0 && out.size() <= may_lag;
+        if (accepted) out.insert(out.end(), record.data(), record.data() + r);
+        stats.receive(r, out.size(), accepted, client >= 0);
       }
     }
   }
   drop_client();
+  if (performance::ring) stats.totals();
   if (ls_unix >= 0) close(ls_unix);
   if (ls_tcp >= 0) close(ls_tcp);
   close(in);

@@ -120,6 +120,11 @@ public final class IpaSettingsActivity extends Activity {
                     JitPauth.setEnabled(this, checked);
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                 });
+        ui.switchRow(g, getString(R.string.ipa_convert), getString(R.string.ipa_convert_detail),
+                JitPauth.fastConvert(this), (button, checked) -> {
+                    JitPauth.setFastConvert(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
         boolean preload = LazyStore.preload(this);
         ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
                 v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)

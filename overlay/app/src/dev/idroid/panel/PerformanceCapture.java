@@ -288,6 +288,15 @@ final class PerformanceCapture {
         record(token, event, now, now, source, a, b, c);
     }
 
+    // Keep the existing sample cadence and proc fields. BufferedReader grows
+    // across reads, so long stat lines remain intact without 8K chars per file.
+    private static String procLine(String path) throws IOException {
+        try (BufferedReader in = new BufferedReader(new FileReader(path), 512)) {
+            String line = in.readLine();
+            return line == null ? "" : line;
+        }
+    }
+
     private static int role(String dir) {
         final String exe;
         try {
@@ -299,7 +308,7 @@ final class PerformanceCapture {
         if (exe.endsWith("/libfwprep.so")) return 4;
         if (!exe.endsWith("/libikernel.so")) return 0;
         try {
-            String name = EngineUsage.line(dir + "/comm");
+            String name = procLine(dir + "/comm");
             if (name.startsWith("WebKit") || name.startsWith("com.apple.WebK")) return 5;
             if (name.equals("backboardd") || name.equals("SpringBoard") || name.equals("IPABoard")) return 6;
         } catch (IOException ignored) {
@@ -333,7 +342,7 @@ final class PerformanceCapture {
             sampled(token, MAIN_CPU, owner, thread.ticks, thread.state, thread.cpu);
             // Already parsed from the same /proc stat; no additional device polling.
             sampled(token, MAIN_CPU_SPLIT, owner, thread.userTicks, thread.systemTicks, 0);
-            String[] sched = EngineUsage.line(task + "/schedstat").trim().split("\\s+");
+            String[] sched = procLine(task + "/schedstat").trim().split("\\s+");
             if (sched.length < 3) return false;
             long running = Long.parseLong(sched[0]), queued = Long.parseLong(sched[1]);
             long slices = Long.parseLong(sched[2]);
@@ -364,10 +373,11 @@ final class PerformanceCapture {
     private static final class ProcStat {
         final long start, ticks, userTicks, systemTicks, faults, minorFaults, majorFaults, rss, state, cpu;
         ProcStat(String dir) throws IOException {
-            String line = EngineUsage.line(dir + "/stat");
+            String line = procLine(dir + "/stat");
             int end = line.lastIndexOf(')');
             if (end < 0) throw new IOException("invalid stat");
-            String[] fields = line.substring(end + 2).split(" +");
+            String rest = line.substring(end + 2);
+            String[] fields = rest.split(rest.contains("  ") ? " +" : " ");
             if (fields.length < 22) throw new IOException("short stat");
             start = Long.parseLong(fields[19]);
             userTicks = Long.parseLong(fields[11]);
@@ -457,8 +467,8 @@ final class PerformanceCapture {
     private static boolean validEvent(int partition, long event) {
         switch (partition) {
             case 0: return event >= 1 && event <= 13;
-            case 1: return event >= 20 && event <= 31;
-            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95;
+            case 1: return (event >= 20 && event <= 31) || event == 97;
+            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46

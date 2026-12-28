@@ -15,6 +15,19 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_gameplay_windows_and_audio(self):
+        report = self.summarize([
+            (0, 12, 10, 10, 0, 1, 1, 0), (0, 12, 20, 20, 0, 2, 1, 0),
+            (4, 81, 25, 25, 1, 1, 0, 0), (4, 81, 125, 125, 1, 2, 0, 0),
+            (4, 81, 226, 226, 1, 3, 0, 0), (2, 96, 228, 228, 1, 5, 384, 80000),
+            (1, 97, 234, 234, 2, 5, 1, 0), (1, 97, 250, 250, 2, 3, 0, 4),
+            (2, 98, 20025, 20025, 1, 0, 0, 1)], schema=2)
+        for expected in ("1 gaps >100 ms", "overflow bytes/pending=384/80000",
+                         "underrun delta/ahead frames=1/0", "trim bytes/suppressed=0/4",
+                         "1 sampled FJCVTZS"):
+            self.assertIn(expected, report)
+        self.assertNotIn("invalid rows", report)
+
     def test_jit_patch_milestones(self):
         report = self.summarize([
             (6, 41, 1, 1, 11, 1, 5, 0),

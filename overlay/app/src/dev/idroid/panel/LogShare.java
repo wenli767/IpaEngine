@@ -56,6 +56,7 @@ final class LogShare {
                     + (PerformanceCapture.selected(c) ? "\n- Performance logging selected: true"
                         + "\n- Recorder attached to this app process: " + PerformanceCapture.effective() : "")
                     + "\n- JIT PAuth optimization selected (next boot): " + JitPauth.enabled(c)
+                    + "\n- Fast number conversion selected (next boot): " + JitPauth.fastConvert(c)
                     + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
                     + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
