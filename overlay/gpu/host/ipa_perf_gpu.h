@@ -7,7 +7,15 @@ inline ipa_perf_header* ipa_perf_gpu = nullptr;
 inline uint64_t ipa_perf_host = 0;
 
 inline void ipa_gpu_mark(uint64_t event, uint64_t source, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
-  ipa_perf_mark(ipa_perf_gpu, IPA_GPU, event, source, a, b, c);
+  if (!ipa_perf_gpu) return;
+  const uint64_t now = ipa_perf_now();
+  ipa_perf_write(ipa_perf_gpu, IPA_GPU, event, now, now, source, a, b, c);
+  if (event == 69 && b) {
+    static struct ipa_perf_aggregate deliveries = {};
+    static uint64_t previous = 0;
+    const uint64_t last = __atomic_exchange_n(&previous, now, __ATOMIC_RELAXED);
+    ipa_perf_aggregate(ipa_perf_gpu, &deliveries, now, source, event, last && now > last ? now - last : 0);
+  }
 }
 
 class IpaGpuSpan {

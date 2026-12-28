@@ -5,6 +5,8 @@
 static pthread_rwlock_t perf_lock = PTHREAD_RWLOCK_INITIALIZER;
 static struct ipa_perf_header* perf_view;
 static uint64_t perf_boot;
+static struct ipa_perf_aggregate perf_display_aggregate[7];
+static uint64_t perf_display_last[7];
 
 static uint64_t perf_token(void) {
   return __atomic_load_n(&perf_boot, __ATOMIC_ACQUIRE);
@@ -19,6 +21,8 @@ JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_PerformanceCapture_bind(
   pthread_rwlock_wrlock(&perf_lock);
   if (perf_view) munmap(perf_view, IPA_PERF_SIZE);
   perf_view = next;
+  memset(perf_display_aggregate, 0, sizeof perf_display_aggregate);
+  memset(perf_display_last, 0, sizeof perf_display_last);
   __atomic_store_n(&perf_boot, next ? (uint64_t)token : 0, __ATOMIC_RELEASE);
   pthread_rwlock_unlock(&perf_lock);
   return next != NULL;
@@ -51,6 +55,15 @@ JNIEXPORT jlong JNICALL Java_dev_idroid_panel_PerformanceCapture_process(
 static void perf_display(uint64_t token, uint64_t event, uint32_t generation, uint32_t seq,
                          uint64_t a, uint64_t b) {
   if (!token || pthread_rwlock_tryrdlock(&perf_lock) != 0) return;
-  if (perf_view && perf_view->boot == token) ipa_perf_mark(perf_view, IPA_DISPLAY, event, generation, seq, a, b);
+  if (perf_view && perf_view->boot == token) {
+    const uint64_t now = ipa_perf_now();
+    ipa_perf_write(perf_view, IPA_DISPLAY, event, now, now, generation, seq, a, b);
+    if (event >= 80 && event <= 83) {
+      unsigned slot = (unsigned)(event - 80);
+      uint64_t last = __atomic_exchange_n(&perf_display_last[slot], now, __ATOMIC_RELAXED);
+      ipa_perf_aggregate(perf_view, &perf_display_aggregate[slot], now,
+                         generation, event, last && now > last ? now - last : 0);
+    }
+  }
   pthread_rwlock_unlock(&perf_lock);
 }

@@ -16,7 +16,9 @@ constexpr uint64_t kBoot = 19;
 volatile sig_atomic_t called = 0;
 
 void in_signal(int) {
-  idroid::performance::Wait wait(43, 1);
+  for (int i = 0; i < 8; ++i) {
+    idroid::performance::Wait wait(43, 1);
+  }
   called = 1;
 }
 
@@ -41,7 +43,7 @@ int main() {
   static_assert(sizeof(ipa_perf_record) == 64);
   static_assert(sizeof(ipa_perf_header) <= IPA_PERF_HEADER);
   static_assert(offsetof(ipa_perf_header, cursor) == 64);
-  static_assert(offsetof(ipa_perf_header, lost) == 112);
+  static_assert(offsetof(ipa_perf_header, lost) == 128);
   size_t bytes = IPA_PERF_HEADER;
   for (auto slots : ipa_perf_slots) bytes += slots * sizeof(ipa_perf_record);
   assert(bytes == IPA_PERF_SIZE);
@@ -84,7 +86,7 @@ int main() {
   assert(idroid::performance::process == parent);
   assert(signal(SIGUSR1, in_signal) != SIG_ERR);
   assert(raise(SIGUSR1) == 0 && called);
-  assert(ring->cursor[IPA_GUEST] == 3);
+  assert(ring->cursor[IPA_GUEST] == 2);
   const pid_t child = fork();
   assert(child != -1);
   if (child == 0) {
@@ -95,7 +97,38 @@ int main() {
   }
   int status;
   assert(waitpid(child, &status, 0) == child && status == 0);
-  assert(ring->cursor[IPA_GUEST] == 6);
+  assert(ring->cursor[IPA_GUEST] == 4);
+
+  // Model a five-minute S20 run with 9 million raw guest attempts and a
+  // busy GPU tail. Identity and slow-stage summaries survive independently.
+  auto* identity = reinterpret_cast<ipa_perf_record*>(reinterpret_cast<char*>(ring) +
+      IPA_PERF_HEADER + (size_t)(IPA_PERF_SIZE - IPA_PERF_HEADER) -
+      (ipa_perf_slots[IPA_IDENTITY] + ipa_perf_slots[IPA_SUMMARY]) * sizeof(ipa_perf_record));
+  const uint64_t mappings = ring->cursor[IPA_IDENTITY];
+  ipa_perf_mark(ring, IPA_GPU, 60, 17, 1, 0, 0);
+  ipa_perf_mark(ring, IPA_GPU, 61, 18, 17, parent, 0);
+  ipa_perf_mark(ring, IPA_GPU, 62, 19, 18, 17, 0);
+  const uint64_t guest_before = ring->cursor[IPA_GUEST];
+  struct ipa_perf_aggregate sample = {};
+  for (uint64_t second = 1; second <= 325; ++second) {
+    const uint64_t now = second * 1000000000ull;
+    for (unsigned call = 0; call < 28000; ++call) {
+      if (ipa_perf_admit(ring, 15, now, 5)) {
+        ipa_perf_write(ring, IPA_GUEST, 50, now, now, 1, 2, call, 7);
+        ipa_perf_write(ring, IPA_GUEST, 51, now, now + 1, 1, 2, call, 7);
+      }
+      if ((call & 127) == 0)
+        ipa_perf_aggregate(ring, &sample, now, 1, 5007, 9000000);
+    }
+    for (unsigned frame = 0; frame < 500; ++frame)
+      ipa_perf_write(ring, IPA_GPU, 63, now, now, 19, frame, 0, 0);
+  }
+  assert(ring->cursor[IPA_GPU] > ipa_perf_slots[IPA_GPU]);
+  assert(ring->cursor[IPA_GUEST] - guest_before <= 325 * 10);
+  assert(ring->cursor[IPA_SUMMARY] >= 324);
+  assert(ring->cursor[IPA_IDENTITY] == mappings + 3);
+  assert(identity[mappings].event == 60 && identity[mappings + 2].event == 62);
+  assert(identity[mappings + 2].source == 19);
 
   char old[128];
   snprintf(old, sizeof old, "%s.old", path);

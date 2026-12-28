@@ -11,8 +11,8 @@ import zipfile
 
 MS = 1_000_000
 SECONDS = 1_000_000_000
-MAX_ENTRY = 24 * 1024 * 1024
-MAX_RECORDS = 100864
+MAX_ENTRY = 112 * 1024 * 1024
+MAX_RECORDS = 512000
 ROLES = {1: "selected guest executable", 2: "guest", 5: "WebKit", 6: "compositor or board"}
 GUEST_WAITS = {1: "Mach IPC", 2: "Mach semaphore", 3: "event/poll", 4: "thread synchronization",
                5: "file open/read", 6: "network syscall", 7: "read (file or socket)"}
@@ -23,21 +23,23 @@ FAILURE = "The first recurring delay remains unresolved."
 
 def read_session(stream):
     header = json.loads(stream.readline(8192))
-    if header.get("schema") != 1 or header.get("clock") != "monotonic_ns":
+    schema = header.get("schema")
+    if schema not in (1, 2) or header.get("clock") != "monotonic_ns":
         raise ValueError("unsupported performance schema or clock")
+    partitions = 6 if schema == 1 else 8
     records, coverage, invalid = [], {}, 0
     for raw in stream:
         if len(raw) > 512:
             raise ValueError("performance record exceeds the schema bound")
         try:
             row = json.loads(raw)
-            if isinstance(row, dict) and 0 <= row["partition"] <= 5:
+            if isinstance(row, dict) and 0 <= row["partition"] < partitions:
                 coverage[row["partition"]] = row
                 continue
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(6) or seq < 1 or not 0 < start <= end or not 1 <= event <= 86:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 87:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -153,8 +155,11 @@ def describe(session, window=None):
         if r[0] != 5:  # The incident reserve duplicates slow records.
             by_event[r[2]].append(r)
     out = [f"Boot {header['boot']}, seconds {(lo-origin)/SECONDS:.2f} to {(hi-origin)/SECONDS:.2f}"]
-    if len(coverage) != 6 or invalid:
-        out.append(f"Snapshot incomplete, {len(coverage)}/6 partition summaries, {invalid} invalid rows.")
+    partitions = 6 if header["schema"] == 1 else 8
+    if len(coverage) != partitions or invalid:
+        out.append(f"Snapshot incomplete, {len(coverage)}/{partitions} partition summaries, {invalid} invalid rows.")
+    if coverage.get(6, {}).get("dropped"):
+        out.append("Attribution journal filled. Some later lifecycle mappings are missing.")
     loss = {p: tuple(row.get(k, 0) for k in ("overwritten", "missing", "dropped"))
             for p, row in coverage.items()}
     if any(any(values) for values in loss.values()):
@@ -271,6 +276,25 @@ def describe(session, window=None):
         out.append(f"Oldest start without a retained completion: {label}, actor #{actor}, {duration/MS:.2f} ms. "
                    "This can indicate an active wait or a process exit.")
 
+    totals = defaultdict(lambda: [0, 0])
+    for r in by_event[87]:
+        event = r[6]
+        bucket = totals[event]
+        bucket[0] += r[7]
+        bucket[1] = max(bucket[1], r[8])
+    for kind, label in ((69, "host frame sends"), (80, "Android frame receipts"), (81, "Android frame applies")):
+        if kind in totals:
+            count, largest = totals[kind]
+            out.append(f"Retained {label} summaries: {count} events, maximum inter-event gap {largest/MS:.2f} ms.")
+    sampled = [(key, total) for key, total in totals.items() if key >= 100]
+    if sampled:
+        names = {43: {1: "ISA handler", 2: "fault fetch", 3: "page rewrite"}, 50: GUEST_WAITS}
+        metrics = []
+        for key, (count, largest) in sorted(sampled):
+            group, kind = divmod(key, 100)
+            label = names.get(group, {}).get(kind, "unknown")
+            metrics.append(f"{label}: {count} samples, max {largest/MS:.2f} ms")
+        out.append("Guest interval summaries: " + "; ".join(metrics) + ".")
     missing = [name for name, usable in (
         ("foreground identity", bool(foreground)),
         ("guest CPU counters", any(len(rows) > 1 for rows in cpu.values())),

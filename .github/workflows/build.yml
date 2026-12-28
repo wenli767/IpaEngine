@@ -129,8 +129,8 @@ jobs:
           fi
           export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103017 ]; then
-            echo "::error::Version code must exceed the signed v0.3.4 build"
+          if [ "$VERSION_CODE" -le 103018 ]; then
+            echo "::error::Version code must exceed the first signed v0.3.5 build"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"

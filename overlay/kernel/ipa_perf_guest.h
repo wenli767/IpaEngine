@@ -11,6 +11,8 @@ inline ipa_perf_header* ring = nullptr;
 inline uint64_t process = 0, image = 0;
 inline const char* foreground = nullptr;
 inline thread_local uint32_t sample_count[16] = {};
+inline struct ipa_perf_aggregate summaries[16] = {};
+inline uint64_t selected = 0;
 
 inline void mark(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
   ipa_perf_mark(ring, IPA_GUEST, kind, process, a, b, c);
@@ -21,6 +23,8 @@ inline void forked() {
   process = ipa_perf_process(ring, getpid());
   image = ipa_perf_producer(ring);
   for (auto& count : sample_count) count = 0;
+  for (auto& stats : summaries) stats = {};
+  selected = 0;
   mark(40, image);
 }
 
@@ -34,6 +38,7 @@ inline void init() {
 inline void exec(const char* path) {
   if (!ring) return;
   image = ipa_perf_producer(ring);
+  for (auto& stats : summaries) stats = {};
   uint64_t role = 0;
   const char* name = strrchr(path, '/');
   name = name ? name + 1 : path;
@@ -42,6 +47,7 @@ inline void exec(const char* path) {
   else if (strcmp(name, "backboardd") == 0 || strcmp(name, "SpringBoard") == 0 ||
            strcmp(name, "IPABoard") == 0 || strcmp(name, "ipa-board") == 0) role = 6;
   else if (strstr(path, "/containers/Bundle/Application/")) role = 2;
+  selected = role == 1;
   mark(41, image, role);
 }
 
@@ -49,28 +55,41 @@ inline void exec(const char* path) {
 // A duration's start and end are matched by its sampled operation ID.
 struct Wait {
   uint64_t started = 0, operation = 0, owner = 0, exec = 0, category = 0, kind = 0;
+  unsigned slot = 0;
+  bool detail = false;
 
   Wait(uint64_t event, uint64_t type, unsigned stride = 1) {
     if (!ring || !type) return;
-    const unsigned slot = event == 50 ? 8 + type : type;
+    slot = event == 50 ? 8 + type : type;
+    if (event == 43) stride *= 8;
     if (++sample_count[slot] & (stride - 1)) return;
     owner = process;
     exec = image;
     if (!owner) return;
     kind = event;
     category = type;
-    operation = ipa_perf_producer(ring);
     started = ipa_perf_now();
-    ipa_perf_write(ring, IPA_GUEST, kind, started, started, owner, exec, operation, category);
+    // Give the selected executable separate quotas so busy services cannot starve it.
+    detail = kind == 45 || ipa_perf_admit(ring, slot + (selected ? 16 : 0), started, 5);
+    if (detail) {
+      operation = ipa_perf_producer(ring);
+      ipa_perf_write(ring, IPA_GUEST, kind, started, started, owner, exec, operation, category);
+    }
   }
 
   void finish() {
     // Trap return can run in a fork child. The begin belongs to its parent.
     if (!started || process != owner || image != exec) return;
     uint64_t ended = ipa_perf_now();
-    ipa_perf_write(ring, IPA_GUEST, kind + 1, started, ended, owner, exec, operation, category);
-    if (ended >= started && ended - started > 50000000)
+    if (ended < started) return;
+    if (kind != 45)
+      ipa_perf_aggregate(ring, &summaries[slot], ended, owner, kind * 100 + category, ended - started);
+    if (detail)
+      ipa_perf_write(ring, IPA_GUEST, kind + 1, started, ended, owner, exec, operation, category);
+    if (ended - started > 50000000 && (detail || ipa_perf_admit(ring, selected ? 20 : 4, ended, 5))) {
+      if (!operation) operation = ipa_perf_producer(ring);
       ipa_perf_write(ring, IPA_INCIDENT, kind + 1, started, ended, owner, exec, operation, category);
+    }
     started = 0;
   }
   ~Wait() { finish(); }

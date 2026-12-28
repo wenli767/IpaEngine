@@ -23,11 +23,14 @@ import java.util.zip.ZipOutputStream;
 /** Opt-in boot-scoped performance recorder. Numeric records contain no guest content. */
 final class PerformanceCapture {
     private static final String PREF = "performance_capture";
-    private static final String CURRENT = "current.bin", PREVIOUS = "previous.bin", STAGING = "staging.bin";
+    private static final String CURRENT = "current.bin", STAGING = "staging.bin";
     private static final int HEADER = 8192, RECORD = 64;
-    private static final int[] SLOTS = {512, 16384, 32768, 32768, 16384, 2048};
-    private static final long SIZE = HEADER + 100864L * RECORD;
-    private static final long MAGIC = 0x4950415045524631L;
+    private static final int[] SLOTS_V1 = {512, 16384, 32768, 32768, 16384, 2048};
+    private static final int[] SLOTS = {4096, 65536, 131072, 131072, 65536, 32768, 16384, 65536};
+    private static final long SIZE_V1 = HEADER + 100864L * RECORD;
+    private static final long SIZE = HEADER + 512000L * RECORD;
+    private static final long MAGIC_V1 = 0x4950415045524631L;
+    private static final long MAGIC = 0x4950415045524632L;
     private static final boolean NATIVE = load();
     private static volatile long boot;
     private static File file;
@@ -78,7 +81,6 @@ final class PerformanceCapture {
         if (!selected(c) || !NATIVE) return;
         File dir = directory(c);
         File current = new File(dir, CURRENT);
-        File previous = new File(dir, PREVIOUS);
         File staging = new File(dir, STAGING);
         long token = System.nanoTime() & Long.MAX_VALUE;
         if (token == 0) token = 1;
@@ -97,8 +99,10 @@ final class PerformanceCapture {
                         .putLong(Os.sysconf(OsConstants._SC_CLK_TCK));
                 out.write(h.array());
             }
-            if (current.isFile()) Files.move(current.toPath(), previous.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            Files.move(staging.toPath(), current.toPath());
+            Files.move(staging.toPath(), current.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            // Remove only a superseded file created by earlier two-boot versions.
+            new File(dir, "previous.bin").delete();
             if (attach(c, current, token, BOOT)) activeToken(c, token);
         } catch (IOException | RuntimeException e) {
             staging.delete();
@@ -180,6 +184,7 @@ final class PerformanceCapture {
         long interval = System.nanoTime();
         long storeBytes = -1;
         boolean denied = false;
+        int sample = 0;
         while (boot == token && !Thread.currentThread().isInterrupted()) {
             try {
                 long elapsed = SystemClock.elapsedRealtimeNanos();
@@ -203,6 +208,7 @@ final class PerformanceCapture {
                         sampled(token, PROC_COVERAGE, 0, 0, 0, 1);
                     } else {
                         int owned = 0, measured = 0, errors = 0;
+                        int threadBudget = (sample++ & 3) == 0 ? 8 : 0;
                         for (String entry : entries) {
                             if (entry.isEmpty() || entry.charAt(0) < '0' || entry.charAt(0) > '9') continue;
                             String dir = "/proc/" + entry;
@@ -217,7 +223,10 @@ final class PerformanceCapture {
                                     sampled(token, PROCESS_CPU, id, stat.ticks, stat.faults, role);
                                     sampled(token, PROCESS_MEMORY, id, stat.rss, stat.minorFaults, stat.majorFaults);
                                     ++measured;
-                                    if (role == 1 || role == 2) threads(token, dir, id);
+                                    if (role == 2 && threadBudget > 0) {
+                                        threads(token, dir, id);
+                                        --threadBudget;
+                                    }
                                 }
                             } catch (IOException | ErrnoException | RuntimeException e) {
                                 ++errors;
@@ -267,7 +276,7 @@ final class PerformanceCapture {
         if (entries == null) return;
         int count = 0;
         for (String entry : entries) {
-            if (++count > 16) break;
+            if (++count > 8) break;
             try {
                 ProcStat stat = new ProcStat(dir + "/task/" + entry);
                 long id = process(token, Integer.parseInt(entry), stat.start);
@@ -295,11 +304,9 @@ final class PerformanceCapture {
         }
     }
 
-    // Export opens both file descriptors under the rotation lock, then reads outside it.
-    // An opened inode remains the same even if its name rotates mid-export.
-    private static synchronized RandomAccessFile[] snapshots(Context c) {
-        File dir = directory(c);
-        return new RandomAccessFile[] {snapshot(new File(dir, CURRENT)), snapshot(new File(dir, PREVIOUS))};
+    // Open under the rotation lock. A snapshot keeps its inode during a new boot.
+    private static synchronized RandomAccessFile snapshot(Context c) {
+        return snapshot(new File(directory(c), CURRENT));
     }
 
     private static RandomAccessFile snapshot(File file) {
@@ -312,26 +319,28 @@ final class PerformanceCapture {
 
     static void append(Context c, ZipOutputStream out) throws IOException {
         if (!selected(c)) return;
-        RandomAccessFile[] files = snapshots(c);
-        try (RandomAccessFile current = files[0]; RandomAccessFile previous = files[1]) {
+        try (RandomAccessFile current = snapshot(c)) {
             if (current != null) export(current, "performance-current.jsonl", out);
-            if (previous != null) export(previous, "performance-previous.jsonl", out);
         }
     }
 
-    private static void line(ZipOutputStream out, String value) throws IOException {
+    private static void line(java.io.OutputStream out, String value) throws IOException {
         out.write((value + "\n").getBytes(StandardCharsets.US_ASCII));
     }
 
     private static void export(RandomAccessFile in, String name, ZipOutputStream out) throws IOException {
-        if (in.length() != SIZE) return;
-        byte[] headerBytes = new byte[160];
+        long size = in.length();
+        if (size != SIZE && size != SIZE_V1) return;
+        boolean legacy = size == SIZE_V1;
+        int[] slots = legacy ? SLOTS_V1 : SLOTS;
+        byte[] headerBytes = new byte[192];
         ByteBuffer h = ByteBuffer.wrap(headerBytes).order(ByteOrder.LITTLE_ENDIAN);
         in.readFully(headerBytes);
-        if (h.getLong(0) != MAGIC) return;
+        if (h.getLong(0) != (legacy ? MAGIC_V1 : MAGIC)) return;
         long origin = h.getLong(16);
         out.putNextEntry(new ZipEntry(name));
-        line(out, "{\"schema\":1,\"boot\":" + h.getLong(8) + ",\"clock\":\"monotonic_ns\""
+        java.io.BufferedOutputStream entry = new java.io.BufferedOutputStream(out, 64 * 1024);
+        line(entry, "{\"schema\":" + (legacy ? 1 : 2) + ",\"boot\":" + h.getLong(8) + ",\"clock\":\"monotonic_ns\""
                 + ",\"origin\":" + origin + ",\"wall_ms\":" + h.getLong(24)
                 + ",\"cpu_ticks_per_second\":" + h.getLong(32) + "}");
         byte[] recordBytes = new byte[RECORD];
@@ -339,12 +348,14 @@ final class PerformanceCapture {
         ByteBuffer r = ByteBuffer.wrap(recordBytes).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer sequence = ByteBuffer.wrap(sequenceBytes).order(ByteOrder.LITTLE_ENDIAN);
         long base = HEADER;
-        for (int p = 0; p < SLOTS.length; ++p) {
+        for (int p = 0; p < slots.length; ++p) {
             long end = h.getLong(64 + p * 8);
-            long first = Math.max(1, end - SLOTS[p] + 1L);
+            boolean journal = p == 6;
+            long last = journal ? Math.min(end, slots[p]) : end;
+            long first = journal ? 1 : Math.max(1, last - slots[p] + 1L);
             long missing = 0;
-            for (long seq = first; seq <= end && seq > 0; ++seq) {
-                long offset = base + ((seq - 1) % SLOTS[p]) * RECORD;
+            for (long seq = first; seq <= last && seq > 0; ++seq) {
+                long offset = base + ((seq - 1) % slots[p]) * RECORD;
                 in.seek(offset);
                 in.readFully(recordBytes);
                 in.seek(offset);
@@ -353,14 +364,15 @@ final class PerformanceCapture {
                     ++missing;
                     continue;
                 }
-                line(out, "[" + p + "," + seq + "," + r.getLong(24) + "," + r.getLong(8)
+                line(entry, "[" + p + "," + seq + "," + r.getLong(24) + "," + r.getLong(8)
                         + "," + r.getLong(16) + "," + r.getLong(32) + "," + r.getLong(40)
                         + "," + r.getLong(48) + "," + r.getLong(56) + "]");
             }
-            line(out, "{\"partition\":" + p + ",\"cutoff\":" + end + ",\"overwritten\":" + (first - 1)
-                    + ",\"missing\":" + missing + ",\"dropped\":" + h.getLong(112 + p * 8) + "}");
-            base += SLOTS[p] * (long) RECORD;
+            line(entry, "{\"partition\":" + p + ",\"cutoff\":" + end + ",\"overwritten\":" + (first - 1)
+                    + ",\"missing\":" + missing + ",\"dropped\":" + h.getLong(64 + (slots.length + p) * 8) + "}");
+            base += slots[p] * (long) RECORD;
         }
+        entry.flush();
         out.closeEntry();
     }
 
@@ -373,6 +385,9 @@ final class PerformanceCapture {
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46
                     || event == 51 || event == 64 || event == 68;
+            case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
+                    || event == 62 || event == 70 || event == 85;
+            case 7: return event == 87;
             default: return false;
         }
     }

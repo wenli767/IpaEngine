@@ -41,6 +41,10 @@ Within the 25.66 s span from first to last retained touch, Android application o
 
 The recorder exported successfully but overwrote 8.96 million guest records and retained roughly the final 6.4 s of that partition. It also lost GPU host/client/queue identity and display peer records, so the sparse queues cannot be attributed to Frenzy or used to distinguish guest frame production from a host-side submission stall. There is no controlled S20 measurement of recorder overhead and no measured visible scene cadence. No raw logs or device identifiers beyond the model are checked in.
 
+## v0.3.5 retention revision
+
+The owner chose one saved boot with a 32 MiB cap. The revised recorder separates attribution and interval summaries from the raw rolling tails, reduces repetitive guest compatibility events and retains detail and slow spans within separate quotas. The original v0.3.5 export format remains readable. Local sustained-volume tests preserve the identity journal while intentionally wrapping the GPU ring and simulating over nine million guest attempts. No device measurements of this revision are available yet.
+
 ## One next action
 
-Fix recorder retention before requesting a second capture. Reserve bounded space for process and queue mappings across wraps, aggregate high-rate compatibility and wait samples, and verify that a five-minute busy synthetic capture retains identity and timing through sustained frame gaps. Use that evidence to distinguish a guest renderer stall from delayed host submission before choosing a gameplay change.
+Verify the signed retention revision and use an S20 capture to distinguish guest frame production from host submission delay before choosing a gameplay change.
