@@ -130,7 +130,8 @@ struct Table {
     return false;
   }
   bool current_allowed(uint64_t addr, uint64_t len, int requested) const {
-    if (!len || addr > UINT64_MAX - len) return false;
+    if (!len) return true;  // No-op requests must preserve baseline behavior.
+    if (addr > UINT64_MAX - len) return false;
     for (const auto& c : ceilings)
       if (c.len && overlap(addr, len, c.base, c.len) && (requested & ~c.max))
         return false;
