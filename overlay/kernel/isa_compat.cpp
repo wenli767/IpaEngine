@@ -461,10 +461,25 @@ int jit_maximum_protect(uint64_t addr, uint64_t size, int requested_max) {
     return 2;
   }
   const int current = req.old_current & requested_max;
+  // Reserve a bounded ceiling first: if a concurrent remap invalidates the
+  // pair AFTER host mprotect succeeds, the guest still cannot restore RWX.
+  bool reserved = false;
+  {
+    Hold hold(g_ranges_lock);
+    reserved = g_jit.reserve_maximum_ceiling(req);
+  }
+  if (!reserved) {
+    record_maximum(begin, len, 13, requested_max, req.old_current, req.old_max, 5, req.id);
+    return 2;
+  }
   // Never grant permissions; keep the pair unavailable to the ISA handler
   // across the host call and its verification.
   JitProtectChange change(begin, len, current);
   if (mprotect(reinterpret_cast<void*>(begin), len, current) != 0) {
+    {
+      Hold hold(g_ranges_lock);
+      g_jit.abort_maximum_ceiling(req);
+    }
     record_maximum(begin, len, 13, requested_max, req.old_current, req.old_max, 3, req.id);
     return 2;
   }
