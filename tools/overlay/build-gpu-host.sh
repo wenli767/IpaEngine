@@ -26,7 +26,6 @@ mv "$H/bin/gpu-host.new" "$H/bin/gpu-host"
 # The upstream shim target also stages freshly built hook DSOs. Build in a
 # separate staging tree so the verified release copies stay in the APK.
 S=$(mktemp -d)
-trap '''rm -rf "$S"''' EXIT
 cp -a gpu scripts "$S/"
 mkdir -p "$S/work" "$S/build/gpu/driver"
 ln -s /work/work/src "$S/work/src"
