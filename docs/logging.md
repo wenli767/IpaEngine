@@ -150,3 +150,28 @@ driver counters. The build does not capture proprietary in-app call stacks,
 Mach IPC destination identities, app payloads, visible pixel updates, or
 device-wide kernel traces outside Android's app permissions. GPU command
 duration and ring depth remain available when hardware counters are denied.
+
+## GPU memory in v0.3.8 experimental
+
+The Tiny Town markers and all existing performance data stay in the same
+Share logs ZIP. The graphics host samples Vulkan heaps once per second while
+recording. Mode 1 is live driver allocation accounting via
+`VK_EXT_device_memory_report`. Mode 2 is the driver's per-process heap usage
+estimate from `VK_EXT_memory_budget`. Mode 0 indicates that no supported
+measurement was available. Mode 3 indicates a transient skipped sample. The
+host reports allocation failures and invalidates the exact ledger after any
+dropped or unrecognized event, falling back to the estimate when available.
+The recorder does not log device memory objects or addresses.
+
+The IOSurface allocator also reports how much of the shared pool is assigned
+to surfaces, how much is awaiting release, and the session allocation high-water
+mark. These bytes represent allocator occupancy. They do not establish physical
+GPU residency, and may overlap the Vulkan measurement. Keep the two series
+separate.
+
+Performance event 88 contains per-heap Vulkan usage and budget, identified by
+graphics host and sample timestamp. Events 89 and 90 contain surface pool
+capacity, assigned and retiring bytes, live count, and high-water mark or
+accounting inconsistency. Event 91 contains the Vulkan measurement mode and
+allocation health counters. The current GPU-memory support on the Galaxy S20
+must be confirmed from a fresh capture.

@@ -71,6 +71,25 @@ JNIEXPORT jlong JNICALL Java_dev_idroid_panel_PerformanceCapture_process(
   return (jlong)id;
 }
 
+JNIEXPORT void JNICALL Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool(
+    JNIEnv* env, jclass cls, jlong token) {
+  (void)env;
+  (void)cls;
+  if (pthread_rwlock_tryrdlock(&perf_lock) != 0) return;
+  if (perf_view && (uint64_t)token == perf_view->boot) {
+    uint64_t pool[5];
+    int available = ipa_perf_surface_snapshot(perf_view, pool);
+    if (available > 0) {
+      uint64_t now = ipa_perf_now();
+      ipa_perf_write(perf_view, IPA_SUMMARY, 89, now, now, pool[0], pool[1], pool[2], pool[3]);
+      ipa_perf_write(perf_view, IPA_SUMMARY, 90, now, now, 0, pool[4], 0, 0);
+    } else if (available < 0) {
+      ipa_perf_mark(perf_view, IPA_SUMMARY, 90, 0, 0, 1, 0);
+    }
+  }
+  pthread_rwlock_unlock(&perf_lock);
+}
+
 static void perf_display(uint64_t token, uint64_t event, uint32_t generation, uint32_t seq,
                          uint64_t a, uint64_t b) {
   if (!token || pthread_rwlock_tryrdlock(&perf_lock) != 0) return;

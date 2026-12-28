@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics]
+    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' }}
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ env:
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   APP_ID: dev.wenli767.ipaengine.experimental
   APP_NAME: IpaEngine Experimental
-  MILESTONE: ${{ github.ref == 'refs/heads/work/v0.3.4-gpu-release' && '0.3.4' || github.ref == 'refs/heads/work/v0.3.6-logging' && '0.3.6' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' && '0.3.7' || '0.3.5' }}
+  MILESTONE: ${{ github.ref == 'refs/heads/work/v0.3.4-gpu-release' && '0.3.4' || github.ref == 'refs/heads/work/v0.3.6-logging' && '0.3.6' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' && '0.3.7' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' && '0.3.8' || '0.3.5' }}
 
 jobs:
   test:
@@ -160,6 +160,10 @@ jobs:
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroidpanel.so > /tmp/panel
             "$N/llvm-nm" -D /tmp/panel > /tmp/panel-symbols
             grep -Fq Java_dev_idroid_panel_PerformanceCapture_bind /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool /tmp/panel-symbols
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroid_vulkan.so > /tmp/packed-shim
+            "$N/llvm-nm" -D /tmp/packed-shim > /tmp/shim-symbols
+            grep -Fq ipa_vk_memory_sample /tmp/shim-symbols
             "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
             "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile

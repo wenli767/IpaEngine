@@ -35,6 +35,10 @@ struct ipa_perf_header {
   uint64_t producer_sequence;
   uint64_t identities[768];
   uint64_t limits[33];
+  // Mutated under the IOSurface allocator's shared lock. The Android sampler
+  // reads a coherent snapshot without taking that lock.
+  uint64_t surface_sequence, surface_capacity, surface_bytes, surface_peak;
+  uint64_t surface_retiring, surface_count, surface_inconsistent;
 };
 
 static inline uint64_t ipa_perf_clock(clockid_t clock) {
@@ -147,6 +151,41 @@ static inline void ipa_perf_write(struct ipa_perf_header* h, enum ipa_perf_parti
   __atomic_store_n(&r->b, b, __ATOMIC_RELAXED);
   __atomic_store_n(&r->c, c, __ATOMIC_RELAXED);
   __atomic_store_n(&r->sequence, seq, __ATOMIC_RELEASE);
+}
+
+static inline void ipa_perf_surface_delta(struct ipa_perf_header* h, uint64_t capacity,
+                                          int64_t bytes, int64_t retiring, int64_t count) {
+  if (!h || __atomic_load_n(&h->surface_inconsistent, __ATOMIC_RELAXED)) return;
+  const uint64_t limit = capacity ? capacity : __atomic_load_n(&h->surface_capacity, __ATOMIC_RELAXED);
+  const uint64_t live = __atomic_load_n(&h->surface_bytes, __ATOMIC_RELAXED) + (uint64_t)bytes;
+  const uint64_t pending = __atomic_load_n(&h->surface_retiring, __ATOMIC_RELAXED) + (uint64_t)retiring;
+  const uint64_t surfaces = __atomic_load_n(&h->surface_count, __ATOMIC_RELAXED) + (uint64_t)count;
+  if (!limit || live > limit || pending > live || surfaces > 4096) {
+    __atomic_store_n(&h->surface_inconsistent, 1, __ATOMIC_RELEASE);
+    return;
+  }
+  __atomic_add_fetch(&h->surface_sequence, 1, __ATOMIC_ACQ_REL);
+  __atomic_store_n(&h->surface_capacity, limit, __ATOMIC_RELAXED);
+  __atomic_store_n(&h->surface_bytes, live, __ATOMIC_RELAXED);
+  __atomic_store_n(&h->surface_retiring, pending, __ATOMIC_RELAXED);
+  __atomic_store_n(&h->surface_count, surfaces, __ATOMIC_RELAXED);
+  if (live > __atomic_load_n(&h->surface_peak, __ATOMIC_RELAXED))
+    __atomic_store_n(&h->surface_peak, live, __ATOMIC_RELAXED);
+  __atomic_add_fetch(&h->surface_sequence, 1, __ATOMIC_RELEASE);
+}
+
+static inline int ipa_perf_surface_snapshot(struct ipa_perf_header* h, uint64_t out[5]) {
+  if (!h) return 0;
+  const uint64_t seq = __atomic_load_n(&h->surface_sequence, __ATOMIC_ACQUIRE);
+  if (seq & 1) return 0;
+  out[0] = __atomic_load_n(&h->surface_capacity, __ATOMIC_RELAXED);
+  out[1] = __atomic_load_n(&h->surface_bytes, __ATOMIC_RELAXED);
+  out[2] = __atomic_load_n(&h->surface_retiring, __ATOMIC_RELAXED);
+  out[3] = __atomic_load_n(&h->surface_count, __ATOMIC_RELAXED);
+  out[4] = __atomic_load_n(&h->surface_peak, __ATOMIC_RELAXED);
+  __atomic_thread_fence(__ATOMIC_ACQUIRE);
+  if (__atomic_load_n(&h->surface_inconsistent, __ATOMIC_ACQUIRE)) return -1;
+  return seq == __atomic_load_n(&h->surface_sequence, __ATOMIC_RELAXED) && out[0] != 0;
 }
 
 static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partition p, uint64_t event,

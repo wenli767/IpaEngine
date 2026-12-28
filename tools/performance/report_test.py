@@ -126,6 +126,28 @@ class ReportTest(unittest.TestCase):
         self.assertIn("GPU busy samples (KGSL driver windows): p95 25.00%", report)
         self.assertIn("peak 170/13 bytes across sampled queues", report)
 
+    def test_vulkan_report_budget_fallback_and_surface_pool_stay_separate(self):
+        mib = 2**20
+        report = self.summarize([
+            (0, 12, 4, 4, 0, 1, 1, 0),
+            (7, 91, 10, 10, 22, 1, 0, 0),
+            (7, 88, 10, 10, 22, 0, 32*mib, 128*mib),
+            (7, 88, 10, 10, 22, 1, 16*mib, 64*mib),
+            (7, 89, 10, 10, 1024*mib, 23*mib, 4*mib, 5),
+            (7, 90, 10, 10, 0, 27*mib, 0, 0),
+            (7, 91, 50, 50, 22, 2, 1, 0),
+            (7, 88, 50, 50, 22, 0, 72*mib, 154*mib),
+            (7, 89, 50, 50, 1024*mib, 41*mib, 0, 4),
+            (7, 90, 50, 50, 0, 45*mib, 0, 0),
+            (0, 12, 60, 60, 0, 2, 1, 0),
+        ], schema=2)
+        self.assertIn("Vulkan driver allocation report, host 22: 48.0–48.0 MiB", report)
+        self.assertIn("Vulkan heap budget estimate, host 22: 72.0–72.0 MiB", report)
+        self.assertIn("Shared surface pool: 23.0–41.0 MiB", report)
+        self.assertIn("final sample: 45.0 MiB", report)
+        self.assertIn("1 dropped/unknown allocation events", report)
+        self.assertIn("Tiny Town loading", report)
+
     def test_missing_peer_does_not_claim_renderer_or_content_cadence(self):
         report = self.summarize([
             (3, 61, 3, 3, 23, 22, 0, 0),

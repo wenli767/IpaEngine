@@ -59,6 +59,7 @@ final class PerformanceCapture {
     }
 
     private static native boolean bind(String path, long token);
+    private static native void sampleSurfacePool(long token);
     private static native void record(long token, int event, long begin, long end, long source,
                                       long a, long b, long c);
     private static native long process(long token, int pid, long startTicks);
@@ -221,6 +222,7 @@ final class PerformanceCapture {
                     storeBytes = -1;
                 }
                 device.sample(token);
+                sampleSurfacePool(token);
                 activities.getMemoryInfo(memory);
                 int thermal = Build.VERSION.SDK_INT >= 29 && power != null ? power.getCurrentThermalStatus() : -1;
                 duration(token, RESOURCES, interval, 0, thermal, memory.availMem, memory.lowMemory ? 1 : 0);
@@ -459,7 +461,7 @@ final class PerformanceCapture {
                     || event == 51 || event == 53 || event == 64 || event == 68;
             case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
                     || event == 62 || event == 70 || event == 85;
-            case 7: return event == 87 || (event >= 32 && event <= 39);
+            case 7: return (event >= 87 && event <= 91) || (event >= 32 && event <= 39);
             default: return false;
         }
     }

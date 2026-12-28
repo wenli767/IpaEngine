@@ -1,5 +1,12 @@
 # IPAEngine performance handoff
 
+## v0.3.8 GPU memory diagnostics
+
+This test build records driver-reported Vulkan allocations or heap estimates
+and live shared-surface pool occupancy. Record one marked Tiny Town session,
+then inspect memory during opening, loading, play and recovery in the same
+Share logs export. The build and S20 capture are pending verification.
+
 ## v0.3.7 diagnostics
 
 [Download v0.3.7 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52254438454/artifacts/18033766615). Sign in to GitHub and extract the APK from the ZIP. GitHub Actions compiled and verified `0.3.7-test.5b76296`, version code `103023`, with the existing experimental package and signing certificate. APK SHA-256 `d2f30326f487c94bb365aab8d12d35616c2ee25a90566d0110fa1a2da364904f`. The artifact is downloadable. The build passed the native ring and GPU release safety tests, eight reporter tests, and APK packaging and signing checks. Device availability and capture overhead have not been measured on the S20.

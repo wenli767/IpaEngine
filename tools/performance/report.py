@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 87:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 91:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -246,6 +246,54 @@ def phase_findings(records, origin):
             observed = sum(lo <= t < hi for t in queues)
             out.append(f"{label} ({attempt}): {(lo-origin)/SECONDS:.2f}–{(hi-origin)/SECONDS:.2f} s, "
                        f"{duration:.2f} s; {delivered} applied frames, {observed} observed GPU submissions.")
+    return out
+
+
+def gpu_memory_findings(by_event):
+    out = []
+    modes = {1: "Vulkan driver allocation report", 2: "Vulkan heap budget estimate"}
+    samples = defaultdict(dict)
+    for row in by_event[88]:
+        samples[(row[5], row[4])][row[6]] = (row[7], row[8])
+    statuses = by_event[91]
+    grouped = defaultdict(list)
+    for row in statuses:
+        if row[6] in modes:
+            heaps = samples.get((row[5], row[4]))
+            if heaps:
+                grouped[(row[5], row[6])].append(heaps)
+    for (host, mode), observations in sorted(grouped.items()):
+        live = [sum(usage for usage, _ in heaps.values()) for heaps in observations]
+        if max(live) == 0:
+            out.append(f"{modes[mode]}, host {host}: all reported usage samples were zero.")
+        else:
+            out.append(f"{modes[mode]}, host {host}: {live[0]/2**20:.1f}–{live[-1]/2**20:.1f} MiB "
+                       f"first/last, peak {max(live)/2**20:.1f} MiB ({len(live)} samples).")
+        budgets = [sum(limit for _, limit in heaps.values()) for heaps in observations
+                   if all(limit > 0 for _, limit in heaps.values())]
+        if budgets:
+            out.append(f"Vulkan reported heap budget, host {host}: minimum {min(budgets)/2**20:.1f} MiB.")
+    if statuses and not grouped:
+        out.append("Vulkan memory: no usable driver allocation report or heap budget samples.")
+    for host in sorted({r[5] for r in statuses}):
+        rows = [r for r in statuses if r[5] == host]
+        lost = max(r[7] for r in rows)
+        failures = max(r[8] for r in rows)
+        if lost or failures:
+            out.append(f"Vulkan memory tracking, host {host}: {lost} dropped/unknown allocation events, "
+                       f"{failures} reported allocation failures (highest session counters).")
+    pool = by_event[89]
+    if any(r[7] for r in by_event[90]):
+        out.append("Shared surface telemetry stopped after detecting inconsistent accounting.")
+    if pool:
+        peak = max((r[6] for r in by_event[90]), default=0)
+        live = [r[6] for r in pool]
+        out.append(f"Shared surface pool: {live[0]/2**20:.1f}–{live[-1]/2**20:.1f} MiB first/last, "
+                   f"{max(live)/2**20:.1f} MiB sampled peak out of {pool[-1][5]/2**20:.1f} MiB capacity.")
+        if peak:
+            out.append(f"Shared surface allocation high-water mark through the final sample: {peak/2**20:.1f} MiB.")
+        out.append(f"Shared surfaces awaiting release: peak {max(r[7] for r in pool)/2**20:.1f} MiB; "
+                   f"peak {max(r[8] for r in pool)} surfaces occupied the pool.")
     return out
 
 
@@ -516,6 +564,7 @@ def describe(session, window=None):
     out.extend(describe_display_matches(by_event, direct, relayed))
     out.extend(phase_findings(all_records, origin))
     out.extend(device_findings(by_event, all_records))
+    out.extend(gpu_memory_findings(by_event))
     out.extend(main_thread_findings(by_event, all_records, ticks))
     slow_main = [r for r in records if r[2] == 53]
     if slow_main:

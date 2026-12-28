@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ipa_perf_guest.h"
+#include "../../overlay/gpu/host/ipa_gpu_memory_ledger.h"
 
 #include <algorithm>
 #include <cassert>
@@ -56,6 +57,35 @@ int main() {
   auto* ring = ipa_perf_open(path, kBoot);
   assert(ring);
   close(fd);
+
+  constexpr uint64_t mib = 1u << 20;
+  uint64_t surface[5];
+  assert(!ipa_perf_surface_snapshot(ring, surface));
+  ipa_perf_surface_delta(ring, 1024 * mib, 4 * mib, 0, 1);
+  ipa_perf_surface_delta(ring, 0, 0, 4 * mib, 0);
+  ipa_perf_surface_delta(ring, 0, 2 * mib, 0, 1);
+  assert(ipa_perf_surface_snapshot(ring, surface) == 1);
+  assert(surface[0] == 1024 * mib && surface[1] == 6 * mib);
+  assert(surface[2] == 4 * mib && surface[3] == 2 && surface[4] == 6 * mib);
+  ipa_perf_surface_delta(ring, 0, -4 * static_cast<int64_t>(mib), -4 * static_cast<int64_t>(mib), -1);
+  assert(ipa_perf_surface_snapshot(ring, surface) == 1);
+  assert(surface[1] == 2 * mib && surface[2] == 0 && surface[4] == 6 * mib);
+  ipa_perf_surface_delta(ring, 0, -3 * static_cast<int64_t>(mib), 0, -1);
+  assert(ipa_perf_surface_snapshot(ring, surface) == -1);
+
+  IpaGpuMemoryLedger ledger{};
+  assert(ipa_gpu_memory_change(&ledger, 1, 10, 8 * mib, 0));
+  assert(ipa_gpu_memory_change(&ledger, 1, 10, 8 * mib, 0));  // a second import
+  assert(ipa_gpu_memory_change(&ledger, 1, 11, 3 * mib, 1));
+  assert(ledger.used[0] == 8 * mib && ledger.used[1] == 3 * mib);
+  assert(ipa_gpu_memory_change(&ledger, 0, 10, 0, 0));
+  assert(ledger.used[0] == 8 * mib);
+  assert(ipa_gpu_memory_change(&ledger, 0, 10, 0, 0));
+  assert(ledger.used[0] == 0 && ledger.used[1] == 3 * mib);
+  assert(!ipa_gpu_memory_change(&ledger, 0, 10, 0, 0));  // signal a dropped/unknown event
+  assert(ipa_gpu_memory_change(&ledger, 1, 10, 2 * mib, 0));
+  assert(ledger.used[0] == 2 * mib);
+
   const uint64_t parent = ipa_perf_process(ring, getpid());
   assert(parent && ipa_perf_process(ring, getpid()) == parent);
   assert(ipa_perf_identity(ring, getpid(), 1) != ipa_perf_identity(ring, getpid(), 2));

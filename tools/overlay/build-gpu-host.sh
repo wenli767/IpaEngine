@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the v0.11-matched host only. Do not rebuild or substitute the release's
-# other GPU libraries, helpers, guest bundle, kernel protocol or Vulkan drivers.
+# Build the v0.11-matched host and its diagnostics-enabled loader shim. Keep
+# the release GPU runtime, driver binaries, guest bundle and protocol.
 set -eu
 TREE=$(cd "$1" && { pwd -W 2>/dev/null || pwd; })
 # The pinned iDroid source script applies its pinned reims-vgpu patch series.
 # This is a header checkout, not a new Rust/Metal build.
-(cd "$1" && bash scripts/gpu-sources.sh reims-vgpu)
+(cd "$1" && bash scripts/gpu-sources.sh reims-vgpu libadrenotools)
 MSYS_NO_PATHCONV=1 docker run --rm -v "$TREE:/work" -w /work ipa-apk-builder sh -eu -c '
 N=/opt/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
 R=work/src/reims-vgpu
@@ -23,4 +23,13 @@ test -s "$H/bin/reims-vgpu-compile"
   -Wl,-rpath,"\$ORIGIN/../lib:\$ORIGIN"
 "$N/llvm-readelf" -d "$H/bin/gpu-host.new" | grep -F "libreims_vgpu.so"
 mv "$H/bin/gpu-host.new" "$H/bin/gpu-host"
+# The upstream shim target also stages freshly built hook DSOs. Build in a
+# separate staging tree so the verified release copies stay in the APK.
+S=$(mktemp -d)
+trap '''rm -rf "$S"''' EXIT
+cp -a gpu scripts "$S/"
+mkdir -p "$S/work" "$S/build/gpu/driver"
+ln -s /work/work/src "$S/work/src"
+ANDROID_NDK=/opt/android-sdk/ndk/29.0.14206865 bash "$S/scripts/build-gpu.sh" shim
+cp "$S/build/gpu/driver/libidroid_vulkan.so" build/gpu/driver/libidroid_vulkan.so
 '
