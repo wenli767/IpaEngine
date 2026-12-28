@@ -1,6 +1,12 @@
 # IPAEngine performance handoff
 
-**v0.3.6 logging experiment:** [work/v0.3.6-logging](https://github.com/wenli767/IpaEngine/tree/work/v0.3.6-logging) adds a master Logging switch. Verify the signed APK and compare the same Frenzy scene on the S20 across two fresh starts with Logging on and off. Earlier v0.3.5 results below identify the diagnostic baseline.
+## v0.3.6 logging experiment
+
+[Download v0.3.6 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52246704555/artifacts/18030082251). Sign in to GitHub and extract the APK from the ZIP. Build `0.3.6-test.a7508c1`, version code `103021`, uses the existing experimental package and signing certificate. GitHub Actions verified the APK signature, bundled GPU host and package. APK SHA-256 `5dc51d7ce4f79666cd06a4ad5a124e5886d97e75adb1bfbc8d10611d3fa81de9`. The **Logging** switch applies after stopping IpaEngine and reopening the app. No on-device result yet.
+
+The local desktop reporter matches compositor queues and links relayed frame packets by unique sequence and timestamp. Its six tests passed. The existing `ca201e5` S20 capture, with logging enabled, has 14–19 delivered frames per second for 11 consecutive seconds, followed later by about 60 per second for eight seconds. The compositor's submission rate tracks both stretches. Measured GPU command execution is about 14–15 ms at p95 in both, and Android frame application after receipt is under 0.03 ms at p95. The slowdown is already present in the cadence of compositor submissions. The capture does not isolate its cause. The reporter fix is local and no raw capture has been checked in.
+
+**Next action:** Run the same Frenzy scene on the S20 with Logging on and off, restarting IpaEngine between runs. Compare sustained gameplay speed under the same settings.
 
 **Active experiment (Dec 27, 2026):** [work/v0.3.4-gpu-release](https://github.com/wenli767/IpaEngine/tree/work/v0.3.4-gpu-release), exact build source [9063a45](https://github.com/wenli767/IpaEngine/commit/9063a45792051e95e579f381fe9d8a599b9afa31), based on [v0.3.3 handoff](https://github.com/wenli767/IpaEngine/blob/d287c20e088e148887ae97e6ce8fbbb2d3356d20/PENDING.md). Frenzy reaches persistent login on S20 SM-G981U1 (Snapdragon 865, Android 13; iOS 27.2.1/24B156 in prior trial); camera response remains unresolved. The owner tested the signed v0.3.4 build on the S20 in both modes on Dec 27; no publication.
 
