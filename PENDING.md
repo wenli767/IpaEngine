@@ -1,6 +1,6 @@
 # IPAEngine fork — current handoff
 
-**Experimental implementation active at [work/v0.3.13-jit-max-protection](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection).** Read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.13-jit-max-protection/PENDING.md) for current code, CI status and the one next action. **v0.3.12 remains the last device-tested build**, with evidence in its [historical handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md). v0.3.13 has not been verified on the S20. The older handoff below describes this main branch's historical v0.2.1 planning state; no experimental code is merged into main.
+**v0.3.14 is built and awaiting S20 testing.** See the [active experimental handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.14-gameplay-performance/PENDING.md) for the verified signed APK, evidence and next action. [v0.3.13](https://github.com/wenli767/IpaEngine/blob/work/v0.3.13-jit-max-protection/PENDING.md) remains the latest S20-tested version. The older notes below describe the historical main-branch baseline. Experimental code remains on its work branch.
 
 ## Historical main-branch handoff
 
