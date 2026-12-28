@@ -25,6 +25,8 @@ kernel/identity.cpp	d060cb2221acaa26562ee2ff6106e6e6363371fa
 kernel/iokit.cpp	38521b84015fc0d47d4852c0f3cebd7944f69f31
 kernel/ipc.cpp	360753318f439bcb028f810b117914bbfdbdd0ea
 kernel/loader.cpp	c88b447cf34b62afec87fa4d3027a3d2b74c9263
+kernel/mach.cpp	4d8990301351bd01eabde5b8a22b467909ede884
+kernel/mig.cpp	8ec5fa869f142b0adbd01e479359db5c3e576735
 kernel/log.h	1fd8ac82085f24605f7f123345ec5f4221c40aa9
 kernel/main.cpp	702ec225b438a43368bd63b48a7c605061f0d134
 kernel/memobj.cpp	5c8dbefb5f27df42998e552be031c125cc5d5d02
