@@ -2,10 +2,11 @@
 
 ## v0.3.8 GPU memory diagnostics
 
-This test build records driver-reported Vulkan allocations or heap estimates
-and live shared-surface pool occupancy. Record one marked Tiny Town session,
-then inspect memory during opening, loading, play and recovery in the same
-Share logs export. The build and S20 capture are pending verification.
+[Download v0.3.8 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52354069924/artifacts/18075850429). Sign in to GitHub and extract the APK from the ZIP. GitHub Actions compiled and verified `0.3.8-test.769995e`, version code `103025`, with the existing experimental package and signing certificate. APK SHA-256 `0104b8fe400b1df02ee347c55aa0f58980a718c59ee1df3a8190fd9a4b8b135a`. Package verification confirmed both the Vulkan shim sampler and the Android surface-pool sampler. The regression suite passed, and the artifact was retrieved successfully. Both measurements still need on-device verification.
+
+This test build records driver-reported Vulkan allocations or heap estimates and live shared-surface pool occupancy in the existing recorder. The Tiny Town markers and current performance diagnostics share the same timeline and export.
+
+**Next action:** Run one marked Tiny Town session with Logging and Performance logging enabled. Export a single Share logs ZIP and verify the Vulkan source selected by the active S20 driver and the live surface-pool curve during loading and play.
 
 ## v0.3.7 diagnostics
 
