@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Improve IPAEngine's compatibility and efficiency for running iOS applications on Android, beginning with **Frenzy – friends only** on the **Samsung Galaxy S20 (Snapdragon 865, Android 13)**. The immediate goal is to determine why IPAEngine v0.2.0 stops at Frenzy's Continue screen even though full iDroid reaches the SMS verification screen in a separate device test.
+Improve IPAEngine's compatibility and efficiency for running iOS applications on Android, beginning with **Frenzy – friends only** on the **Samsung Galaxy S20 (Snapdragon 865, Android 13)**. The original v0.2.0 Continue-screen failure and separate iDroid SMS-screen comparison are **historical investigation context**; the owner later reached a signed-in Frenzy session using an experimental keyboard workaround. The current v0.3.12 investigation concerns severe **Tiny You** gameplay slowdown and an opt-in JIT branch-patching experiment that has not activated on-device. Neither the suspected WebKit maximum-protection path nor a performance improvement has been confirmed on the S20.
 
 The longer-term aim is a generally useful, lightweight IPAEngine fork, not a hard-coded Frenzy-only application. Share validated, reusable fixes with the upstream maintainer when separately authorized.
 
@@ -14,7 +14,7 @@ The longer-term aim is a generally useful, lightweight IPAEngine fork, not a har
 - **Preserve the lightweight baseline.** Keep IPAEngine's app-mode design, lazy file retrieval and on-demand service startup. Experimental options and detailed logging are disabled by default.
 - **Evidence-driven troubleshooting.** Treat service, Core ML, IOSurface and network errors as leads until a controlled test establishes their role. Record device, app build, enabled profile, logs and actual outcome. A working iDroid run on another device does not isolate a missing IPAEngine service.
 - **Safe experimentation.** Preserve installed firmware, imported apps, and app data. Use reversible service profiles, reliable recovery/reset, bounded logs and a compatible signing/update strategy before installing test APKs.
-- **Small, upstream-friendly changes.** Keep iDroid's submodule pinned during v0.2.1; use small IPAEngine overlays, follow `overlay.lock` and existing build workflow, avoid adding unrelated frameworks or broad emulation changes.
+- **Small, upstream-friendly changes.** Keep the existing iDroid pin during the narrow active experiment; change the pin only after a separate compatibility/prebuilt review. Use small IPAEngine overlays, follow `overlay.lock` and the existing build workflow, and avoid unrelated frameworks or broad emulation changes.
 - **Privacy and honest release status.** Never commit raw traces containing personal identifiers, phone numbers, codes or credentials. A completed APK build does not establish Frenzy compatibility or performance. Label experimental builds accurately and verify the actual downloadable build before announcing a release.
 
 ## Current milestone and authority
