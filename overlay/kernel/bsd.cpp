@@ -1279,7 +1279,7 @@ Sys do_mmap(const uint64_t* a) {
   memobj::bump_maps_gen(addr, addr + len);
   // The guest receives an anywhere mapping only after this registration.
   if (anon && (flags & d::MAP_JIT_) && !(flags & d::MAP_FIXED_))
-    isa_compat::note_jit(addr, len);
+    isa_compat::note_jit(addr, len, prot);
   ILOG(kVm, "mmap %#llx+%#llx prot %d flags %#x fd %d off %#llx", (unsigned long long)addr,
        (unsigned long long)len, prot, flags, fd, (unsigned long long)off);
   return Sys::ok(addr);
@@ -3373,6 +3373,8 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       uint64_t addr = a[0], len = 0;
       if (!vm::mprotect_range(addr, a[1], &len)) return Sys::fail(d::EINVAL_);
       int prot = linux_prot(a[2]);
+      if (!isa_compat::jit_current_allowed(addr, len, prot))
+        return Sys::fail(d::EACCES_);
       if (prot & PROT_WRITE) vm::note_ro_cache_write(addr, len);
       isa_compat::JitProtectChange jit_change(addr, len, prot);
       memobj::on_protect(addr, len, prot);
