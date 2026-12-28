@@ -1908,7 +1908,6 @@ void on_protect(uint64_t addr, uint64_t len, int new_prot) {
   g_regions.forget(addr, addr + len);  // (the host may yet refuse it: its map answers from now on)
   // write_code restores RX. Stop rewriting as soon as a mapping requests
   // any other protection, even if there are no CoW mappings to update.
-  isa_compat::jit_protect(addr, len, new_prot);
   if (new_prot != (PROT_READ | PROT_EXEC)) isa_compat::forget(addr, len);
   if (!(new_prot & PROT_READ) || !(new_prot & PROT_WRITE))
     invalidate_completed_mapping(addr, addr + len, new_prot);

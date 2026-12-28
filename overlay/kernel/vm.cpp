@@ -19,6 +19,7 @@
 
 #include "commpage.h"
 #include "identity.h"
+#include "jit_pauth.h"
 #include "lazy.h"
 #include "lock.h"
 #include "log.h"
@@ -590,6 +591,7 @@ int protect(uint64_t a, uint64_t size, int prot) {
   memobj::Region cur_reg{};
   const bool was_exec_ro = check_exec_ro && memobj::region(addr, &cur_reg) && cur_reg.lo <= addr &&
                            addr + len <= cur_reg.hi && !cur_reg.shared && (cur_reg.prot & PROT_EXEC);
+  isa_compat::JitProtectChange jit_change(addr, len, prot);
   memobj::on_protect(addr, len, prot);
   struct BumpOnExit {
     uint64_t addr, len;
@@ -609,7 +611,7 @@ int protect(uint64_t a, uint64_t size, int prot) {
       return 0;
     }
   }
-  if (mprotect(at, len, prot) == 0) return 0;
+  if (mprotect(at, len, prot) == 0) { jit_change.succeeded = true; return 0; }
   // Recover from Android SELinux EACCES (FILE__EXECMOD) when restoring PROT_EXEC on a dirtied
   // private file-backed mapping. Query /proc/self/maps lazily only on actual EACCES failure.
   if (errno == EACCES && (prot & PROT_EXEC) && len <= (16ull << 20) &&

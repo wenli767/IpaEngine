@@ -3374,8 +3374,11 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       if (!vm::mprotect_range(addr, a[1], &len)) return Sys::fail(d::EINVAL_);
       int prot = linux_prot(a[2]);
       if (prot & PROT_WRITE) vm::note_ro_cache_write(addr, len);
+      isa_compat::JitProtectChange jit_change(addr, len, prot);
       memobj::on_protect(addr, len, prot);
-      Sys r = host(mprotect(reinterpret_cast<void*>(addr), len, prot));
+      int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+      Sys r = host(result);
+      jit_change.succeeded = result == 0;
       lazy::after_protect(addr, len, prot);
       memobj::bump_maps_gen();
       return r;

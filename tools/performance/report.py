@@ -45,7 +45,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 94:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 95:
                 raise ValueError("invalid record bounds")
             records.append(row)
             if len(records) > MAX_RECORDS:
@@ -577,6 +577,22 @@ def describe(session, window=None):
     for actor in sorted(set(patches) | set(aliases)):
         out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); " 
                    f"{aliases[actor]} retained verified alias enrollments.")
+    lifecycle = defaultdict(Counter)
+    for r in by_event[95]:
+        actor, a, b, c = r[5:9]
+        kind = c & 255
+        if kind == 4:
+            out.append(f"JIT PAuth #{actor}: requested={a}, effective={b}.")
+        elif kind == 6:
+            out.append(f"JIT PAuth #{actor}: sampled miss milestone {b}, PC {a:#x}, tracker state {c >> 8} (0 untracked, 1 origin, 2 pending, 3 ready).")
+        elif kind == 9:
+            out.append(f"JIT PAuth #{actor}: missed-PC host VMA {a:#x}+{b:#x}, prot={(c >> 8) & 7}, shared={bool(c & 2048)}.")
+        elif kind == 10:
+            out.append(f"JIT PAuth #{actor}: missed-PC VMA unavailable for {a:#x}, scanned {b} bytes.")
+        else:
+            lifecycle[actor][kind] += 1 if kind != 3 else a
+    for actor, counts in sorted(lifecycle.items()):
+        out.append(f"JIT PAuth #{actor}: origins={counts[1]}, shared candidates={counts[2]}, protection activations={counts[3]}, origin rejects={counts[7]}, candidate rejects={counts[8]}.")
     slow_main = [r for r in records if r[2] == 53]
     if slow_main:
         row = max(slow_main, key=lambda r: r[4]-r[3])

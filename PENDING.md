@@ -1,5 +1,15 @@
 # IPAEngine performance handoff
 
+## v0.3.12 JIT allocation lifecycle correction
+
+Active work: `work/v0.3.12-jit-lifecycle`, based on v0.3.11. Both v0.3.11 captures with owner-confirmed switch on had no patch or alias events. Source comparison identifies two concrete integration defects: the public WebKit OS allocator replaces guard pages with fixed mmap calls after reserving the JIT region, which discarded the entire origin in the old tracker; its separated W/X heap creates a shared alias before applying final RX/RW protections, which the old tracker rejected. These mechanisms are reproduced in a host regression test. The exact installed firmware path remains unverified.
+
+Corrected partial origin removal and deferred alias readiness until successful complete host protection changes. Concurrent, failed, partial or unmap-overlapped changes invalidate rather than re-arm the pair. Only known shared origins, RX execution view, RW non-executable write view, and existing approved branch/return encodings are eligible. No new permissions or direct private-copy patch. Added selected/effective toggle, origin/candidate/activation and bounded missed-PC host mapping evidence to existing export.
+
+Local JIT lifecycle / shared mapping / CAS test and 12 offline reporter tests passed. Full CI and device result pending.
+
+**Next action:** after signed APK verification, install over v0.3.11, leave new toggle and Performance logging enabled, restart, run one marked Tiny Town trial and export once. Verify effective toggle, shared alias candidate, protection activation, patch milestones and matched hot-PC VMA evidence; compare trap rate and frame delivery. If no eligible patch remains, use recorded mapping evidence rather than guess.
+
 ## v0.3.11 targeted JIT PAuth experiment
 
 Active work: `work/v0.3.11-jit-pauth`. Based on v0.3.10; the v0.3.9 speculative memory changes stay reverted. Private S20 v0.3.10 trace: WebKit main actor 126 retained 11,888 sampled address-PAuth attempts (96.66% of selected instructions, ~48.7M extrapolated attempts), including 5,807 RETAB samples; 411 FJCVTZS samples. The main thread used ~83.4 CPU seconds in 108.64 seconds, ~62 seconds kernel and ~21.4 user. Hot PCs outside the shared cache suggest dynamically generated code, but JIT provenance was not recorded. See [experiment scope](docs/v0.3.11-jit-pauth.md).

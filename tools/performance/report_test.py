@@ -26,6 +26,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("1 retained verified alias enrollments", report)
         self.assertNotIn("invalid rows", report)
 
+    def test_jit_lifecycle(self):
+        report = self.summarize([
+            (2, 95, 10, 10, 11, 1, 1, 4),
+            (2, 95, 11, 11, 11, 0x313000000, 0x10000, 1),
+            (2, 95, 12, 12, 11, 0x313004000, 0x8000, 2 | (7 << 8) | (7 << 12)),
+            (2, 95, 13, 13, 11, 1, 3, 3),
+            (2, 95, 14, 14, 11, 0x313004100, 1, 6 | (2 << 8)),
+            (2, 95, 15, 15, 11, 0x313004000, 0x8000, 9 | (5 << 8) | (1 << 11)),
+        ], schema=2)
+        self.assertIn("requested=1, effective=1", report)
+        self.assertIn("origins=1, shared candidates=1, protection activations=1", report)
+        self.assertIn("tracker state 2", report)
+        self.assertIn("prot=5, shared=True", report)
+
     def test_isa_samples_distinguish_class_thread_and_unknown(self):
         report = self.summarize([
             (6, 41, 1, 1, 11, 1, 5, 0),
@@ -201,3 +215,4 @@ class ReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

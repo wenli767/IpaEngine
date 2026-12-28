@@ -207,3 +207,6 @@ Sample rates and CPU cost extrapolations are estimates; inspect loss footers.
 The extra sampling's S20 overhead is not measured yet.
 
 Event 94 (guest partition): a positive A is the cumulative successful JIT authenticated branch/return replacement count (first and power-of-two milestones); B/C are original/replacement words. A=0, B=1, C=alias length records successful shared-alias enrollment. Absence is not proof that there were no JIT sites.
+
+
+Event 95 (guest partition; v0.3.12): C low byte indicates lifecycle event: 1 origin added (A/B base/length), 2 shared candidate (A/B source/length, C bits 8–11 source protection, 12–15 alias protection), 3 post-protection readiness count (A count, B protection), 4 first selected ISA sample startup state (A requested, B effective), 6 sampled miss milestones (A PC, B cumulative sampled misses, C bits 8+ tracker state: 0 untracked, 1 origin, 2 candidate not ready, 3 ready), 7/8 failed origin/candidate enrollment, 9 actual host VMA covering a missed PC (A/B base/length, C bits 8–10 protection and bit 11 shared), 10 unavailable host VMA (A PC, B scanned bytes). Read-only VMA lookup is limited to the first seven power-of-two sampled misses per process, with a 1 MiB scan cap and no pathname collection. The device report also records the selected preference. Event 94 remains backward-compatible.

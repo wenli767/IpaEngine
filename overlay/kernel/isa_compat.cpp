@@ -5,6 +5,7 @@
 #include "jit_pauth.h"
 
 #include <asm/sigcontext.h>
+#include <fcntl.h>
 #include <sys/auxv.h>
 #include <sys/random.h>
 #include <sys/uio.h>
@@ -22,6 +23,7 @@
 #include "loader.h"
 #include "lock.h"
 #include "log.h"
+#include "maps_reader.h"
 #include "old_cpu.h"
 #include "pacga.h"
 #include "plain_forms.h"
@@ -118,17 +120,57 @@ bool generic_pac(mcontext_t& m, unsigned rm, unsigned rn, unsigned rd) {
 plain_forms::CodeRanges g_ranges;
 Lock g_ranges_lock;
 jit_pauth::Table g_jit;
-bool g_jit_enabled = false;
+bool g_jit_enabled = false, g_jit_requested = false;
+bool g_jit_reported = false;
+uint64_t g_jit_miss_samples = 0;
 uint64_t g_jit_patches = 0;
+
+// Bounded read-only VMA evidence on the first few sampled misses. Use the
+// existing stack-only text parser, no map locks or dynamic allocation, no paths.
+void observe_jit_vma(uint64_t pc) {
+  const int saved = errno;
+  const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  uint64_t bytes = 0;
+  bool found = false;
+  if (fd >= 0) {
+    memobj::MapsReader reader(pc, vm::kGuestLo, vm::guest_hi());
+    char chunk[4096];
+    while (bytes < (1u << 20)) {
+      const ssize_t n = read(fd, chunk, sizeof chunk);
+      if (n <= 0) break;
+      bytes += static_cast<uint64_t>(n);
+      if (reader.take(chunk, static_cast<size_t>(n))) {
+        if (reader.lo <= pc && pc < reader.hi) {
+          performance::mark(95, reader.lo, reader.hi - reader.lo,
+                            9 | (reader.prot << 8) | (reader.shared ? (1u << 11) : 0));
+          found = true;
+        }
+        break;
+      }
+    }
+    close(fd);
+  }
+  if (!found) performance::mark(95, pc, bytes, 10);
+  errno = saved;
+}
 
 // Only previously recorded shared MAP_JIT aliases are eligible. Never use
 // write_code(), whose private-copy fallback would sever the JIT alias.
-bool patch_jit_branch(uint64_t pc, uint32_t insn) {
+bool patch_jit_branch(uint64_t pc, uint32_t insn, bool sampled, bool* probe) {
   const uint32_t plain = jit_pauth::replacement(insn);
   if (!plain) return false;
   Hold hold(g_ranges_lock);
   const uint64_t dst = g_jit.alias(pc);
-  if (!dst || !vm::range_in_guest(dst, 4) || !vm::range_in_guest(pc, 4)) return false;
+  if (!dst || !vm::range_in_guest(dst, 4) || !vm::range_in_guest(pc, 4)) {
+    if (sampled) {
+      ++g_jit_miss_samples;
+      if ((g_jit_miss_samples & (g_jit_miss_samples - 1)) == 0) {
+        performance::mark(95, pc, g_jit_miss_samples, 6 | (g_jit.state(pc) << 8));
+        if (g_jit_miss_samples <= 64) *probe = true;
+      }
+    }
+    return false;
+  }
   auto* rw = reinterpret_cast<uint32_t*>(dst);
   const auto* rx = reinterpret_cast<const uint32_t*>(pc);
   // A JIT or another trap handler may have changed the instruction.
@@ -332,7 +374,8 @@ void init() {
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
   const char* jit = getenv("IPA_JIT_PAUTH");
-  g_jit_enabled = g_address_pac && jit && strcmp(jit, "1") == 0;
+  g_jit_requested = jit && strcmp(jit, "1") == 0;
+  g_jit_enabled = g_address_pac && g_jit_requested;
   g_generic_pac = !(hwcap & HWCAP_PACG);
   g_rcpc = !(hwcap & HWCAP_LRCPC);
   g_sha3 = !(hwcap & HWCAP_SHA3);
@@ -364,7 +407,8 @@ static uint64_t host_frequency() {
 void note_jit(uint64_t addr, uint64_t len) {
   if (!g_jit_enabled) return;
   Hold hold(g_ranges_lock);
-  g_jit.added(addr, len);
+  const bool added = g_jit.added(addr, len);
+  performance::mark(95, addr, len, added ? 1 : 7);
 }
 uint64_t jit_origin(uint64_t src, uint64_t len) {
   if (!g_jit_enabled) return 0;
@@ -375,18 +419,25 @@ void note_jit_alias(uint64_t token, uint64_t src, uint64_t dst, uint64_t len,
                     int src_prot, int dst_prot) {
   if (!g_jit_enabled || !token) return;
   Hold hold(g_ranges_lock);
-  if (g_jit.shared_alias(token, src, dst, len, src_prot, dst_prot))
-    performance::mark(94, 0, 1, len);
+  const bool added = g_jit.shared_alias(token, src, dst, len, src_prot, dst_prot);
+  performance::mark(95, src, len, (added ? 2 : 8) | (src_prot << 8) | (dst_prot << 12));
+  if (added && g_jit.alias(src)) performance::mark(94, 0, 1, len);
 }
 void jit_unmap(uint64_t addr, uint64_t len) {
   if (!g_jit_enabled) return;
   Hold hold(g_ranges_lock);
   g_jit.forget(addr, len);
 }
-void jit_protect(uint64_t addr, uint64_t len, int prot) {
-  if (!g_jit_enabled) return;
+uint64_t jit_protect_begin(uint64_t addr, uint64_t len) {
+  if (!g_jit_enabled) return 0;
   Hold hold(g_ranges_lock);
-  g_jit.protect(addr, len, prot);
+  return g_jit.begin_protect(addr, len);
+}
+void jit_protect_end(uint64_t ticket, int prot, bool success) {
+  if (!g_jit_enabled || !ticket) return;
+  Hold hold(g_ranges_lock);
+  const unsigned activated = g_jit.end_protect(ticket, prot, success);
+  if (activated) performance::mark(95, activated, prot, 3);
 }
 
 void note_image(uint64_t header, uint64_t len) {
@@ -405,7 +456,7 @@ void forget(uint64_t addr, uint64_t len) {
   g_ranges.forget(addr, addr + len);
 }
 
-void reset_after_fork() { new (&g_ranges_lock) Lock(); g_jit = {}; g_jit_patches = 0; loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
+void reset_after_fork() { new (&g_ranges_lock) Lock(); g_jit = {}; g_jit_patches = 0; g_jit_miss_samples = 0; g_jit_reported = false; loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
 
 void forget_all() {
   reset_after_fork();
@@ -418,6 +469,13 @@ bool emulate(ucontext_t* uc) {
   uint32_t insn;
   memcpy(&insn, reinterpret_cast<void*>(m.pc), sizeof insn);
   performance::IsaSample isa_sample(m.pc, insn);
+  if (isa_sample.started) {
+    Hold hold(g_ranges_lock);
+    if (!g_jit_reported) {
+      g_jit_reported = true;
+      performance::mark(95, g_jit_requested, g_jit_enabled, 4);
+    }
+  }
   // Before the feature flags: a host that has all of JSCVT, PAuth and RCpc still traps these.
   const uint32_t op = insn & 0xffffffe0u;
   if (op == 0xd53be020u) {  // mrs xN, CNTPCT_EL0
@@ -467,7 +525,11 @@ bool emulate(ucontext_t* uc) {
   if (g_address_pac) {
     const uint64_t pc = m.pc;
     if (address_pac(m, insn)) {
-      if (g_jit_enabled) patch_jit_branch(pc, insn);
+      if (g_jit_enabled) {
+        bool probe = false;
+        patch_jit_branch(pc, insn, isa_sample.started != 0, &probe);
+        if (probe) observe_jit_vma(pc);
+      }
       return true;
     }
     if (g_jit_enabled && jit_rewritten_meanwhile(pc, insn)) return true;
