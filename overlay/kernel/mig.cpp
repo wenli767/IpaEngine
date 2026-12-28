@@ -1012,8 +1012,9 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
     case gen::MIG_mach_vm_protect:
       // address, size, set_maximum, new_protection
       n = r.simple(arg<int32_t>(rq, 16)
-                       ? ((kind == Kobj::kTask &&
-                           static_cast<int>(rq.kobj_data) == ipc::current_task())
+                       ? ((!isa_compat::jit_maximum_enabled() ||
+                           (kind == Kobj::kTask &&
+                            static_cast<int>(rq.kobj_data) == ipc::current_task()))
                           ? isa_compat::jit_maximum_protect(arg<uint64_t>(rq, 0),
                               arg<uint64_t>(rq, 8), arg<int32_t>(rq, 20) & 7)
                           : KERN_INVALID_ARGUMENT)
