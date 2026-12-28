@@ -341,7 +341,6 @@ final class Kernel {
                     .directory(home)
                     .redirectErrorStream(true)
                     .redirectOutput(logging ? new File(home, "ikernel.log") : RuntimeLogging.DISCARD);
-            if (!logging) launcher.environment().put(RuntimeLogging.QUIET_ENV, "1");
             PerformanceCapture.enrollGuest(c, launcher);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
                     cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
