@@ -5,6 +5,8 @@
 #include "jit_pauth.h"
 
 #include <asm/sigcontext.h>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/auxv.h>
 #include <sys/random.h>
 #include <sys/uio.h>
@@ -20,6 +22,8 @@
 #include <new>
 
 #include "loader.h"
+#include "lazy.h"
+#include "memobj.h"
 #include "lock.h"
 #include "log.h"
 #include "old_cpu.h"
@@ -122,6 +126,37 @@ bool g_jit_enabled = false, g_jit_requested = false;
 bool g_jit_reported = false;
 uint64_t g_jit_miss_samples = 0;
 uint64_t g_jit_patches = 0;
+std::atomic<uint64_t> g_jit_max_events{0};
+
+// This is used only from ordinary Mach VM calls, never the ISA signal handler.
+// Query host VMAs rather than memobj::region(), which can synthesize current
+// rights for noted anonymous regions. Require whole-view shared backing.
+bool read_jit_view(uint64_t addr, uint64_t len, memobj::Region* out) {
+  if (!len || addr > UINT64_MAX - len) return false;
+  const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool found = memobj::region_from_maps_fd(fd, addr, out);
+  close(fd);
+  return found && out->lo <= addr && out->hi >= addr + len && out->shared;
+}
+bool same_shared_backing(const jit_pauth::Table::MaxRequest& r,
+                         const memobj::Region& exec, const memobj::Region& write) {
+  if (!exec.shared || !write.shared || !exec.inode || exec.inode != write.inode ||
+      exec.dev != write.dev) return false;
+  return exec.offset + (r.exec - exec.lo) == write.offset + (r.write - write.lo);
+}
+void record_maximum(uint64_t addr, uint64_t len, int tag, int requested,
+                    int current, int old_max, unsigned reason, uint64_t pair_id) {
+  const uint64_t seen = g_jit_max_events.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (seen > 16 && (seen & (seen - 1))) return;
+  const uint64_t code = static_cast<unsigned>(tag) |
+       (static_cast<uint64_t>(requested & 7) << 8) |
+       (static_cast<uint64_t>(current & 7) << 12) |
+       (static_cast<uint64_t>(old_max & 7) << 16) |
+       (static_cast<uint64_t>(reason & 0xff) << 24);
+  performance::mark(95, addr, len, code);
+  performance::mark(95, pair_id, seen, 15 | (static_cast<uint64_t>(reason & 0xff) << 8));
+}
 
 // Only previously recorded shared MAP_JIT aliases are eligible. Never use
 // write_code(), whose private-copy fallback would sever the JIT alias.
@@ -372,10 +407,85 @@ static uint64_t host_frequency() {
   return f;
 }
 
-void note_jit(uint64_t addr, uint64_t len) {
+bool jit_current_allowed(uint64_t addr, uint64_t len, int prot) {
+  if (!g_jit_enabled) return true;
+  Hold hold(g_ranges_lock);
+  return g_jit.current_allowed(addr, len, prot);
+}
+
+bool jit_maximum_at(uint64_t addr, int* max) {
+  if (!g_jit_enabled) return false;
+  Hold hold(g_ranges_lock);
+  return g_jit.maximum_at(addr, max);
+}
+
+// On unrelated/disabled paths preserve pinned iDroid's existing no-op behavior.
+// A matched pair with unverifiable old maximum, host mapping or concurrent
+// mutation must fail rather than claim that maximum protection was enforced.
+int jit_maximum_protect(uint64_t addr, uint64_t size, int requested_max) {
+  if (!g_jit_enabled) return 0;
+  if (!size || addr > UINT64_MAX - size ||
+      addr + size > UINT64_MAX - (vm::kPage - 1)) return 4;
+  const uint64_t begin = vm::round_down(addr);
+  const uint64_t len = vm::round_up(addr + size) - begin;
+  if (!len || !vm::range_in_guest(begin, len)) return 1;
+  jit_pauth::Table::MaxRequest req{};
+  int matched = 0;
+  {
+    Hold hold(g_ranges_lock);
+    matched = g_jit.maximum_request(begin, len, requested_max, &req);
+    if (!matched) g_jit.observe_unmatched_maximum(begin, len);
+  }
+  if (matched == 0) {
+    record_maximum(begin, len, 14, requested_max, 0, 0, 0, 0);
+    return 0;
+  }
+  if (matched < 0) {
+    record_maximum(begin, len, 13, requested_max, 0, 0, 1, 0);
+    return 2;
+  }
+  memobj::Region exec{}, write{};
+  if (!read_jit_view(req.exec, req.len, &exec) ||
+      !read_jit_view(req.write, req.len, &write) ||
+      !same_shared_backing(req, exec, write) ||
+      (req.side == 1 ? exec.prot : write.prot) != req.old_current ||
+      (req.side == 1 ? write.prot : exec.prot) != req.other_current) {
+    record_maximum(begin, len, 13, requested_max, req.old_current, req.old_max, 2, req.id);
+    return 2;
+  }
+  const int current = req.old_current & requested_max;
+  // Never grant permissions; keep the pair unavailable to the ISA handler
+  // across the host call and its verification.
+  JitProtectChange change(begin, len, current);
+  if (mprotect(reinterpret_cast<void*>(begin), len, current) != 0) {
+    record_maximum(begin, len, 13, requested_max, req.old_current, req.old_max, 3, req.id);
+    return 2;
+  }
+  memobj::on_protect(begin, len, current);
+  lazy::after_protect(begin, len, current);
+  memobj::bump_maps_gen(begin, begin + len);
+  // A changed backing, partial transition, or stale pair cannot be armed.
+  memobj::Region after_exec{}, after_write{};
+  const bool verified = read_jit_view(req.exec, req.len, &after_exec) &&
+      read_jit_view(req.write, req.len, &after_write) &&
+      same_shared_backing(req, after_exec, after_write) &&
+      (req.side == 1 ? after_exec.prot : after_write.prot) == current &&
+      (req.side == 1 ? after_write.prot : after_exec.prot) == req.other_current;
+  bool committed = false;
+  if (verified) {
+    Hold hold(g_ranges_lock);
+    committed = g_jit.commit_maximum(req);
+  }
+  change.succeeded = verified && committed;
+  record_maximum(begin, len, change.succeeded ? 12 : 13, requested_max,
+                 current, req.old_max, change.succeeded ? 0 : 4, req.id);
+  return change.succeeded ? 0 : 2;
+}
+
+void note_jit(uint64_t addr, uint64_t len, int guest_prot) {
   if (!g_jit_enabled) return;
   Hold hold(g_ranges_lock);
-  const bool added = g_jit.added(addr, len);
+  const bool added = g_jit.added(addr, len, guest_prot);
   performance::mark(95, addr, len, added ? 1 : 7);
 }
 uint64_t jit_origin(uint64_t src, uint64_t len) {
@@ -424,7 +534,7 @@ void forget(uint64_t addr, uint64_t len) {
   g_ranges.forget(addr, addr + len);
 }
 
-void reset_after_fork() { new (&g_ranges_lock) Lock(); g_jit = {}; g_jit_patches = 0; g_jit_miss_samples = 0; g_jit_reported = false; loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
+void reset_after_fork() { new (&g_ranges_lock) Lock(); g_jit = {}; g_jit_patches = 0; g_jit_miss_samples = 0; g_jit_reported = false; g_jit_max_events.store(0, std::memory_order_relaxed); loader::reset_code_lock(); }  // (the lock may be another thread's, not here)
 
 void forget_all() {
   reset_after_fork();
