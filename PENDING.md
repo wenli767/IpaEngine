@@ -1,6 +1,6 @@
 # IPAEngine fork — current handoff
 
-**Active development is on [work/v0.3.4-gpu-release](https://github.com/wenli767/IpaEngine/tree/work/v0.3.4-gpu-release).** For the current verified status, build and single next action, read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.4-gpu-release/PENDING.md). The older handoff below describes the main branch's historical v0.2.1 planning state, not current working-branch progress. No experimental code is merged here.
+**Development paused at [work/v0.3.12-jit-lifecycle](https://github.com/wenli767/IpaEngine/tree/work/v0.3.12-jit-lifecycle).** For the latest verified build, on-device observations, identified blocker, and next action on resumption, read its [PENDING.md](https://github.com/wenli767/IpaEngine/blob/work/v0.3.12-jit-lifecycle/PENDING.md). The older handoff below describes the main branch's historical v0.2.1 planning state, not current working-branch progress. No experimental code is merged here.
 
 ## Historical main-branch handoff
 
