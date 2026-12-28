@@ -40,6 +40,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("tracker state 2", report)
         self.assertIn("prot=5, shared=True", report)
 
+    def test_jit_maximum_protection_evidence(self):
+        report = self.summarize([
+            (2, 95, 10, 10, 11, 0x313004000, 0x8000,
+             12 | (5 << 8) | (7 << 12) | (7 << 16)),
+            (2, 95, 11, 11, 11, 421, 1, 15),
+            (2, 95, 12, 12, 11, 0x313104000, 0x8000,
+             13 | (3 << 8) | (7 << 12) | (7 << 16) | (2 << 24)),
+        ], schema=2)
+        self.assertIn("JIT maximum #11: applied", report)
+        self.assertIn("requested=5, current=7, previous maximum=7", report)
+        self.assertIn("pair generation 421", report)
+        self.assertIn("JIT maximum #11: rejected", report)
+        self.assertIn("reason=2", report)
+
     def test_isa_samples_distinguish_class_thread_and_unknown(self):
         report = self.summarize([
             (6, 41, 1, 1, 11, 1, 5, 0),
