@@ -136,12 +136,20 @@ struct Table {
         return false;
     return true;
   }
-  bool maximum_at(uint64_t at, int* value) const {
+  bool maximum_at(uint64_t at, int* value, uint64_t* lo = nullptr,
+                  uint64_t* hi = nullptr) const {
     for (const auto& c : ceilings)
       if (c.len && contains(c.base, c.len, at, 1)) {
         if (value) *value = c.max;
+        if (lo) *lo = c.base;
+        if (hi) *hi = c.base + c.len;
         return true;
       }
+    return false;
+  }
+  bool ceiling_overlaps(uint64_t addr, uint64_t len) const {
+    for (const auto& c : ceilings)
+      if (c.len && overlap(addr, len, c.base, c.len)) return true;
     return false;
   }
   // 0: untracked (existing iDroid fallback); 1: eligible; -1: known pair,
@@ -269,7 +277,8 @@ namespace idroid::isa_compat {
 void note_jit(uint64_t addr, uint64_t len, int guest_prot);
 bool jit_current_allowed(uint64_t addr, uint64_t len, int prot);
 int jit_maximum_protect(uint64_t addr, uint64_t len, int requested_max);
-bool jit_maximum_at(uint64_t addr, int* max);
+bool jit_maximum_at(uint64_t addr, int* max, uint64_t* lo = nullptr, uint64_t* hi = nullptr);
+bool jit_ceiling_overlaps(uint64_t addr, uint64_t len);
 uint64_t jit_origin(uint64_t src, uint64_t len);
 void note_jit_alias(uint64_t token, uint64_t src, uint64_t dst, uint64_t len,
                     int src_prot, int dst_prot);
