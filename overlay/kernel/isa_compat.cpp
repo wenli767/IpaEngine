@@ -413,10 +413,15 @@ bool jit_current_allowed(uint64_t addr, uint64_t len, int prot) {
   return g_jit.current_allowed(addr, len, prot);
 }
 
-bool jit_maximum_at(uint64_t addr, int* max) {
+bool jit_maximum_at(uint64_t addr, int* max, uint64_t* lo, uint64_t* hi) {
   if (!g_jit_enabled) return false;
   Hold hold(g_ranges_lock);
-  return g_jit.maximum_at(addr, max);
+  return g_jit.maximum_at(addr, max, lo, hi);
+}
+bool jit_ceiling_overlaps(uint64_t addr, uint64_t len) {
+  if (!g_jit_enabled) return false;
+  Hold hold(g_ranges_lock);
+  return g_jit.ceiling_overlaps(addr, len);
 }
 
 // On unrelated/disabled paths preserve pinned iDroid's existing no-op behavior.
