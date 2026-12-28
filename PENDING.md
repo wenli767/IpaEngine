@@ -1,5 +1,7 @@
 # IPAEngine performance handoff
 
+**Active development:** [v0.3.9 upstream performance handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.9-upstream-performance/PENDING.md). The linked handoff records the v0.3.8 S20 capture and the current backport/build status. The remainder of this file is the historical v0.3.8 handoff.
+
 ## v0.3.8 GPU memory diagnostics
 
 [Download v0.3.8 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52354069924/artifacts/18075850429). Sign in to GitHub and extract the APK from the ZIP. GitHub Actions compiled and verified `0.3.8-test.769995e`, version code `103025`, with the existing experimental package and signing certificate. APK SHA-256 `0104b8fe400b1df02ee347c55aa0f58980a718c59ee1df3a8190fd9a4b8b135a`. Package verification confirmed both the Vulkan shim sampler and the Android surface-pool sampler. The regression suite passed, and the artifact was retrieved successfully. Both measurements still need on-device verification.
