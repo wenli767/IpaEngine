@@ -3,11 +3,17 @@
 """Summarize bounded IpaEngine recorder entries from the ordinary Share logs ZIP."""
 
 import argparse
+from bisect import bisect_left
 from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
 import zipfile
+
+DEVICE_COUNTERS = {1: "GPU clock", 2: "GPU busy window", 3: "GPU mapped memory",
+                   4: "CPU policy clock", 5: "system pressure", 6: "Android UID network"}
+MAIN_CPU_CLASSES = {1: "ISA compatibility", 2: "guest fault", 3: "page rewriting",
+                    18: "firmware store", 20: "all sampled non-fast traps"}
 
 MS = 1_000_000
 SECONDS = 1_000_000_000
@@ -87,29 +93,98 @@ def select_renderers(records):
     return {queue: clients.get(client, (0, 0)) for queue, client in queue_clients.items()}
 
 
-def candidates(by_event, renderers, all_records, coverage, origin):
-    result = []
+def display_matches(by_event, all_records):
+    """Match direct peers by identity, and relay peers by a sustained packet sequence."""
     host_processes = {r[6]: r[5] for r in all_records if r[2] == 60 and r[6]}
-    direct_links = {r[5]: host_processes[r[7]] for r in all_records if r[2] == 85 and r[7] in host_processes}
-    sent = {(r[5], r[6]): r for r in by_event[69] if r[7] == 1}
-    received = {}
-    for r in by_event[80]:
-        host = direct_links.get(r[5])
-        wire_id = (host, r[6])
-        if host and wire_id in sent:
-            received[(r[5], r[6])] = r
-    applied = [r for r in by_event[81] if (r[5], r[6]) in received]
-    if received:
-        result.append(f"Direct relay joins: {len(received)} received and {len(applied)} applied, "
-                      "using peer identity and the frame packet sequence.")
+    peers = {r[5]: r[7] for r in all_records if r[2] == 85 and r[7]}
+    sent = defaultdict(list)
+    for row in by_event[69]:
+        if row[7] == 1:
+            sent[row[6]].append(row)
+
+    direct, inferred = defaultdict(list), defaultdict(list)
+    for received in by_event[80]:
+        generation, sequence = received[5:7]
+        peer = peers.get(generation)
+        if not peer:
+            continue
+        host = host_processes.get(peer)
+        if host is not None:
+            matches = [row for row in sent[sequence] if row[5] == host]
+            if len(matches) == 1:
+                direct[generation].append((matches[0], received))
+        elif len(sent[sequence]) == 1:
+            sender = sent[sequence][0]
+            # The observer can be scheduled after the receiver. Bound inference
+            # to near-simultaneous events without assuming their observed order.
+            if abs(sender[4] - received[3]) <= 10 * MS:
+                inferred[generation].append((sender, received))
+
+    direct_keys = {(sender[5], sender[6]) for matches in direct.values() for sender, _ in matches}
+    claimed = Counter((sender[5], sender[6]) for matches in inferred.values() for sender, _ in matches)
+    linked = {}
+    for generation, matches in inferred.items():
+        if len(matches) < 3 or len({sender[5] for sender, _ in matches}) != 1:
+            continue
+        keys = [(sender[5], sender[6]) for sender, _ in matches]
+        if any(key in direct_keys or claimed[key] != 1 for key in keys):
+            continue
+        if any(b[0][6] <= a[0][6] or b[0][4] < a[0][4] for a, b in zip(matches, matches[1:])):
+            continue
+        if not any(a[0][6] + 1 == b[0][6] == c[0][6] - 1 for a, b, c in zip(matches, matches[1:], matches[2:])):
+            continue
+        linked[generation] = matches
+    return direct, linked
+
+
+def describe_display_matches(by_event, direct, relayed):
+    applied = {(row[5], row[6]): row for row in by_event[81]}
+    out = []
+    for matches, label, evidence in (
+        (direct, "Direct relay joins", "peer identity and frame packet sequence"),
+        (relayed, "Inferred relay joins", "unique frame packet sequences and matching timestamps"),
+    ):
+        if not matches:
+            continue
+        received = [row for group in matches.values() for _, row in group]
+        durations = [(applied[(row[5], row[6])][3] - row[3]) / MS for row in received
+                     if (row[5], row[6]) in applied and applied[(row[5], row[6])][3] >= row[3]]
+        out.append(f"{label}: {len(received)} received and {len(durations)} applied, using {evidence}.")
+        if durations:
+            out.append(f"Matched Android receive-to-apply: {duration_text(durations)}.")
+            if max(durations) >= 50:
+                out.append(f"A matched frame took {max(durations):.1f} ms from Android receive to apply.")
+    return out
+
+
+def candidates(by_event, renderers, coverage, origin, frame_matches):
+    result = []
+    frame_gaps = sorted((a[0][4], b[0][4]) for group in frame_matches
+                        for a, b in zip(group, group[1:])
+                        if b[0][6] == a[0][6] + 1 and b[0][4] - a[0][4] >= 50 * MS)
+    gap_starts = [start for start, _ in frame_gaps]
+
+    def aligns_with_display(span):
+        length, left, right = span
+        if length < 50 * MS:
+            return False
+        tolerance = min(50 * MS, length // 5)
+        i = bisect_left(gap_starts, left[3] - tolerance)
+        while i < len(frame_gaps) and frame_gaps[i][0] <= left[3] + tolerance:
+            if abs(frame_gaps[i][1] - right[3]) <= tolerance:
+                return True
+            i += 1
+        return False
     slots_lost = any(coverage.get(3, {}).get(key, 0) for key in ("missing", "dropped"))
     for queue, (owner, role) in renderers.items():
-        if role != 1:
+        if role not in (1, 6):
             continue
         submissions = sorted((r for r in by_event[63] + by_event[71] if r[5] == queue), key=lambda r: r[3])
         completions = [r for r in by_event[64] if r[5] == queue]
         joined = {r[6] for r in completions}
         spans = [(b[3] - a[3], a, b) for a, b in zip(submissions, submissions[1:])]
+        if role == 6:
+            spans = [span for span in spans if aligns_with_display(span)]
         if len(submissions) >= 5 and spans and not slots_lost and not any(r[5] == queue for r in by_event[66]):
             length, first, second = max(spans, key=lambda pair: pair[0])
             before = [r for r in submissions if r[3] <= first[3]]
@@ -118,9 +193,9 @@ def candidates(by_event, renderers, all_records, coverage, origin):
                 r[6] for r in completions if r[4] < second[3]}
             if length >= 50 * MS and len(before) >= 2 and not pending_then and joined and in_gap:
                 at = (first[3] - origin) / SECONDS
-                result.append(f"Queue {queue} (process #{owner}) had a {length/MS:.1f} ms gap at {at:.2f} s. "
-                              "Observed earlier submissions had completed by the next submission. "
-                              "Investigate upstream production if this coincides with the reported stall.")
+                match = " A matched display frame gap occurred at the same time." if role == 6 else ""
+                result.append(f"Queue {queue} ({ROLES[role]} #{owner}) had a {length/MS:.1f} ms gap at {at:.2f} s. "
+                              f"Observed earlier submissions had completed by the next submission.{match}")
         submitted = {r[6] for r in submissions}
         execution = [(r[8] - r[7], r) for r in completions if r[6] in submitted and 0 < r[7] <= r[8] <= r[4]]
         if execution:
@@ -129,13 +204,141 @@ def candidates(by_event, renderers, all_records, coverage, origin):
                 at = (record[7] - origin) / SECONDS
                 result.append(f"Queue {queue} had a {elapsed/MS:.1f} ms command execution interval at {at:.2f} s. "
                               "Check workload or device contention in that interval.")
-    if applied:
-        elapsed, r = max(((r[3] - received[(r[5], r[6])][3], r) for r in applied), key=lambda pair: pair[0])
-        if elapsed >= 50 * MS:
-            at = (r[3] - origin) / SECONDS
-            result.append(f"A matched frame took {elapsed/MS:.1f} ms from Android receive to apply at {at:.2f} s. "
-                          "Check intended pacing and queue activity around that frame.")
     return result
+
+
+def capture_phases(records):
+    markers = defaultdict(dict)
+    ready = [r[3] for r in records if r[2] == 10]
+    for row in records:
+        if row[2] == 12 and row[6] in (1, 2):
+            markers[row[7]].setdefault(row[6], row[3])
+    for attempt, stages in sorted(markers.items()):
+        if 1 not in stages or (2 in stages and stages[2] < stages[1]):
+            yield attempt, None, None, None, None
+            continue
+        start = stages[1]
+        end = stages.get(2)
+        next_open = min((m[1] for m in markers.values() if m.get(1, 0) > start),
+                        default=records[-1][4])
+        baseline = max((r for r in ready if r < start), default=None) if attempt == 1 else None
+        yield attempt, baseline, start, end if end is not None and end <= next_open else None, next_open
+
+
+def phase_findings(records, origin):
+    out = []
+    frames = [r[3] for r in records if r[2] == 81]
+    queues = [r[3] for r in records if r[2] in (63, 71)]
+    for attempt, baseline, start, end, next_open in capture_phases(records):
+        if start is None:
+            out.append(f"Tiny Town attempt {attempt}: invalid or missing opening marker.")
+            continue
+        if end is None:
+            out.append(f"Tiny Town attempt {attempt}: opening marked at {(start-origin)/SECONDS:.2f} s. "
+                       "No playable marker was recorded.")
+        for label, lo, hi in (("Frenzy before Tiny Town", baseline, start),
+                              ("Tiny Town loading", start, end),
+                              ("Tiny Town after playable", end, next_open)):
+            if lo is None or hi is None or lo >= hi:
+                continue
+            duration = (hi - lo) / SECONDS
+            delivered = sum(lo <= t < hi for t in frames)
+            observed = sum(lo <= t < hi for t in queues)
+            out.append(f"{label} ({attempt}): {(lo-origin)/SECONDS:.2f}–{(hi-origin)/SECONDS:.2f} s, "
+                       f"{duration:.2f} s; {delivered} applied frames, {observed} observed GPU submissions.")
+    return out
+
+
+def device_findings(by_event, all_records):
+    out = []
+    capabilities = {(r[5], r[6]): r[7] for r in all_records if r[2] == 13}
+    if capabilities:
+        for kind, title in DEVICE_COUNTERS.items():
+            values = [available for (item, _), available in capabilities.items() if item == kind]
+            availability = "available" if values and all(values) else "partial" if any(values) else "unavailable"
+            out.append(f"{title} source: {availability}.")
+    hardware = defaultdict(list)
+    for r in by_event[36]:
+        hardware[(r[5], r[6])].append(r)
+    for (kind, index), rows in sorted(hardware.items()):
+        if kind == 1:
+            out.append(f"GPU clocks: {min(r[7] for r in rows)/1e6:.1f}–{max(r[7] for r in rows)/1e6:.1f} MHz "
+                       f"({len(rows)} sampled values).")
+        elif kind == 2:
+            busy = [100 * r[7] / r[8] for r in rows if r[8] > 0]
+            if busy:
+                out.append(f"GPU busy samples (KGSL driver windows): p95 {percentile(busy, .95):.2f}%, "
+                           f"max {max(busy):.2f}% (n={len(busy)}).")
+            else:
+                out.append("GPU busy samples: no nonzero measurement windows.")
+        elif kind == 3:
+            out.append(f"GPU mapped memory: peak {max(r[7] for r in rows)/2**20:.1f} MiB.")
+        elif kind == 4:
+            out.append(f"CPU policy {index} clocks: {min(r[7] for r in rows)/1e3:.0f}–"
+                       f"{max(r[7] for r in rows)/1e3:.0f} MHz.")
+    names = {1: "CPU", 2: "memory", 3: "I/O"}
+    for key, name in names.items():
+        samples = [r for r in by_event[37] if r[5] == key]
+        if len(samples) >= 2 and samples[-1][6] >= samples[0][6]:
+            out.append(f"System {name} pressure: {(samples[-1][6] - samples[0][6])/1000:.2f} ms with tasks stalled "
+                       "between first and last sample.")
+    for event, label in ((34, "process storage"), (35, "Android UID network")):
+        observed = defaultdict(list)
+        for r in by_event[event]:
+            observed[r[5]].append(r)
+        for owner, samples in sorted(observed.items()):
+            if len(samples) < 2:
+                continue
+            read, write = (samples[-1][k] - samples[0][k] for k in (6, 7))
+            if min(read, write) < 0 or (event == 34 and read == write == 0):
+                continue
+            actor = f" #{owner}" if owner else ""
+            out.append(f"{label}{actor}: {read} bytes read/received and {write} bytes written/sent "
+                       "between retained samples.")
+    coverage = by_event[39]
+    if coverage:
+        io = [r for r in coverage if r[5] == 1]
+        out.append(f"Main-thread schedstat samples: {sum(r[7] for r in coverage)}/{sum(r[6] for r in coverage)}; "
+                   f"process storage samples: {sum(r[8] for r in io)}/{sum(r[6] for r in io)} attempted.")
+    sampler = [r[6]/MS for r in by_event[38] if r[6] >= 0]
+    if sampler:
+        out.append(f"Android sampler CPU time per poll: {duration_text(sampler)} (excludes native hook costs).")
+    backlog = by_event[74]
+    if backlog:
+        out.append("GPU ring bytes awaiting consumption/observation: "
+                   f"peak {max(r[6] for r in backlog)}/{max(r[7] for r in backlog)} bytes across sampled queues.")
+    return out
+
+
+def main_thread_findings(by_event, all_records, ticks):
+    out = []
+    roles = {r[5]: r[7] for r in all_records if r[2] == 41}
+    for event, label in ((32, "main-thread CPU"), (33, "main-thread runnable wait")):
+        rows = defaultdict(list)
+        for r in by_event[event]:
+            if roles.get(r[5]) in (1, 5, 6):
+                rows[r[5]].append(r)
+        for owner, samples in sorted(rows.items()):
+            if len(samples) < 2 or (event == 32 and ticks <= 0):
+                continue
+            first, last = samples[0], samples[-1]
+            field = 6 if event == 32 else 7
+            delta = last[field] - first[field]
+            if delta < 0:
+                continue
+            divisor = ticks if event == 32 else SECONDS
+            out.append(f"{ROLES[roles[owner]]} #{owner} {label}: {delta/divisor:.3f} s "
+                       f"over {(last[4]-first[4])/SECONDS:.2f} s.")
+    coverage = defaultdict(lambda: [0, 0])
+    for r in by_event[52]:
+        total = coverage[(r[5], r[6])]
+        total[0] += r[7]
+        total[1] += r[8]
+    for (owner, kind), (count, cpu) in sorted(coverage.items()):
+        category = MAIN_CPU_CLASSES.get(kind) or GUEST_WAITS.get(kind - 10, "unknown")
+        out.append(f"Selected main thread #{owner}, {category}: {cpu/MS:.3f} ms CPU across {count} samples "
+                   "(categories may overlap).")
+    return out
 
 
 def describe(session, window=None):
@@ -209,7 +412,7 @@ def describe(session, window=None):
     for queue, (process, role) in sorted(renderers.items()):
         if role == 1:
             foreground.add(queue)
-        if role not in (1, 5):
+        if role not in (1, 5, 6):
             continue
         submissions = {r[6]: r for r in by_event[63] + by_event[71] if r[5] == queue}
         completions = [r for r in by_event[64] if r[5] == queue]
@@ -219,6 +422,8 @@ def describe(session, window=None):
         published = [r for r in submissions.values() if r[2] == 71]
         publication_delay = [(r[7] - submissions[r[6]][3]) / MS for r in matched
                              if submissions[r[6]][2] == 71 and submissions[r[6]][3] <= r[7] <= r[8] <= r[4]]
+        if role == 6 and not submissions and not completions:
+            continue
         times = sorted(r[3] for r in submissions.values())
         sub_gaps = [(b - a) / MS for a, b in zip(times, times[1:])]
         out.append(f"Queue {queue}, {ROLES[role]} #{process}: {len(submissions)} observed submissions "
@@ -307,7 +512,18 @@ def describe(session, window=None):
     ) if not usable]
     if missing:
         out.append("Evidence missing in this window: " + ", ".join(missing) + ".")
-    findings = candidates(by_event, renderers, all_records, coverage, origin)
+    direct, relayed = display_matches(by_event, all_records)
+    out.extend(describe_display_matches(by_event, direct, relayed))
+    out.extend(phase_findings(all_records, origin))
+    out.extend(device_findings(by_event, all_records))
+    out.extend(main_thread_findings(by_event, all_records, ticks))
+    slow_main = [r for r in records if r[2] == 53]
+    if slow_main:
+        row = max(slow_main, key=lambda r: r[4]-r[3])
+        label = MAIN_CPU_CLASSES.get(row[6]) or GUEST_WAITS.get(row[6] - 10, "unknown")
+        out.append(f"Longest retained sampled main-thread {label}: {(row[4]-row[3])/MS:.2f} ms wall, "
+                   f"{row[7]/MS:.2f} ms CPU at {(row[3]-origin)/SECONDS:.2f} s.")
+    findings = candidates(by_event, renderers, coverage, origin, [*direct.values(), *relayed.values()])
     out.extend(findings)
     if not findings:
         out.append(FAILURE)

@@ -9,7 +9,9 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
@@ -39,8 +41,11 @@ final class PerformanceCapture {
 
     static final int BOOT = 1, REATTACH = 2, STOP = 3, FAILURE = 4, PREPARE = 5, LAUNCH = 6,
             CACHE = 7, GPU_ATTEMPT = 8, APP_OPEN = 9, BOARD_READY = 10, BOOT_OPTIONS = 11,
+            PHASE = 12, CAPABILITY = 13,
             CLOCK = 20, RESOURCES = 21, PROCESS_CPU = 22, THREAD_CPU = 23, PROC_COVERAGE = 24,
-            TOUCH = 25, TOUCH_WRITE = 26, TOUCH_DONE = 27, BITMAP = 28, STORE = 29, PROCESS_MEMORY = 30, INPUT_DROP = 31;
+            TOUCH = 25, TOUCH_WRITE = 26, TOUCH_DONE = 27, BITMAP = 28, STORE = 29, PROCESS_MEMORY = 30, INPUT_DROP = 31,
+            MAIN_CPU = 32, MAIN_SCHED = 33, PROCESS_IO = 34, UID_NETWORK = 35,
+            DEVICE_COUNTER = 36, PRESSURE = 37, SAMPLER = 38, DETAIL_COVERAGE = 39;
 
     private PerformanceCapture() {}
 
@@ -69,11 +74,25 @@ final class PerformanceCapture {
 
     static boolean effective() { return boot != 0; }
 
+    static boolean nextTinyTownOpens(Context c) {
+        return (c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong("phase_sequence", 0) & 1) == 0;
+    }
+
+    static synchronized boolean markTinyTown(Context c) {
+        if (!effective() || !selected(c)) return false;
+        android.content.SharedPreferences prefs = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        long sequence = prefs.getLong("phase_sequence", 0);
+        mark(PHASE, 0, (sequence & 1) == 0 ? 1 : 2, 1 + sequence / 2, 0);
+        prefs.edit().putLong("phase_sequence", sequence + 1).apply();
+        return true;
+    }
+
     private static File directory(Context c) { return new File(c.getFilesDir(), "performance"); }
 
     private static void activeToken(Context c, long token) {
         android.content.SharedPreferences prefs = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
-        if (prefs.getLong("active", 0) != token) prefs.edit().putLong("active", token).commit();
+        if (prefs.getLong("active", 0) != token)
+            prefs.edit().putLong("active", token).remove("phase_sequence").commit();
     }
 
     static synchronized void start(Context c) {
@@ -186,8 +205,11 @@ final class PerformanceCapture {
         long storeBytes = -1;
         boolean denied = false;
         int sample = 0;
+        PerformanceDeviceProbe device = new PerformanceDeviceProbe(token);
         while (boot == token && !Thread.currentThread().isInterrupted()) {
             try {
+                long sampleStart = System.nanoTime();
+                long cpuStart = android.os.Debug.threadCpuTimeNanos();
                 long elapsed = SystemClock.elapsedRealtimeNanos();
                 sampled(token, CLOCK, 0, System.currentTimeMillis(), elapsed, 0);
                 FetchProgress.State store = FetchProgress.read(c);
@@ -198,6 +220,7 @@ final class PerformanceCapture {
                 } else {
                     storeBytes = -1;
                 }
+                device.sample(token);
                 activities.getMemoryInfo(memory);
                 int thermal = Build.VERSION.SDK_INT >= 29 && power != null ? power.getCurrentThermalStatus() : -1;
                 duration(token, RESOURCES, interval, 0, thermal, memory.availMem, memory.lowMemory ? 1 : 0);
@@ -209,7 +232,9 @@ final class PerformanceCapture {
                         sampled(token, PROC_COVERAGE, 0, 0, 0, 1);
                     } else {
                         int owned = 0, measured = 0, errors = 0;
-                        int threadBudget = (sample++ & 3) == 0 ? 8 : 0;
+                        boolean detailed = (sample++ & 3) == 0;
+                        int threadBudget = detailed ? 8 : 0;
+                        int leaderCount = 0, schedCount = 0, ioCount = 0;
                         for (String entry : entries) {
                             if (entry.isEmpty() || entry.charAt(0) < '0' || entry.charAt(0) > '9') continue;
                             String dir = "/proc/" + entry;
@@ -224,6 +249,11 @@ final class PerformanceCapture {
                                     sampled(token, PROCESS_CPU, id, stat.ticks, stat.faults, role);
                                     sampled(token, PROCESS_MEMORY, id, stat.rss, stat.minorFaults, stat.majorFaults);
                                     ++measured;
+                                    if ((role != 0 || pid == android.os.Process.myPid()) && leaderCount < 64) {
+                                        ++leaderCount;
+                                        if (sampleLeader(token, dir, id, stat)) ++schedCount;
+                                        if (detailed && sampleIo(token, dir, id)) ++ioCount;
+                                    }
                                     if (role == 2 && threadBudget > 0) {
                                         threads(token, dir, id);
                                         --threadBudget;
@@ -234,8 +264,12 @@ final class PerformanceCapture {
                             }
                         }
                         sampled(token, PROC_COVERAGE, 0, owned, measured, errors);
+                        sampled(token, DETAIL_COVERAGE, detailed ? 1 : 0, leaderCount, schedCount, ioCount);
                     }
                 }
+                long cpuEnd = android.os.Debug.threadCpuTimeNanos();
+                duration(token, SAMPLER, sampleStart, 0,
+                        cpuStart >= 0 && cpuEnd >= cpuStart ? cpuEnd - cpuStart : -1, 0, 0);
                 Thread.sleep(1000);
             } catch (InterruptedException e) {
                 return;
@@ -246,7 +280,7 @@ final class PerformanceCapture {
         }
     }
 
-    private static void sampled(long token, int event, long source, long a, long b, long c) {
+    static void sampled(long token, int event, long source, long a, long b, long c) {
         if (boot != token) return;
         long now = System.nanoTime();
         record(token, event, now, now, source, a, b, c);
@@ -288,8 +322,43 @@ final class PerformanceCapture {
         }
     }
 
+    private static boolean sampleLeader(long token, String dir, long owner, ProcStat processStat) {
+        // /proc/pid/stat is group CPU time. /proc/pid/task/pid/stat is only its leader.
+        String task = dir + "/task/" + new File(dir).getName();
+        try {
+            ProcStat thread = new ProcStat(task);
+            if (thread.start != processStat.start) return false;
+            sampled(token, MAIN_CPU, owner, thread.ticks, thread.state, thread.cpu);
+            String[] sched = EngineUsage.line(task + "/schedstat").trim().split("\\s+");
+            if (sched.length < 3) return false;
+            long running = Long.parseLong(sched[0]), queued = Long.parseLong(sched[1]);
+            long slices = Long.parseLong(sched[2]);
+            if (running < 0 || queued < 0 || slices < 0 || (running == 0 && slices == 0)) return false;
+            sampled(token, MAIN_SCHED, owner, running, queued, slices);
+            return true;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static boolean sampleIo(long token, String dir, long owner) {
+        long read = -1, written = -1;
+        try (BufferedReader in = new BufferedReader(new FileReader(dir + "/io"))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                if (line.startsWith("read_bytes:")) read = Long.parseLong(line.substring(11).trim());
+                if (line.startsWith("write_bytes:")) written = Long.parseLong(line.substring(12).trim());
+            }
+            if (read < 0 || written < 0) return false;
+            sampled(token, PROCESS_IO, owner, read, written, 0);
+            return true;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private static final class ProcStat {
-        final long start, ticks, faults, minorFaults, majorFaults, rss;
+        final long start, ticks, faults, minorFaults, majorFaults, rss, state, cpu;
         ProcStat(String dir) throws IOException {
             String line = EngineUsage.line(dir + "/stat");
             int end = line.lastIndexOf(')');
@@ -302,6 +371,8 @@ final class PerformanceCapture {
             majorFaults = Long.parseLong(fields[9]);
             faults = minorFaults + majorFaults;
             rss = Long.parseLong(fields[21]);
+            state = fields[0].charAt(0);
+            cpu = fields.length > 36 ? Long.parseLong(fields[36]) : -1;
         }
     }
 
@@ -379,16 +450,16 @@ final class PerformanceCapture {
 
     private static boolean validEvent(int partition, long event) {
         switch (partition) {
-            case 0: return event >= 1 && event <= 11;
+            case 0: return event >= 1 && event <= 13;
             case 1: return event >= 20 && event <= 31;
-            case 2: return event >= 40 && event <= 51;
+            case 2: return event >= 40 && event <= 53;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46
-                    || event == 51 || event == 64 || event == 68;
+                    || event == 51 || event == 53 || event == 64 || event == 68;
             case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
                     || event == 62 || event == 70 || event == 85;
-            case 7: return event == 87;
+            case 7: return event == 87 || (event >= 32 && event <= 39);
             default: return false;
         }
     }

@@ -1,5 +1,7 @@
 # IPAEngine performance handoff
 
+**v0.3.7 diagnostics:** The signed test is intended to cover regular Frenzy use, Tiny Town loading and gameplay in one export. Verify the build and watch for CPU, GPU, scheduler, resource and marker availability on the S20. No new on-device result yet.
+
 ## v0.3.6 logging experiment
 
 [Download v0.3.6 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52246704555/artifacts/18030082251). Sign in to GitHub and extract the APK from the ZIP. Build `0.3.6-test.a7508c1`, version code `103021`, uses the existing experimental package and signing certificate. GitHub Actions verified the APK signature, bundled GPU host and package. APK SHA-256 `5dc51d7ce4f79666cd06a4ad5a124e5886d97e75adb1bfbc8d10611d3fa81de9`. The **Logging** switch applies after stopping IpaEngine and reopening the app. No on-device result yet.

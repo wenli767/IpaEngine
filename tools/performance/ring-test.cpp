@@ -99,6 +99,22 @@ int main() {
   assert(waitpid(child, &status, 0) == child && status == 0);
   assert(ring->cursor[IPA_GUEST] == 4);
 
+  // A marked load and main-thread evidence must survive the unrelated GPU wrap.
+  const auto phase_begin = ipa_perf_now();
+  ipa_perf_write(ring, IPA_META, 12, phase_begin, phase_begin, 0, 1, 1, 0);
+  idroid::performance::foreground = "/AppProduction";
+  idroid::performance::exec("/AppProduction");
+  assert(idroid::performance::main_thread);
+  const auto cpu = ipa_perf_clock(CLOCK_THREAD_CPUTIME_ID);
+  assert(cpu);
+  idroid::performance::main_cpu_span(11, phase_begin, phase_begin + 20000000, cpu);
+  const auto phase_end = phase_begin + 2000000000;
+  idroid::performance::main_cpu_span(11, phase_end, phase_end, cpu);
+  ipa_perf_write(ring, IPA_META, 12, phase_end, phase_end, 0, 2, 1, 0);
+  assert(ring->cursor[IPA_GUEST] == 5);
+  assert(ring->cursor[IPA_INCIDENT] == 1);
+
+
   // Model a five-minute S20 run with 9 million raw guest attempts and a
   // busy GPU tail. Identity and slow-stage summaries survive independently.
   auto* identity = reinterpret_cast<ipa_perf_record*>(reinterpret_cast<char*>(ring) +
@@ -129,6 +145,10 @@ int main() {
   assert(ring->cursor[IPA_IDENTITY] == mappings + 3);
   assert(identity[mappings].event == 60 && identity[mappings + 2].event == 62);
   assert(identity[mappings + 2].source == 19);
+  assert(meta[1].event == 12 && meta[1].a == 1 && meta[1].b == 1);
+  assert(meta[2].event == 12 && meta[2].a == 2 && meta[2].b == 1);
+  assert(meta[2].begin - meta[1].begin == 2000000000);
+
 
   char old[128];
   snprintf(old, sizeof old, "%s.old", path);

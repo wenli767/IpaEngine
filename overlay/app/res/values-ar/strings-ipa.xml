@@ -109,4 +109,8 @@
     <string name="ipa_runtime_logging_disabled">فعّل التسجيل في الإعدادات لتسجيل السجلات أو مشاركتها.</string>
     <string name="ipa_performance_logging">تسجيل الأداء</string>
     <string name="ipa_performance_logging_detail">يسجّل توقيتات الأداء عند بدء iOS التالي. تتضمنها مشاركة السجلات عند تفعيل الخيار. يؤدي إيقافه إلى استبعادها من المشاركة فورًا وإيقاف التسجيل عند إعادة التشغيل التالية.</string>
+    <string name="ipa_mark_opening">علامة الفتح</string>
+    <string name="ipa_mark_playable">علامة الجاهزية</string>
+    <string name="ipa_mark_opening_a11y">سجّل فتح Tiny Town</string>
+    <string name="ipa_mark_playable_a11y">سجّل جاهزية Tiny Town للعب</string>
 </resources>

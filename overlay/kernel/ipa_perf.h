@@ -34,14 +34,16 @@ struct ipa_perf_header {
   uint64_t cursor[8], lost[8];
   uint64_t producer_sequence;
   uint64_t identities[768];
-  uint64_t limits[32];
+  uint64_t limits[33];
 };
 
-static inline uint64_t ipa_perf_now(void) {
+static inline uint64_t ipa_perf_clock(clockid_t clock) {
   struct timespec ts;
-  return clock_gettime(CLOCK_MONOTONIC, &ts) == 0
+  return clock_gettime(clock, &ts) == 0
       ? (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec : 0;
 }
+
+static inline uint64_t ipa_perf_now(void) { return ipa_perf_clock(CLOCK_MONOTONIC); }
 
 static inline struct ipa_perf_header* ipa_perf_open(const char* path, uint64_t boot) {
   if (!path || !boot) return NULL;

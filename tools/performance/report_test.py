@@ -34,6 +34,44 @@ class ReportTest(unittest.TestCase):
         self.assertIn("67.0 ms from Android receive to apply", report)
         self.assertNotIn("renderer unverified", report)
 
+    def test_relay_peer_has_distinct_process_identity(self):
+        rows = [(6, 60, 2, 2, 22, 43, 0, 0), (6, 85, 5, 5, 33, 0, 44, 0)]
+        for seq, at in enumerate((100, 116, 132), 1):
+            rows.extend([
+                (3, 69, at, at, 22, seq, 1, 0),
+                (4, 80, at + 1, at + 1, 33, seq, 0, 0),
+                (4, 81, at + 2, at + 2, 33, seq, 0, 0),
+            ])
+        report = self.summarize(rows, schema=2)
+        self.assertIn("Inferred relay joins: 3 received and 3 applied", report)
+        self.assertNotIn("Direct relay joins", report)
+        rows.append((3, 69, 116, 116, 23, 2, 1, 0))
+        self.assertNotIn("Inferred relay joins", self.summarize(rows, schema=2))
+
+    def test_compositor_queue_is_visible_with_separate_role(self):
+        rows = [(6, 41, 1, 1, 11, 1, 6, 0), (6, 61, 2, 2, 23, 22, 11, 0),
+                (6, 62, 3, 3, 24, 23, 22, 0)]
+        for seq, at in enumerate((5, 20, 35, 235, 250, 265), 1):
+            rows.extend([
+                (3, 71, at, at, 24, seq, 0, 0),
+                (3, 64, at + 4, at + 4, 24, seq, (at + 1) * MS, (at + 3) * MS),
+            ])
+        report = self.summarize(rows, schema=2)
+        self.assertIn("Queue 24, compositor or board #11: 6 observed submissions", report)
+        self.assertNotIn("had a 200.0 ms gap", report)
+        self.assertIn("Selected renderer unverified", report)
+        rows.extend([
+            (6, 60, 2, 2, 22, 43, 0, 0),
+            (6, 85, 5, 5, 33, 0, 43, 0),
+            (3, 69, 37, 37, 22, 1, 1, 0),
+            (3, 69, 236, 236, 22, 2, 1, 0),
+            (4, 80, 38, 38, 33, 1, 0, 0),
+            (4, 80, 237, 237, 33, 2, 0, 0),
+        ])
+        report = self.summarize(rows, schema=2)
+        self.assertIn("Queue 24 (compositor or board #11) had a 200.0 ms gap", report)
+        self.assertIn("A matched display frame gap", report)
+
     def test_schema_two_joins_protected_mappings_to_rolling_tail(self):
         report = self.summarize([
             (6, 41, 1, 1, 11, 1, 1, 0),
@@ -48,6 +86,45 @@ class ReportTest(unittest.TestCase):
         self.assertIn("page rewrite: 200 samples, max 4.00 ms", report)
         self.assertIn("maximum inter-event gap 400.00 ms", report)
         self.assertNotIn("Snapshot incomplete", report)
+
+    def test_diagnostic_phase_markers_and_available_hardware(self):
+        report = self.summarize([
+            (0, 10, 50, 50, 0, 0, 0, 0),
+            (0, 13, 60, 60, 1, 0, 1, 0),
+            (0, 13, 60, 60, 2, 0, 0, 0),
+            (0, 12, 1000, 1000, 0, 1, 1, 0),
+            (4, 81, 1500, 1500, 1, 1, 0, 0),
+            (0, 12, 3500, 3500, 0, 2, 1, 0),
+            (7, 36, 3800, 3800, 1, 0, 305000000, 0),
+            (0, 12, 4000, 4000, 0, 1, 2, 0),
+        ], schema=2)
+        self.assertIn("Tiny Town loading (1): 1.00–3.50 s, 2.50 s; 1 applied frames", report)
+        self.assertIn("No playable marker was recorded", report)
+        self.assertIn("GPU busy window source: unavailable", report)
+        self.assertIn("GPU clocks: 305.0–305.0 MHz", report)
+        self.assertNotIn("GPU busy samples", report)
+
+    def test_thread_io_and_gpu_queue_are_distinct(self):
+        report = self.summarize([
+            (6, 41, 2, 2, 11, 1, 1, 0),
+            (7, 32, 100, 100, 11, 10, 0, 4),
+            (7, 33, 100, 100, 11, 1000000, 1000000, 1),
+            (7, 34, 100, 100, 11, 400, 700, 0),
+            (0, 13, 100, 100, 2, 0, 1, 0),
+            (7, 36, 110, 110, 2, 0, 25, 100),
+            (2, 52, 150, 350, 11, 20, 6, 15 * MS),
+            (5, 53, 400, 450, 11, 11, 2 * MS, 1),
+            (3, 74, 500, 500, 30, 170, 13, 0),
+            (7, 32, 1100, 1100, 11, 87, 0, 7),
+            (7, 33, 1100, 1100, 11, 771000000, 31000000, 9),
+            (7, 34, 1100, 1100, 11, 1600, 800, 0),
+        ], schema=2)
+        self.assertIn("main-thread CPU: 0.770 s", report)
+        self.assertIn("main-thread runnable wait: 0.030 s", report)
+        self.assertIn("Mach IPC: 50.00 ms wall, 2.00 ms CPU", report)
+        self.assertIn("process storage #11: 1200 bytes read/received", report)
+        self.assertIn("GPU busy samples (KGSL driver windows): p95 25.00%", report)
+        self.assertIn("peak 170/13 bytes across sampled queues", report)
 
     def test_missing_peer_does_not_claim_renderer_or_content_cadence(self):
         report = self.summarize([

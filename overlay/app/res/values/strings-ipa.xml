@@ -129,4 +129,8 @@
     <string name="ipa_runtime_logging_disabled">Turn on Logging in Settings to record or share logs.</string>
     <string name="ipa_performance_logging">Performance logging</string>
     <string name="ipa_performance_logging_detail">Record performance timings from the next iOS start. Share logs includes them while this switch is on. Turning it off hides them from exports immediately and stops recording at the next restart.</string>
+    <string name="ipa_mark_opening">Mark opening</string>
+    <string name="ipa_mark_playable">Mark playable</string>
+    <string name="ipa_mark_opening_a11y">Mark Tiny Town opening</string>
+    <string name="ipa_mark_playable_a11y">Mark Tiny Town playable</string>
 </resources>

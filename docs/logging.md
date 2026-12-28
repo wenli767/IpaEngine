@@ -116,3 +116,37 @@ Driver readiness and firmware extraction checks can use temporary startup
 output. IpaEngine discards that output after the check. Android can still generate
 system diagnostics, and logcat filtering in IpaEngine's processes depends on
 Android's process-level logging API.
+
+
+## Comprehensive capture and Tiny Town markers in v0.3.7 experimental
+
+Enable **Logging** and **Performance logging**, stop IpaEngine, and open Frenzy
+again. Use the ordinary screens first. When the recorder attaches, a small
+button appears inside the app panel. Tap **Mark opening** just before opening
+Tiny Town. Tap **Mark playable** once you can move. Keep playing briefly and
+use **Settings → Share logs**. Both timestamps and the continuous baseline share
+the same monotonic clock, one boot, one 32 MiB recorder and one ordinary ZIP.
+The markers report what the tester sees and do not inspect Frenzy's internal
+state. A missing playable tap stays missing. Each additional pair has its own
+attempt number.
+
+The broad sampler uses existing bounded buffers and one background worker.
+The event layout remains compatible with schema 2. An updated desktop reporter
+reads v0.3.5/0.3.6 captures as well as these additional events:
+
+| Events | Additional evidence |
+|---|---|
+| 12–13 | Opening/playable with attempt number, and device-counter availability snapshots or loss. |
+| 32–34 | Owned-process main-thread ticks, state and last CPU; cumulative schedstat when available; process physical storage bytes. Schedstat may be disabled by the device even when its file exists. |
+| 35–39 | Android UID traffic (shared across processes); GPU clock, KGSL busy/total window and mapped memory plus CPU policy clock where readable; CPU/memory/I/O pressure; sampler CPU cost and main-thread/I/O coverage. A denied or unsupported source is reported separately from a valid zero. |
+| 52–53 | Sampled selected-app main-thread time in compatibility, fault and syscall categories, plus reserved slow main-thread samples. CPU time uses the thread clock and is separate from wall time. The broad trap sample excludes fast time traps and may overlap other categories. These samples do not give exclusive time for every guest or host function. |
+| 74 | Submit-ring bytes waiting for consumption and completion-ring bytes waiting for host observation, at observed queue activity. Missing samples do not establish an idle queue. |
+
+Regular input, GPU command, wait, frame, temperature, memory and lazy-store
+measurements continue. Anonymous process and frame identities are kept through
+the capture. The report separates the marked phases and retains availability
+and loss information. Physically measured GPU busy time requires readable
+driver counters. The build does not capture proprietary in-app call stacks,
+Mach IPC destination identities, app payloads, visible pixel updates, or
+device-wide kernel traces outside Android's app permissions. GPU command
+duration and ring depth remain available when hardware counters are denied.

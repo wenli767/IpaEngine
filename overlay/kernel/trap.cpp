@@ -69,6 +69,7 @@ static void call(ucontext_t* uc) {
     x[0] = commpage::absolute_time();
     return;
   }
+  performance::MainTrapCpu main_cpu;
   if (num == 0x80000000ull) {  // platform call
     switch (static_cast<uint32_t>(x[3])) {
       case 2:  // set cthread: the guest's TPIDRRO_EL0, which its code reads from x18

@@ -199,6 +199,7 @@ public final class MainActivity extends Activity {
     private boolean watch;
     private boolean mac;
     private android.widget.FrameLayout macRoot;
+    private android.widget.Button performanceMarker;
     private int lastDensityDpi;
     private MacControls macControls;
     private MacExternalDisplay macExternal;
@@ -443,6 +444,27 @@ public final class MainActivity extends Activity {
                     ? (android.widget.FrameLayout) content : root;
             pad = new NumberPad(this, () -> link);
             host.addView(pad);
+        }
+        if (device == Device.PHONE && appMode(device)) {
+            performanceMarker = new android.widget.Button(this);
+            performanceMarker.setTextSize(12);
+            performanceMarker.setAllCaps(false);
+            float markerDensity = getResources().getDisplayMetrics().density;
+            performanceMarker.setMinHeight(Math.round(48 * markerDensity));
+            performanceMarker.setMinWidth(Math.round(48 * markerDensity));
+            performanceMarker.setVisibility(View.GONE);
+            performanceMarker.setOnClickListener(v -> {
+                if (PerformanceCapture.markTinyTown(this)) {
+                    syncPerformanceMarker(isInPictureInPictureMode());
+                }
+            });
+            android.widget.FrameLayout.LayoutParams markerParams = new android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.END);
+            markerParams.topMargin = Math.round(64 * markerDensity);
+            markerParams.setMarginEnd(Math.round(12 * markerDensity));
+            root.addView(performanceMarker, markerParams);
         }
         setContentView(root);
         if (device == Device.PHONE && hasPip(this)) panel.onLayout(this::updatePip);
@@ -987,7 +1009,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void syncPerformanceMarker(boolean inPip) {
+        if (performanceMarker == null) return;
+        boolean active = resumed && !inPip && PerformanceCapture.selected(this)
+                && PerformanceCapture.effective();
+        performanceMarker.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (active) {
+            boolean opening = PerformanceCapture.nextTinyTownOpens(this);
+            performanceMarker.setText(opening ? R.string.ipa_mark_opening : R.string.ipa_mark_playable);
+            performanceMarker.setContentDescription(getString(
+                    opening ? R.string.ipa_mark_opening_a11y : R.string.ipa_mark_playable_a11y));
+        }
+    }
+
     private void syncPerformanceOverlay(boolean inPip) {
+        syncPerformanceMarker(inPip);
         if (performance == null) return;
         boolean hidden = !resumed || inPip
                 || (macControls != null && macControls.isBarOpen());
@@ -1116,6 +1152,7 @@ public final class MainActivity extends Activity {
         inputFocus(false);
         volumeKeys.cancel();
         if (bootHelp != null) bootHelp.hide();
+        syncPerformanceMarker(isInPictureInPictureMode());
         if (performance != null) performance.stop();
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(reapplyImmersive);
@@ -1206,6 +1243,9 @@ public final class MainActivity extends Activity {
                 }
                 BackgroundService.start(app);
             }
+            runOnUiThread(() -> {
+                if (link == startLink) syncPerformanceMarker(isInPictureInPictureMode());
+            });
             // The Mac has no SendToAndroid poller. Refresh Android's cached roots after repair.
             if (Device.current(app) == Device.MAC) IosFiles.rootsChanged(app);
             // A reconnect skips GuestFiles.install. Never create input for a running guest.
