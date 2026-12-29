@@ -71,6 +71,22 @@ JNIEXPORT jlong JNICALL Java_dev_idroid_panel_PerformanceCapture_process(
   return (jlong)id;
 }
 
+JNIEXPORT jlongArray JNICALL Java_dev_idroid_panel_PerformanceCapture_writerTarget(
+    JNIEnv* env, jclass cls, jlong token) {
+  (void)cls;
+  uint64_t target[8];
+  if (pthread_rwlock_tryrdlock(&perf_lock) != 0) return NULL;
+  int ok = perf_view && (uint64_t)token == perf_view->boot &&
+      ipa_perf_writer_snapshot(perf_view, target);
+  pthread_rwlock_unlock(&perf_lock);
+  if (!ok) return NULL;
+  jlong vals[8];
+  for (unsigned i = 0; i < 8; ++i) vals[i] = (jlong)target[i];
+  jlongArray out = (*env)->NewLongArray(env, 8);
+  if (out) (*env)->SetLongArrayRegion(env, out, 0, 8, vals);
+  return out;
+}
+
 JNIEXPORT void JNICALL Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool(
     JNIEnv* env, jclass cls, jlong token) {
   (void)env;

@@ -39,6 +39,35 @@ class ReportTest(unittest.TestCase):
         self.assertIn("0 unique enqueue/dequeue joins", self.summarize(rows + [rows[-1]], schema=2))
         self.assertIn("no retained probe attachment", self.summarize([], schema=2))
 
+    def test_coverage_audit_and_exact_writer(self):
+        rows = [
+            (2, 112, 10, 10, 50, 7, 200, 1),
+            (6, 111, 10, 10, 7, 200, 300, 1),
+            (6, 41, 10, 10, 8, 1, 7, 0),
+            (1, 116, 20, 20, 301, 100, 10, 1), # unrelated worker
+        ]
+        r = self.summarize(rows, schema=2)
+        self.assertIn("Root-cause coverage FAIL: audio writer #50 alias #200", r)
+        self.assertIn("Metal compiler #8 has zero observed IPC message edges", r)
+        self.assertIn("no validated scene-content-change measurement", r)
+        rows += [(1, 116, 21, 21, 300, 100, 10, 1),
+                 (1, 122, 22, 22, 50, 200, 300, 0)]
+        self.assertIn("1 successful direct polls", self.summarize(rows, schema=3))
+        rows += [(1, 122, 23, 23, 50, 200, 300, 3)]
+        self.assertIn("failure statuses {3: 1}", self.summarize(rows, schema=3))
+
+    def test_reserved_compiler_endpoint_is_not_readiness_proof(self):
+        rows = [
+            (6, 41, 10, 10, 8, 40, 7, 0),
+            (2, 123, 11, 11, 101, 8, 40, 1234),
+            (2, 124, 12, 12, 101, 8, 40, 1234),
+            (2, 123, 13, 13, 102, 8, 40, 1234),
+            (2, 124, 14, 14, 102, 8, 41, 1234), # exec changed
+        ]
+        r = self.summarize(rows, schema=3)
+        self.assertIn("2 reserved inbound intents, 1 endpoint/image/port-lifetime matched terminal edges", r)
+        self.assertIn("request/reply and readiness dependence not established", r)
+
     def test_audio_peer_lifecycle_requires_unique_complete_match(self):
         rate_frame = (48000 << 32) | 8
         rows = [

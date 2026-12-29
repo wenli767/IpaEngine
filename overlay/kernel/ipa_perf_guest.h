@@ -107,6 +107,7 @@ inline void init() {
 
 inline void exec(const char* path) {
   if (!ring) return;
+  ipa_perf_writer_retire(ring, process, image);
   image = ipa_perf_producer(ring);
   for (auto& stats : summaries) stats = {};
   uint64_t role = 0;

@@ -31,7 +31,7 @@ FAILURE = "The first recurring delay remains unresolved."
 def read_session(stream):
     header = json.loads(stream.readline(8192))
     schema = header.get("schema")
-    if schema not in (1, 2) or header.get("clock") != "monotonic_ns":
+    if schema not in (1, 2, 3) or header.get("clock") != "monotonic_ns":
         raise ValueError("unsupported performance schema or clock")
     partitions = 6 if schema == 1 else 8
     records, coverage, invalid = [], {}, 0
@@ -47,7 +47,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= 121 and (schema == 2 or event <= 99)):
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= {1: 99, 2: 121, 3: 124}[schema]):
                 raise ValueError("invalid record bounds")
             if (partition, seq) in seen:
                 raise ValueError("duplicate partition sequence")
@@ -422,6 +422,67 @@ def diagnostic_findings(by_event, coverage, invalid, origin):
     return out
 
 
+def root_cause_coverage(by_event):
+    """Fail closed on missing target observations, independently of unrelated loss."""
+    out = []
+    aliases = defaultdict(set)
+    for r in by_event[111]:
+        aliases[(r[5], r[6], r[8])].add(r[7])
+    scheduler = defaultdict(list)
+    for r in by_event[116]:
+        scheduler[r[5]].append(r)
+    writers = defaultdict(list)
+    for r in by_event[112]:
+        writers[r[5]].append(r)
+    if not writers:
+        out.append("Root-cause coverage FAIL: no audio writer enrollment retained.")
+    for generation, rows in sorted(writers.items()):
+        # Older captures also enrolled the format-opening thread. If the
+        # retained first PCM total is later than an enrollment followed by a
+        # second enrollment at PCM start, skip that proven pre-PCM opening.
+        pcm = [q[3] for q in by_event[101] if q[5] == generation and q[6] > 0]
+        if pcm and len(rows) > 1:
+            first = min(pcm)
+            before = [r for r in rows if r[3] <= first]
+            if before:
+                rows = [r for r in rows if r[3] >= before[-1][3]]
+        for r in rows:
+            ids = aliases[(r[6], r[7], r[8])]
+            samples = [q for ident in ids for q in scheduler[ident] if q[3] >= r[3]]
+            checks = [q for q in by_event[122] if q[5] == generation and q[6] == r[7]]
+            good = [q for q in checks if q[8] == 0 and q[7] in ids]
+            failures = Counter(q[8] for q in checks if q[8] != 0)
+            if len(ids) != 1 or not samples or not good or failures:
+                out.append(f"Root-cause coverage FAIL: audio writer #{generation} alias #{r[7]}: "
+                           f"{len(ids)} identity matches, {len(samples)} scheduler samples, "
+                           f"{len(good)} successful target polls, failure statuses {dict(failures)}. "
+                           "An empty trace does not establish an idle or unblocked writer.")
+            else:
+                out.append(f"Audio writer #{generation} alias #{r[7]}: {len(good)} successful direct polls; "
+                           "interval/deadline and handoff completeness still require verification.")
+    compilers = {r[5] for r in by_event[41] if r[7] == 7}
+    for owner in sorted(compilers):
+        edges = [r for r in by_event[107] if r[5] == owner]
+        attempts = [r for r in by_event[123] if r[6] == owner]
+        ends = defaultdict(list)
+        for edge in by_event[124]:
+            ends[edge[5]].append(edge)
+        matched = sum(len(ends[r[5]]) == 1 and ends[r[5]][0][3] >= r[3] and
+                      ends[r[5]][0][6:] == r[6:] for r in attempts if r[7] and r[8])
+        if attempts:
+            out.append(f"Metal compiler #{owner}: {len(attempts)} reserved inbound intents, "
+                       f"{matched} endpoint/image/port-lifetime matched terminal edges; "
+                       "request/reply and readiness dependence not established.")
+        if not edges:
+            out.append(f"Root-cause coverage FAIL: Metal compiler #{owner} has zero observed IPC message edges.")
+        else:
+            out.append(f"Metal compiler #{owner}: {len(edges)} observed edges; no proven readiness dependency.")
+    if not compilers:
+        out.append("Root-cause coverage FAIL: no Metal compiler identity retained.")
+    out.append("Root-cause coverage FAIL: no validated scene-content-change measurement; delivery is not scene FPS.")
+    return out
+
+
 def phase_findings(records, origin):
     out = []
     frames = [r[3] for r in records if r[2] == 81]
@@ -776,6 +837,7 @@ def describe(session, window=None):
     out.extend(wait_overlaps(by_event, origin))
     out.extend(audio_findings(by_event, origin))
     out.extend(diagnostic_findings(by_event, coverage, invalid, origin))
+    out.extend(root_cause_coverage(by_event))
     if by_event[98]:
         out.append(f"Fast conversion dispatch: {len(by_event[98])} sampled FJCVTZS entries.")
     out.extend(phase_findings(all_records, origin))

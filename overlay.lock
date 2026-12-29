@@ -67,3 +67,4 @@ kernel/qos_nice.h	9ddbbb807bad574df8c8bd7f0fc291c23bc49e82
 kernel/threads.cpp	f77d38be2a118c07b98717788a18127585b05cab
 kernel/threads.h	9717ac3d63e22cdd5a1b24b003b37602313ca238
 tests/host/qosnicetest.cpp	3b38badae8f51f9a14ed1220af29a66bb09cd448
+kernel/ipc.h	fad2af779ab3ae98e8436aefbb6e7366b079f6a9

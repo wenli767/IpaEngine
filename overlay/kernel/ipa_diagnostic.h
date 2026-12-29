@@ -70,11 +70,8 @@ inline void speaker_write(int fd, uint64_t gen, uint64_t epoch, uint64_t bytes, 
   } else {
     const auto now = ipa_perf_now();
     const auto alias = performance::thread_alias();
-    if (alias != s.thread) {
-      s.thread = alias;
-      if (ipa_perf_admit(performance::ring, 33, now, 8))
-        ipa_perf_mark(performance::ring, IPA_GUEST, 112, gen, performance::process, alias, performance::image);
-    }
+    const bool writer_changed = alias != s.thread;
+    if (writer_changed) s.thread = alias;
     // First successful record is the format header; reject unknown formats from accounting.
     if (!s.header) {
       if (known && bytes == 16 && result == 16) s.header = 1;
@@ -83,6 +80,13 @@ inline void speaker_write(int fd, uint64_t gen, uint64_t epoch, uint64_t bytes, 
         if (result > 0) s.header = 2;
       }
     } else if (s.header == 1) {
+      // Publish only the PCM writer, not the format-opening thread. Refresh
+      // at the existing interval boundary, and immediately on handoff.
+      if (writer_changed || s.calls == 0)
+        ipa_perf_mark(performance::ring, IPA_GUEST, 112, gen, performance::process, alias, performance::image);
+      if (writer_changed || s.calls == 0 || now >= s.next)
+        ipa_perf_writer_publish(performance::ring, gen, performance::process,
+            performance::image, alias, performance::sampler_thread, now);
       ++s.calls;
       if (known) s.attempted += bytes; else ++s.unknown;
       if (result > 0) s.accepted += static_cast<uint64_t>(result);
@@ -112,7 +116,8 @@ struct IpcOperation {
     if (!performance::ring || !performance::wait_role || !(options & 3)) return;
     prior = ipc_operation;
     start = ipa_perf_now();
-    if (!ipa_perf_admit(performance::ring, 34, start, 20)) { start = 0; return; }
+    if (!ipa_perf_admit(performance::ring, performance::wait_role == 7 ? 37 : 34, start,
+                        performance::wait_role == 7 ? 4 : 16)) { start = 0; return; }
     owner = performance::process;
     image = performance::image;
     kind = options & 3;

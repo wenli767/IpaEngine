@@ -21,7 +21,7 @@ _Static_assert(__atomic_always_lock_free(8, 0), "performance ring requires lock-
 enum ipa_perf_partition { IPA_META, IPA_ANDROID, IPA_GUEST, IPA_GPU, IPA_DISPLAY, IPA_INCIDENT, IPA_IDENTITY, IPA_SUMMARY };
 static const uint32_t ipa_perf_slots[] = {4096, 65536, 131072, 131072, 65536, 32768, 16384, 65536};
 enum { IPA_PERF_HEADER = 8192, IPA_PERF_SIZE = IPA_PERF_HEADER + 512000 * 64 };
-#define IPA_PERF_MAGIC UINT64_C(0x4950415045524632)
+#define IPA_PERF_MAGIC UINT64_C(0x4950415045524633)
 #define IPA_PERF_BUSY (UINT64_C(1) << 63)
 
 struct ipa_perf_record {
@@ -39,10 +39,71 @@ struct ipa_perf_header {
   // reads a coherent snapshot without taking that lock.
   uint64_t surface_sequence, surface_capacity, surface_bytes, surface_peak;
   uint64_t surface_retiring, surface_count, surface_inconsistent;
-  uint64_t diagnostic_limits[3];
+  uint64_t diagnostic_limits[5];
   // Private IPC correlation slots (never exported). Protected by existing IPC lock.
   struct { uint64_t key, token; } diagnostic_ipc[64];
+  // Private targeted sampler mailbox. Never exported; opaque ids map to
+  // host TID/start ticks through the existing identity table.
+  uint64_t writer_seq, writer_generation, writer_owner, writer_image,
+      writer_alias, writer_sampler, writer_seen;
+
 };
+
+// Single active speaker generation. A newer generation replaces an older
+// one; old writers cannot replace the new target. Never block on audio thread.
+static inline int ipa_perf_writer_publish(struct ipa_perf_header* h, uint64_t generation,
+    uint64_t owner, uint64_t image, uint64_t alias, uint64_t sampler, uint64_t seen) {
+  if (!h || !generation || !owner || !image || !alias || !seen) return 0;
+  uint64_t seq = __atomic_load_n(&h->writer_seq, __ATOMIC_ACQUIRE);
+  if ((seq & 1) || !__atomic_compare_exchange_n(&h->writer_seq, &seq, seq + 1, 0,
+       __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return 0;
+  uint64_t prior = __atomic_load_n(&h->writer_generation, __ATOMIC_RELAXED);
+  int accepted = generation > prior || (generation == prior &&
+      __atomic_load_n(&h->writer_owner, __ATOMIC_RELAXED) == owner &&
+      __atomic_load_n(&h->writer_image, __ATOMIC_RELAXED) == image);
+  if (accepted) {
+    __atomic_store_n(&h->writer_generation, generation, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_owner, owner, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_image, image, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_alias, alias, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_sampler, sampler, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_seen, seen, __ATOMIC_RELAXED);
+  }
+  __atomic_store_n(&h->writer_seq, seq + 2, __ATOMIC_RELEASE);
+  return accepted;
+}
+static inline void ipa_perf_writer_retire(struct ipa_perf_header* h, uint64_t owner, uint64_t image) {
+  if (!h || !owner || !image) return;
+  uint64_t seq = __atomic_load_n(&h->writer_seq, __ATOMIC_ACQUIRE);
+  if ((seq & 1) || !__atomic_compare_exchange_n(&h->writer_seq, &seq, seq + 1, 0,
+       __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return;
+  if (__atomic_load_n(&h->writer_owner, __ATOMIC_RELAXED) == owner &&
+      __atomic_load_n(&h->writer_image, __ATOMIC_RELAXED) == image) {
+    // Keep generation high-water mark to prevent resurrection by old writers.
+    __atomic_store_n(&h->writer_owner, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&h->writer_sampler, 0, __ATOMIC_RELAXED);
+  }
+  __atomic_store_n(&h->writer_seq, seq + 2, __ATOMIC_RELEASE);
+}
+
+// Output: generation, owner, image, alias, sampler identity, last publication,
+// private packed process identity, private packed thread identity.
+// Validate /proc start identity before consuming private keys.
+static inline int ipa_perf_writer_snapshot(struct ipa_perf_header* h, uint64_t out[8]) {
+  if (!h) return 0;
+  uint64_t seq = __atomic_load_n(&h->writer_seq, __ATOMIC_ACQUIRE);
+  if (!seq || (seq & 1)) return 0;
+  out[0] = __atomic_load_n(&h->writer_generation, __ATOMIC_RELAXED);
+  out[1] = __atomic_load_n(&h->writer_owner, __ATOMIC_RELAXED);
+  out[2] = __atomic_load_n(&h->writer_image, __ATOMIC_RELAXED);
+  out[3] = __atomic_load_n(&h->writer_alias, __ATOMIC_RELAXED);
+  out[4] = __atomic_load_n(&h->writer_sampler, __ATOMIC_RELAXED);
+  out[5] = __atomic_load_n(&h->writer_seen, __ATOMIC_RELAXED);
+  out[6] = out[1] && out[1] <= 768 ? __atomic_load_n(&h->identities[out[1]-1], __ATOMIC_RELAXED) : 0;
+  out[7] = out[4] && out[4] <= 768 ? __atomic_load_n(&h->identities[out[4]-1], __ATOMIC_RELAXED) : 0;
+  __atomic_thread_fence(__ATOMIC_ACQUIRE);
+  return seq == __atomic_load_n(&h->writer_seq, __ATOMIC_RELAXED) && out[0] != 0 && out[1] != 0;
+}
 
 static inline uint64_t ipa_perf_clock(clockid_t clock) {
   struct timespec ts;
@@ -188,7 +249,7 @@ static inline int ipa_perf_surface_snapshot(struct ipa_perf_header* h, uint64_t 
   out[4] = __atomic_load_n(&h->surface_peak, __ATOMIC_RELAXED);
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
   if (__atomic_load_n(&h->surface_inconsistent, __ATOMIC_ACQUIRE)) return -1;
-  return seq == __atomic_load_n(&h->surface_sequence, __ATOMIC_RELAXED) && out[0] != 0;
+  return seq == __atomic_load_n(&h->surface_sequence, __ATOMIC_RELAXED) && out[0] != 0 && out[1] != 0;
 }
 
 static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partition p, uint64_t event,
@@ -202,6 +263,7 @@ static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partit
 // processes. Fast events cannot consume another timing category's quota.
 static inline int ipa_perf_admit(struct ipa_perf_header* h, unsigned lane,
                                   uint64_t now, unsigned per_second) {
+  if (!h || lane >= 38) return 0;
   uint64_t* limit = lane < 33 ? &h->limits[lane] : &h->diagnostic_limits[lane - 33];
   const uint64_t sec = (now / 1000000000ull) << 32;
   uint64_t old = __atomic_load_n(limit, __ATOMIC_RELAXED);
@@ -212,6 +274,15 @@ static inline int ipa_perf_admit(struct ipa_perf_header* h, unsigned lane,
     if (__atomic_compare_exchange_n(limit, &old, next, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 1;
   }
   return 0;
+}
+
+// Split existing admission budget (16 messages/s) and slots (64 total).
+// An independently selected compiler endpoint cannot be starved by generic IPC.
+static inline unsigned ipa_perf_ipc_slot(uint64_t key, int compiler) {
+  return compiler ? 48 + (unsigned)((key >> 7) % 16) : (unsigned)((key >> 7) % 48);
+}
+static inline int ipa_perf_ipc_admit(struct ipa_perf_header* h, uint64_t now, int compiler) {
+  return ipa_perf_admit(h, compiler ? 36 : 35, now, compiler ? 4 : 12);
 }
 
 // A bounded summary for a single producer/category. Try-locking means a signal

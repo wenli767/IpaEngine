@@ -32,7 +32,8 @@ final class PerformanceCapture {
     private static final long SIZE_V1 = HEADER + 100864L * RECORD;
     private static final long SIZE = HEADER + 512000L * RECORD;
     private static final long MAGIC_V1 = 0x4950415045524631L;
-    private static final long MAGIC = 0x4950415045524632L;
+    private static final long MAGIC_V2 = 0x4950415045524632L;
+    private static final long MAGIC = 0x4950415045524633L;
     private static final boolean NATIVE = load();
     private static volatile long boot;
     private static File file;
@@ -63,6 +64,7 @@ final class PerformanceCapture {
     private static native void record(long token, int event, long begin, long end, long source,
                                       long a, long b, long c);
     private static native long process(long token, int pid, long startTicks);
+    private static native long[] writerTarget(long token);
 
     static boolean selected(Context c) {
         return RuntimeLogging.enabled(c)
@@ -223,6 +225,7 @@ final class PerformanceCapture {
                 }
                 device.sample(token);
                 sampleSurfacePool(token);
+                sampleWriter(token);
                 activities.getMemoryInfo(memory);
                 int thermal = Build.VERSION.SDK_INT >= 29 && power != null ? power.getCurrentThermalStatus() : -1;
                 duration(token, RESOURCES, interval, 0, thermal, memory.availMem, memory.lowMemory ? 1 : 0);
@@ -236,7 +239,7 @@ final class PerformanceCapture {
                         int owned = 0, measured = 0, errors = 0;
                         boolean detailed = (sample++ & 3) == 0;
                         int threadBudget = detailed ? 8 : 0;
-                        int helperBudget = detailed ? 4 : 0;
+                        int helperBudget = detailed ? 3 : 0; // reserve capacity for exact writer
                         int leaderCount = 0, schedCount = 0, ioCount = 0;
                         for (String entry : entries) {
                             if (entry.isEmpty() || entry.charAt(0) < '0' || entry.charAt(0) > '9') continue;
@@ -332,6 +335,52 @@ final class PerformanceCapture {
             // Executable still identifies a guest process.
         }
         return 2;
+    }
+
+    // Exact active writer, independent of directory order and helper budget.
+    // 122: source speaker generation, alias, sampler identity, status
+    // (0 success, 1 not enrolled, 2 missing identity, 3 stale/reused/changed,
+    // 4 unavailable schedstat, 5 stale producer heartbeat). Private pid/start keys never enter exports.
+    private static void sampleWriter(long token) {
+        long[] t = writerTarget(token);
+        if (t == null || t.length != 8) {
+            sampled(token, 122, 0, 0, 0, 1);
+            return;
+        }
+        int status = 2;
+        if (t[6] != 0 && t[7] != 0) {
+            int pid = (int)(t[6] >>> 32), tid = (int)(t[7] >>> 32);
+            String dir = "/proc/" + pid, task = dir + "/task/" + tid;
+            try {
+                status = 3;
+                ProcStat proc = new ProcStat(dir), first = new ProcStat(task);
+                if ((proc.start & 0xffffffffL) == (t[6] & 0xffffffffL) &&
+                        (first.start & 0xffffffffL) == (t[7] & 0xffffffffL)) {
+                    status = 4;
+                    String[] sched = procLine(task + "/schedstat").trim().split("\\s+");
+                    long run = Long.parseLong(sched[0]), queued = Long.parseLong(sched[1]),
+                            slices = Long.parseLong(sched[2]);
+                    ProcStat last = new ProcStat(task), procLast = new ProcStat(dir);
+                    long[] current = writerTarget(token);
+                    status = 3;
+                    if (last.start == first.start && procLast.start == proc.start &&
+                            current != null && current.length == 8 &&
+                            current[0] == t[0] && current[1] == t[1] && current[2] == t[2] &&
+                            current[3] == t[3] && current[4] == t[4] &&
+                            current[6] == t[6] && current[7] == t[7]) {
+                        status = 4;
+                        if (run >= 0 && queued >= 0 && slices > 0) {
+                            sampled(token, 115, t[4], last.userTicks, last.systemTicks, last.state);
+                            sampled(token, 116, t[4], run, queued, slices);
+                            status = System.nanoTime() - current[5] > 3000000000L ? 5 : 0;
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Explicit coverage failure instead of silently sampling another task.
+            }
+        }
+        sampled(token, 122, t[0], t[3], t[4], status);
     }
 
     private static void threads(long token, String dir, long owner, boolean helper) {
@@ -455,11 +504,12 @@ final class PerformanceCapture {
         byte[] headerBytes = new byte[192];
         ByteBuffer h = ByteBuffer.wrap(headerBytes).order(ByteOrder.LITTLE_ENDIAN);
         in.readFully(headerBytes);
-        if (h.getLong(0) != (legacy ? MAGIC_V1 : MAGIC)) return;
+        long magic = h.getLong(0);
+        if (legacy ? magic != MAGIC_V1 : (magic != MAGIC && magic != MAGIC_V2)) return;
         long origin = h.getLong(16);
         out.putNextEntry(new ZipEntry(name));
         java.io.BufferedOutputStream entry = new java.io.BufferedOutputStream(out, 64 * 1024);
-        line(entry, "{\"schema\":" + (legacy ? 1 : 2) + ",\"boot\":" + h.getLong(8) + ",\"clock\":\"monotonic_ns\""
+        line(entry, "{\"schema\":" + (legacy ? 1 : magic == MAGIC_V2 ? 2 : 3) + ",\"boot\":" + h.getLong(8) + ",\"clock\":\"monotonic_ns\""
                 + ",\"origin\":" + origin + ",\"wall_ms\":" + h.getLong(24)
                 + ",\"cpu_ticks_per_second\":" + h.getLong(32) + "}");
         byte[] recordBytes = new byte[RECORD];
@@ -498,8 +548,8 @@ final class PerformanceCapture {
     private static boolean validEvent(int partition, long event) {
         switch (partition) {
             case 0: return event >= 1 && event <= 13;
-            case 1: return (event >= 20 && event <= 31) || event == 97 || event == 109 || event == 110 || event == 115 || event == 116 || event == 120;
-            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98 || event == 99 || (event >= 100 && event <= 107) || (event >= 112 && event <= 114) || event == 117 || event == 118 || event == 119 || event == 121;
+            case 1: return (event >= 20 && event <= 31) || event == 97 || event == 109 || event == 110 || event == 115 || event == 116 || event == 120 || event == 122;
+            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98 || event == 99 || (event >= 100 && event <= 107) || (event >= 112 && event <= 114) || event == 117 || event == 118 || event == 119 || event == 121 || event == 123 || event == 124;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46
