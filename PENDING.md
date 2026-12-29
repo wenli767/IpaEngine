@@ -1,8 +1,14 @@
-# IPAEngine v0.3.19 — planning handoff (December 29, 2026)
+# IPAEngine v0.3.19 — forensic investigation handoff (December 29, 2026)
 
-**Plan only; not implemented, built, or released.** [Single-run evidence and root-cause closure plan](docs/v0.3.19-single-run-evidence-plan.md) was created from the tested v0.3.18 work branch. Target: one normal S20 gameplay session with all owner-selected toggles ON, one Share logs ZIP, and accurate per-domain gameplay/audio/loading analysis. Fix the schema-3 reporter rejection of events 125–127, retain the exact applied feature state, and preserve explicit missing-evidence/causality gates. No new speculative performance optimization, mandatory paired run, or testing wizard.
+**Completed:** [Read-only root-cause forensic audit](docs/v0.3.19-existing-capture-forensics.md) across actual retained v0.3.7, v0.3.13, v0.3.14, v0.4.1 and v0.3.18 ZIPs, earlier v0.3.15–17 documented diagnostics, and pinned source. The [v0.3.19 plan](docs/v0.3.19-single-run-evidence-plan.md) now requires this evidence gate **before any new performance APK**. No runtime source changes, APK or release in this milestone. No raw private logs committed.
 
-**Next action:** technical review against the pinned v0.3.18 source, then implement the narrowly approved reporting/workflow corrections. The owner's December 29 v0.3.18 S20 feedback is that lag, audio interruptions and slow loading remain unresolved; activated optimizations must not be called effective without evidence. Do not publish a release from this plan alone.
+**Verified symptom boundaries:**
+- **Audio:** v0.3.18 writer ≈28.3k accepted PCM frames/s over ~46.1s (48k nominal), no rejected/short writes; Android injected ≈12.7 seconds of padding, 504 re-primes, 922 underruns. In 36 matched ~1-second intervals writer queue-delay fraction versus supply Pearson r≈−0.892; 0.4.1 independent trace over 67 intervals r≈−0.869. Scheduling contention is a strong candidate but the exact missed callback/wake/release remains unproven. Writer nice −6; QoS repair took no action.
+- **Gameplay:** 4,551 v0.3.18 host-send/Android receive/apply joins show p95≈0.68ms host→receive, p95≈0.017ms receive→apply. The biggest 3.860-s gap predated WebKit content startup, so must **not** be labeled active gameplay; later long gaps overlap compositor Mach waits, but frames continue within some waits. v0.3.17 already proved a post-playable upstream frame pause; first delayed producer/release still unknown.
+- **Loading:** historical marked Tiny You waits ~35–46 s, but no v0.3.18 playable marker. MTLCompilerService CPU and 73 matched inbound compiler intent/terminal pairs are not a proven readiness-critical dependency.
+- **Reporter bug:** exporter retains 125–127 but schema-3 `report.py` rejects these 50 valid v0.3.18 rows. Parser defect is **offline-fixable without a new APK**.
+
+**Next action (one):** correct and verify offline event-125/126/127 parsing against the retained original ZIP, then finish the specific remaining source/dependency joins. Return **verified causal mechanism** or **precise inaccessible edge and one discriminating hook** for each of audio, gameplay and loading; only then authorize a necessary narrow runtime observation or justified fix. Do not request per-feature A/B trials, build another broad logger, tune blindly, or call an activated toggle an effective fix. Preserve existing JIT improvement and single all-enabled session/one-ZIP user workflow.
 
 ---
 
