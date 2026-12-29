@@ -39,6 +39,15 @@ inline bool pcm_marked(int fd) {
   return token && token == __atomic_load_n(&pcm_active_token, __ATOMIC_ACQUIRE);
 }
 
+// Guest exec may close or reuse CLOEXEC descriptors without B_close.
+// Retire the whole generation in O(1); older markers cannot become active
+// again if a future image opens another speaker socket.
+inline void pcm_reset_for_exec() {
+  __atomic_store_n(&pcm_active_token, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&pcm_header_state, 0, __ATOMIC_RELEASE);
+  pcm_writer_policy = {};
+}
+
 inline void pcm_forget(int fd) {
   if (fd < 0 || static_cast<unsigned>(fd) >= kAudioFds) return;
   __atomic_store_n(&pcm_fd_token[fd], 0, __ATOMIC_RELEASE);
