@@ -548,6 +548,17 @@ bool emulate(ucontext_t* uc) {
   auto& m = uc->uc_mcontext;
   uint32_t insn;
   memcpy(&insn, reinterpret_cast<void*>(m.pc), sizeof insn);
+  if (insn == 0) {
+    uint64_t site = 0;
+    uint32_t original = 0;
+    if (loader::jscvt_stub_fault(m.pc, &site, &original)) {
+      // This UDF belongs to a published and validated native trampoline.
+      // The trampoline restored all guest registers, flags and stack before
+      // trapping. Re-execute only the original emulation at the original PC.
+      m.pc = site;
+      return jscvt(m, original);
+    }
+  }
   performance::IsaSample isa_sample(m.pc, insn);
   if (isa_sample.started) {
     Hold hold(g_ranges_lock);
@@ -560,7 +571,10 @@ bool emulate(ucontext_t* uc) {
   // access or old-CPU replacement. Keep the original exception semantics.
   if (g_fast_convert && (insn & 0xfffffc00u) == 0x1e7e0000u) {
     if (isa_sample.started) performance::mark(98, m.pc, insn, 1);
-    return jscvt(m, insn);
+    const uint64_t site = m.pc;
+    const bool converted = jscvt(m, insn);
+    if (converted) loader::patch_jscvt(site, insn);
+    return converted;
   }
   // Before the feature flags: a host that has all of JSCVT, PAuth and RCpc still traps these.
   const uint32_t op = insn & 0xffffffe0u;
@@ -592,8 +606,12 @@ bool emulate(ucontext_t* uc) {
   }
   if (!g_jscvt && !g_address_pac && !g_generic_pac && !g_rcpc && !g_sha3) return false;
   if (plain_forms::plain_form(insn, lacks()) && rewrite_page(m.pc)) return true;
-  if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u)
-    return jscvt(m, insn);
+  if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u) {
+    const uint64_t site = m.pc;
+    const bool converted = jscvt(m, insn);
+    if (converted) loader::patch_jscvt(site, insn);
+    return converted;
+  }
   if (g_sha3 && (insn & 0xff000000u) == 0xce000000u)
     return sha3(m, insn);
   if (g_generic_pac && pacga::is_pacga(insn)) {
