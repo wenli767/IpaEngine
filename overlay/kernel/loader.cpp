@@ -34,6 +34,7 @@
 #include "macho.h"
 #include "old_cpu.h"
 #include "pacga.h"
+#include "jscvt_stub.h"
 #include "path.h"
 #include "signals.h"
 #include "trap.h"
@@ -74,6 +75,7 @@ pacga::Region g_pacga_regions[kMaxPacgaRegions];
 int g_npacga_regions;
 vm::Range g_pacga_keep;  // code that checks its own bytes: never rewritten
 uint64_t g_pacga_sites;
+uint64_t g_jscvt_sites;
 std::atomic_flag g_pacga_lock = ATOMIC_FLAG_INIT;
 
 // The cache's main file as the guest names it: in g_cache_dir, wherever that is.
@@ -741,6 +743,7 @@ constexpr uint64_t kPacgaRegionBytes = 0x80000;  // 512 KiB: some 7,700 stubs
 void reserve_pacga_regions() {
   g_npacga_regions = 0;
   g_pacga_sites = 0;
+  g_jscvt_sites = 0;
   g_pacga_keep = {};
   if (!isa_compat::pacga_stubs()) return;
   // corecrypto's FIPS self-test hashes its own __TEXT (tools/fwprep/cache.go: codeKeep).
@@ -950,6 +953,71 @@ void patch_pacga(uint64_t site, uint32_t insn) {
          (unsigned long long)at, (unsigned long long)g_pacga_sites);
     return;
   }
+}
+
+// Shared-cache FJCVTZS has no equivalent on Arm cores without FEAT_JSCVT.
+// Reserve no new executable regions: use existing PACGA RX islands while
+// respecting their shared publication lock, page ownership and protected
+// corecrypto range. No JIT, non-code, or not-in-shared-cache address is patched.
+void patch_jscvt(uint64_t site, uint32_t insn) {
+  if ((insn & 0xfffffc00u) != 0x1e7e0000u || !g_npacga_regions ||
+      (site >= g_pacga_keep.lo && site < g_pacga_keep.hi)) return;
+  if (g_pacga_lock.test_and_set(std::memory_order_acquire)) return;
+  struct Unlock {
+    ~Unlock() { g_pacga_lock.clear(std::memory_order_release); }
+  } unlock;
+  bool code = false;
+  for (int i = 0; i < g_nexec_maps && !code; ++i)
+    code = site >= g_exec_maps[i].lo && site + 4 <= g_exec_maps[i].hi;
+  if (!code || __atomic_load_n(reinterpret_cast<const uint32_t*>(site), __ATOMIC_ACQUIRE) != insn)
+    return;
+  for (int i = 0; i < g_npacga_regions; ++i) {
+    pacga::Region& r = g_pacga_regions[i];
+    // Full stub fits and both branches reach. If an island is full or too
+    // distant, retain the original trap handler without modifying the site.
+    constexpr size_t kMaxStub = 2048;
+    uint64_t used = 0;
+    if (!pacga::region_has_room(r, kMaxStub, &used)) continue;
+    uint8_t stub[kMaxStub];
+    const uint64_t at = r.lo + used;
+    const size_t bytes = jscvt_stub::emit(stub, sizeof stub, at, site, insn);
+    uint32_t branch = 0;
+    if (!bytes || !pacga::region_has_room(r, bytes) || !pacga::encode_b(site, at, &branch))
+      continue;
+    // Publish a complete instruction stream before rewriting the original
+    // instruction. The release counter also bounds valid fallback metadata.
+    if (!vm::write_code(at, stub, bytes, true)) return;
+    r.used.store(used + bytes, std::memory_order_release);
+    if (!vm::write_code(site, &branch, 4, true)) return;
+    ++g_jscvt_sites;
+    if ((g_jscvt_sites & (g_jscvt_sites - 1)) == 0)
+      ILOG(kLoad, "jscvt: %llu fixed shared-cache sites replaced", (unsigned long long)g_jscvt_sites);
+    return;
+  }
+}
+
+// A native stub returns here only for unsupported FPCR modes or trapping
+// exceptions. Its full guest register state is already restored by assembly.
+// Recover the original PC only if the stub's metadata and the original branch
+// are still published in a known immutable shared-cache text mapping.
+bool jscvt_stub_fault(uint64_t pc, uint64_t* original_pc, uint32_t* original_insn) {
+  if (!original_pc || !original_insn) return false;
+  for (int i = 0; i < g_npacga_regions; ++i) {
+    pacga::Region& r = g_pacga_regions[i];
+    const uint64_t used = r.used.load(std::memory_order_acquire);
+    if (pc < r.lo + pacga::kRoutineBytes || pc >= r.lo + used) continue;
+    uint64_t site = 0;
+    uint32_t insn = 0;
+    if (!jscvt_stub::fallback(pc, r.lo, used, &site, &insn)) continue;
+    bool code = false;
+    for (int k = 0; k < g_nexec_maps && !code; ++k)
+      code = site >= g_exec_maps[k].lo && site + 4 <= g_exec_maps[k].hi;
+    if (!code || (site >= g_pacga_keep.lo && site < g_pacga_keep.hi)) return false;
+    *original_pc = site;
+    *original_insn = insn;
+    return true;
+  }
+  return false;
 }
 
 bool is_pacga_branch(uint64_t site, uint32_t insn) {
