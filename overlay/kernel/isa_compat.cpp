@@ -3,6 +3,7 @@
 #include "ipa_perf_guest.h"
 #include "isa_compat.h"
 #include "jit_pauth.h"
+#include "jscvt_calc.h"
 
 #include <asm/sigcontext.h>
 #include <fcntl.h>
@@ -59,41 +60,12 @@ fpsimd_context* fp_context(mcontext_t& m) {
 // signed conversion was exact, with negative zero treated as inexact.
 bool jscvt(mcontext_t& m, uint32_t insn) {
   auto* fp = fp_context(m);
-  if (!fp || (fp->fpcr & 3)) return false;  // Alternate FP modes (AH/FIZ).
-  const uint64_t bits = fp->vregs[(insn >> 5) & 31];
-  const unsigned exponent = (bits >> 52) & 0x7ff;
-  const uint64_t fraction = bits & ((1ull << 52) - 1);
-  const bool negative = bits >> 63;
-  constexpr uint32_t kInvalid = 1u, kInexact = 1u << 4, kInputDenormal = 1u << 7;
-  uint32_t result = 0, exception = 0;
-  bool exact = bits == 0;
-
-  if (exponent == 0x7ff) {
-    exception = kInvalid;
-  } else if (exponent < 1023) {
-    if (exponent || fraction)
-      exception = exponent == 0 && (fp->fpcr & (1u << 24)) ? kInputDenormal : kInexact;
-  } else {
-    const unsigned shift = exponent - 1023;
-    const uint64_t significand = (1ull << 52) | fraction;
-    uint64_t magnitude = 0;
-    bool integral = true;
-    if (shift < 52) {
-      const unsigned right = 52 - shift;
-      magnitude = significand >> right;
-      integral = (significand & ((1ull << right) - 1)) == 0;
-    } else if (shift < 84) {
-      magnitude = significand << (shift - 52);
-    }
-    result = static_cast<uint32_t>(negative ? 0 - magnitude : magnitude);
-    const bool in_range = shift <= 31 && magnitude <= (negative ? 0x80000000ull : 0x7fffffffull);
-    exception = !in_range ? kInvalid : !integral ? kInexact : 0;
-    exact = exception == 0;
-  }
-  if (fp->fpcr & (exception << 8)) return false;  // Trapping FP exceptions.
-  fp->fpsr |= exception;
-  if ((insn & 31) != 31) m.regs[insn & 31] = result;
-  m.pstate = (m.pstate & ~0xf0000000ull) | (exact ? 1ull << 30 : 0);
+  if (!fp) return false;
+  const auto r = jscvt_calc::evaluate(fp->vregs[(insn >> 5) & 31], fp->fpcr);
+  if (!r.supported) return false; // Preserve alternate modes and trapping exception behavior.
+  fp->fpsr |= r.exception;
+  if ((insn & 31) != 31) m.regs[insn & 31] = r.value;
+  m.pstate = (m.pstate & ~0xf0000000ull) | (r.exact ? 1ull << 30 : 0);
   m.pc += 4;
   return true;
 }
