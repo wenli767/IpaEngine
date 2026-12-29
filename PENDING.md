@@ -10,7 +10,9 @@
 
 **Release/version decision (December 29):** Build the next implementation **from original upstream IPAEngine v0.3.0** with selected necessary feature code ported, not by inheriting the integrated v0.4.1 branch. Name and tag the result **v0.3.18**, **no RC**. After source/CI/package verification, publish a **normal GitHub Release** with the signed testing APK and explicit experimental/unverified-runtime notes. The owner has authorized this release route, not claimed S20 acceptance. Preserve the existing experimental package/signing certificate, upgrade-safe versionCode and user data. No APK has been built or release published.
 
-**Next action:** Implement the revised plan on a new clean v0.3.0-based branch when development is authorized, then verify and publish v0.3.18 as a testing GitHub Release. No forced reinstall.
+**Technical review resolved at the planning level (December 29, 2026):** [Corrected v0.3.18 plan](docs/v0.3.18-experiment-controls-plan.md) covers F-1–F-5: checked boot-blocking v0.13→v0.11 job migration with data preservation; compact experiment outcome and failures visible without Performance recording; v0.3.16 thread precedence and initial QoS retained as fixed correctness changes, not toggles; precise advisory/not-eligible vs attempted-failure behavior; and signed versionCode>103114 / fork updater / GitHub Release gates. The planning branch charter has been brought into line with approved `main`. **No code, APK, release or S20 verification has been completed for v0.3.18.**
+
+**Next action:** Implement the revised plan on a clean original-v0.3.0 branch with current charter, starting with checked data-preserving migration and keyboard tests, then Gates A–C and verified normal v0.3.18 testing Release. No forced reinstall.
 
 ## v0.4.1 integrated candidate — December 29, 2026
 
