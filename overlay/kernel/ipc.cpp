@@ -370,6 +370,18 @@ struct IpcHold {
     g_gone_handles = &handles;
   }
   ~IpcHold() {
+    // The common path has no deferred futex wake or handle release. In that
+    // case the IPC lock itself already participates in process quiescence;
+    // an extra QuiesceGuard would take another process-local synchronization
+    // round trip on every Mach IPC operation.
+    if (batch.n == 0 && handles.n == 0 && handles.extra.empty()) {
+      g_wakes = nullptr;
+      g_gone_handles = nullptr;
+      g->lock.unlock();
+      return;
+    }
+    // Preserve quiescence across post-unlock callbacks and wakeups on the
+    // uncommon path; callers never execute them while holding g->lock.
     shm::QuiesceGuard deferred;
     g_wakes = nullptr;
     g_gone_handles = nullptr;
