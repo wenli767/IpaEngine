@@ -152,6 +152,8 @@ def _audio(by, coverage, origin):
             "android_written_bytes_including_padding": counters[8] if counters else None,
             "android_reprimes": prime[7] if prime else None,
             "android_underrun_count": prime[8] if prime else None,
+            "relay_discard_verified_bytes": (backlog + disconnected
+                                            if backlog is not None and disconnected is not None else None),
             "missing": (["unique Android peer/track lifecycle"] if not track else []) +
                        (["per-connection input/send/drop snapshots"] if not (incoming and losses) else []) +
                        (["Android playback/underrun counters"] if not (prime and counters) else []) +
@@ -237,6 +239,8 @@ def _graphics(by, coverage, origin, playable):
             "host_round_trip_ms": _round_ns(min(r[3] for r in host_calls), max(r[3] for r in host_calls))
                                  if len(host_calls) >= 2 else None,
             "android_receive_to_apply_ms": _round_ns(recv[3], apply[3]) if recv and apply else None,
+            "host_to_android_receive_ms": _round_ns(mapping[3], recv[3]) if mapping and recv else None,
+            "total_swapend_to_android_apply_ms": _round_ns(begin, apply[3]) if apply else None,
             "joined": bool(not missing),
             "missing": missing,
         })
@@ -294,6 +298,8 @@ def _loading(by, coverage, origin, records):
         complete = not reasons
         transactions.append({
             "reply_port_generation": key,
+            "request_at_s": round((entry[3]-origin)/SECONDS, 3) if entry else None,
+            "client_received_at_s": round((taken[3]-origin)/SECONDS, 3) if taken else None,
             "requester": entry[5] if entry else None,
             "service": service[5] if service else None,
             "request_message_id": entry[8] & 0xffffffff if entry else None,
@@ -335,6 +341,95 @@ def _loading(by, coverage, origin, records):
     }
 
 
+
+def diagnose_observed_boundaries(result):
+    """Stage-local conclusions from *complete* identity joins, not time proximity."""
+    audio = result["domains"]["audio"]
+    links = [p for p in audio["connections"] if p["identities_joined"]]
+    relays = [p for p in links if (p.get("relay_discard_verified_bytes") or 0) > 0]
+    starved = [p for p in links if (p.get("android_reprimes") or 0) > 0]
+    if relays:
+        total = sum(p["relay_discard_verified_bytes"] for p in relays)
+        audio["first_late_stage"] = (
+            f"At least {total} PCM bytes were lost at the identified speaker-relay "
+            f"connection(s); this is proven downstream loss, not proof of its initial cause.")
+        audio["strongest_observed_dependency"] = "specific socket connection PCM relay accept/discard/forward"
+    elif starved:
+        audio["first_late_stage"] = (
+            "An identity-matched Android AudioTrack reprime followed insufficient "
+            "buffered supply; the first upstream slow callback/write is not observed.")
+        audio["strongest_observed_dependency"] = "Android track exhaustion after socket playback supply"
+    else:
+        audio["strongest_observed_dependency"] = "no complete audio shortfall chain observed"
+
+    graphics = result["domains"]["gameplay"]
+    joined = [x for x in graphics["swaps"] if x.get("joined") and x.get("post_playable")]
+    stages = (("queue_delay_ms", "guest swap queue"),
+              ("host_round_trip_ms", "GPU host request/return"),
+              ("host_to_android_receive_ms", "GPU host display relay"),
+              ("android_receive_to_apply_ms", "Android display apply"))
+    # Compare only identity-joined frames from the marked post-playable interval.
+    # No automatic assumption that those frames depict a changing Tiny You scene.
+    if len(joined) >= 3 and all(x.get("total_swapend_to_android_apply_ms") is not None
+                                for x in joined):
+        fastest = min(joined, key=lambda x: x["total_swapend_to_android_apply_ms"])
+        slowest = max(joined, key=lambda x: x["total_swapend_to_android_apply_ms"])
+        differences = [(name, label, (slowest.get(name) or 0) - (fastest.get(name) or 0))
+                       for name, label in stages if slowest.get(name) is not None
+                       and fastest.get(name) is not None]
+        positive = [(name, label, delta) for name, label, delta in differences if delta > 0]
+        if positive:
+            max_delta = max(x[2] for x in positive)
+            first = next(x for x in positive if x[2] == max_delta)
+            graphics["same_window_comparison"] = {
+                "worst_swap_key": slowest["swap_key"],
+                "reference_swap_key": fastest["swap_key"],
+                "worst_total_ms": slowest["total_swapend_to_android_apply_ms"],
+                "reference_total_ms": fastest["total_swapend_to_android_apply_ms"],
+                "largest_observed_stage_excess": first[1],
+                "stage_excess_ms": round(first[2], 3),
+                "same_game_scene_verified": False,
+            }
+            graphics["first_late_stage"] = (
+                f"Largest measured relative delay in joined post-playable swaps: "
+                f"{first[1]} +{first[2]:.3f} ms versus a faster observed frame; "
+                "actual game-scene FPS and whether scenes match remain unknown.")
+            graphics["strongest_observed_dependency"] = first[1]
+    if "strongest_observed_dependency" not in graphics:
+        graphics["strongest_observed_dependency"] = (
+            "swap-to-present-to-Android identity chain"
+            if any(x.get("joined") for x in graphics["swaps"]) else "none complete")
+
+    loading = result["domains"]["loading"]
+    # Manual opening/playable markers define the comparison window.
+    windows = [(x["opening_s"], x["playable_s"]) for x in loading["loading_attempts"]
+               if x["valid_markers"]]
+    candidates = [t for t in loading["transactions"]
+                  if t["complete_observed_ipc_chain"]
+                  and t["request_at_s"] is not None and t["client_received_at_s"] is not None
+                  and any(a <= t["request_at_s"] <= t["client_received_at_s"] <= b
+                          for a, b in windows)]
+    if candidates:
+        biggest = max(candidates, key=lambda t: t["selected_thread_wait_ms"] or -1)
+        loading["longest_matched_loading_wait"] = {
+            "reply_port_generation": biggest["reply_port_generation"],
+            "wait_ms": biggest["selected_thread_wait_ms"],
+            "request_to_service_ms": biggest["request_to_service_ms"],
+            "service_to_reply_ms": biggest["service_to_reply_ms"],
+            "reply_to_client_ms": biggest["reply_to_client_ms"],
+            "proves_game_readiness": False,
+        }
+        loading["strongest_observed_dependency"] = (
+            "selected app/WebKit thread's identity-matched request/received reply")
+        loading["first_late_stage"] = (
+            f"Matched {biggest['selected_thread_wait_ms']} ms selected-app IPC wait "
+            f"within the marked loading window; the application's dependency on "
+            "this reply for playability remains unproved.")
+    else:
+        loading["strongest_observed_dependency"] = "no complete IPC wait/reply inside marked loading interval"
+    return result
+
+
 def assess_session(session, experiment_status=""):
     header, records, coverage, invalid = session
     origin = header["origin"]
@@ -372,7 +467,7 @@ def assess_session(session, experiment_status=""):
         result["limitations"].append(f"{invalid} invalid recorder rows excluded")
     if any(any(v.values()) for v in partitions.values()):
         result["limitations"].append("recorder retention loss; chains may be incomplete")
-    return result
+    return diagnose_observed_boundaries(result)
 
 
 def human_assessment(result):
