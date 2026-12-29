@@ -1,24 +1,18 @@
 # IPAEngine performance handoff
 
-## v0.3.15 root-cause investigation · December 28, 2026
+## v0.3.16 development plan · December 28, 2026
 
-**Active development branch:** `work/v0.3.15-gameplay-performance` (based on
-`6c7b93ada13e86795f1d5ebe0335eb14588e1edb`). Initial probe implementation and
-host regression tests are present: writer descriptor generation and byte totals, speaker
-bridge snapshots, playback head/timestamp and rate observations, guest helper roles,
-bounded worker samples, sampled parent IPC/phase and queue message tokens. The existing
-Performance logging switch enables these observations. No performance policy change.
+**Planned, not implemented.** [Development plan](docs/v0.3.16-gameplay-performance-plan.md) carries forward all three v0.3.15 findings and sets source-level decision gates. Active source remains `work/v0.3.15-gameplay-performance`.
 
-**Verification:** local locked staging, native ring/diagnostic host tests and Python
-reporter tests pass; full Android/native APK build and S20 device capture remain unverified.
-A unique complete peer/format lifecycle can now match Android playback and bridge in a
-single-connection capture; reconnect ambiguity, untracked descriptor transfers, unique
-reply/frame critical-path attribution, original private replay and
-real-device instrumentation overhead remain open. Do not claim a complete root-cause
-investigation or distribute an unverified APK. See [event contract](docs/logging.md#v0315-root-cause-probes-additive-schema-2).
+**Latest device-tested build:** `0.3.15-test.b535f02` (source `b535f0217077dc733f8c10243becc893ad4f2edf`, versionCode 103050). Experimental Actions #50 passed host and native/Android build and signing checks; [Download v0.3.15 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52427255054/artifacts/18104558990). Sign in to GitHub and extract the APK from the ZIP. Owner installed and exported logs on S20 SM-G981U1 / Android 13. No readily noticeable subjective difference reported.
 
-**Next action:** verify CI and complete the remaining evidence/negative-test gaps before
-requesting the single coordinated S20 capture. No release or data reset.
+**Device findings:** active audio underproduction at or before guest writer (~42.3k frames/s vs ~47.5k playback head; retained writes accepted, final bridge and Android byte totals reconcile), MTLCompilerService positively identified (~36.7 CPU-seconds during marked 37.87 s load; readiness dependence unproven), and severe delivery gaps up to ~2.64 s aligned with missing board submissions upstream of Android application. Comparisons are unmatched. Reporter global loss handling and first-eight helper worker sampling impede attribution; no confirmed performance-policy fix. Full summarized evidence and limitations are in the development plan; no private traces committed.
+
+**Next action:** offline replay and source investigation for all three symptoms, then implement confirmed corrections and the minimum missing discriminators on the v0.3.16 work branch. Do not request another device capture until offline gates pass. No public release, upstream submission, or data reset.
+
+## Historical v0.3.15 root-cause probe implementation
+
+[Original v0.3.15 plan](docs/v0.3.15-gameplay-performance-plan.md) and [probe contracts](docs/logging.md#v0315-root-cause-probes-additive-schema-2). Initial writer/transport/playback, helper and IPC probes were implemented and verified through host tests, CI and S20 capture. Exact guest writer wake/callback, compiler readiness and compositor request/reply attribution remain open. The earlier v0.3.14 planning baseline follows.
 
 ### Previous planning handoff
 
