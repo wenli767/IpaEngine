@@ -2,6 +2,7 @@
 
 #include "signals.h"
 #include "ipc.h"
+#include "inline_undo.h"
 #include "ipa_diagnostic.h"
 
 #include <cstdlib>
@@ -1955,7 +1956,7 @@ struct CopyoutMeta {
   uint32_t seqno;
   uint64_t context;
   uint64_t io_interest;  // the notifier this registration reply hands over (activate_io_interest)
-  std::vector<UndoRight> undo;
+  ipc_detail::InlineUndo<UndoRight> undo;
 };
 
 void note_inserted_right(CopyoutMeta& meta, uint32_t id, uint8_t right, uint32_t name) {
@@ -1966,7 +1967,7 @@ void note_inserted_right(CopyoutMeta& meta, uint32_t id, uint8_t right, uint32_t
 }
 
 // Runs outside g->lock, after copyout failed: release the rights the message never delivered.
-void undo_copyout_rights(const std::vector<UndoRight>& undo) {
+void undo_copyout_rights(const ipc_detail::InlineUndo<UndoRight>& undo) {
   if (undo.empty()) return;
   IpcHold h;
   auto undo_send = [&](const UndoRight& r) {
@@ -1994,11 +1995,11 @@ void undo_copyout_rights(const std::vector<UndoRight>& undo) {
   // Send rights first: a receive right destroyed below turns remaining send references into
   // dead names, which would hide a send reference inserted by this same failed message from
   // its rollback. References the receiver held before the message stay (as dead names).
-  for (auto it = undo.rbegin(); it != undo.rend(); ++it)
-    if (it->right != R_RECEIVE) undo_send(*it);
-  for (auto it = undo.rbegin(); it != undo.rend(); ++it) {
-    if (it->right != R_RECEIVE) continue;
-    const UndoRight& r = *it;
+  undo.reverse([&](const UndoRight& r) {
+    if (r.right != R_RECEIVE) undo_send(r);
+  });
+  undo.reverse([&](const UndoRight& r) {
+    if (r.right != R_RECEIVE) return;
     Entry* e = entry(r.name);
     if (!e || e->port != r.port || e->port_gen != r.gen || !e->recv) continue;
     e->recv = false;
@@ -2013,7 +2014,7 @@ void undo_copyout_rights(const std::vector<UndoRight>& undo) {
     if (after && after->used && after->port == r.port && after->port_gen == r.gen &&
         !after->send_urefs && !after->sonce && !after->recv && !after->dead_urefs && !after->pset)
       free_name_in(g_task, r.name);
-  }
+  });
 }
 
 // The registration reply of a notifier is in its client's buffer: the callbacks may go out,
