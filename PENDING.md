@@ -1,5 +1,13 @@
 # IPAEngine performance handoff
 
+## v0.3.18 — version history and reversible performance controls (plan only, December 29, 2026)
+
+**Development plan created and source-verified; no runtime code, APK or existing preferences changed.** [v0.3.18 plan](docs/v0.3.18-experiment-controls-plan.md) on `work/v0.3.18-version-controls`, based on the signed v0.4.1/v0.11 integrated source. Settings will expose each **genuinely reversible** optimization, preserving the proven JIT and optional performance recorder, removing redundant Runtime logging UI and alternative number-pad/speech modes. Static version history will distinguish dropped or unsafe-to-toggle compatibility work. Native FJCVTZS, IPC, PCM writer priority, readahead, GPU release, preload and targeted scheduling fixes require independent boot-scoped on/off paths and effective-state reports.
+
+**Keyboard finding:** owner used **Standard** iOS keyboard successfully; comparison of original v0.3.0 and v0.3.1 shows no distinct active standard-keyboard repair when number-pad/speech/trace options are off. Do not misidentify the HID number pad as the fix or invent a keyboard toggle. Preserve/test default keyboard behavior while removing unused alternatives; only offer a switch if a real independently testable standard-keyboard behavior change is found. Plan includes separate gate to fix missing exported diagnostics 126/127 and retain event 125.
+
+**Next action:** Owner to review/authorize implementation. No release/tag/forced reinstall.
+
 ## v0.4.1 integrated candidate — December 29, 2026
 
 **Source implementation and CI/build verification complete; S20 acceptance is still pending.** The owner verified the previous v0.13-based [0.4.1-test.29dd0b2](https://github.com/wenli767/IpaEngine/actions/runs/52460246638/artifacts/18118589883) **still had fragmented/missing Actions, Buy, Build, Work, Style icons**. The render-area workaround was not a fix. As approved, this implementation falls back to the previously S20-correct **iDroid v0.11 graphics baseline** from [v0.3.17 `a760a8b`](https://github.com/wenli767/IpaEngine/commit/a760a8b955e06f4373bdc2de2b82f065d63c705e). All v0.11 host/guest GPU, renderer/compiler, shader and Turnip components remain matched; no unvalidated mixed v0.13 graphics binaries.
