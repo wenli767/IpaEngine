@@ -2,13 +2,13 @@
 
 ## v0.3.16 development plan · December 28, 2026
 
-**Planned, not implemented.** [Development plan](docs/v0.3.16-gameplay-performance-plan.md) carries forward all three v0.3.15 findings and sets source-level decision gates. Active source remains `work/v0.3.15-gameplay-performance`.
+**Planned, not implemented.** [Development plan](docs/v0.3.16-gameplay-performance-plan.md) carries forward all three v0.3.15 findings with a performance-fix-first scope; instrumentation is conditional, not a deliverable. Active source remains `work/v0.3.15-gameplay-performance`.
 
 **Latest device-tested build:** `0.3.15-test.b535f02` (source `b535f0217077dc733f8c10243becc893ad4f2edf`, versionCode 103050). Experimental Actions #50 passed host and native/Android build and signing checks; [Download v0.3.15 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52427255054/artifacts/18104558990). Sign in to GitHub and extract the APK from the ZIP. Owner installed and exported logs on S20 SM-G981U1 / Android 13. No readily noticeable subjective difference reported.
 
 **Device findings:** active audio underproduction at or before guest writer (~42.3k frames/s vs ~47.5k playback head; retained writes accepted, final bridge and Android byte totals reconcile), MTLCompilerService positively identified (~36.7 CPU-seconds during marked 37.87 s load; readiness dependence unproven), and severe delivery gaps up to ~2.64 s aligned with missing board submissions upstream of Android application. Comparisons are unmatched. Reporter global loss handling and first-eight helper worker sampling impede attribution; no confirmed performance-policy fix. Full summarized evidence and limitations are in the development plan; no private traces committed.
 
-**Next action:** offline replay and source investigation for all three symptoms, then implement confirmed corrections and the minimum missing discriminators on the v0.3.16 work branch. Do not request another device capture until offline gates pass. No public release, upstream submission, or data reset.
+**Next action:** investigate accessible source paths for audio, Metal compilation and compositor delivery; reproduce and implement demonstrated performance corrections on the v0.3.16 work branch. Add a targeted probe only when it changes a specific fix decision. No diagnostic-only APK without owner agreement; no public release, upstream submission, or data reset.
 
 ## Historical v0.3.15 root-cause probe implementation
 
@@ -16,7 +16,7 @@
 
 ### Previous planning handoff
 
-[Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). Original planning baseline. v0.3.14-test.e7d2f9b is the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
+[Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). Original planning baseline. At that stage v0.3.14-test.e7d2f9b was the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
 
 **Offline investigation complete for the available captures.** See [the evidence and source analysis](docs/v0.3.15-gameplay-performance-plan.md#2-offline-investigation-completed-december-28). All forwarded PCM bytes reconcile, with repeated silence injection during recovery. The repeatable CPU-heavy loading interval points to a guest helper, provisionally the Metal compiler. Severe frame pauses are present before Android receives frames. The exact producer and wait dependencies remain open. Performance measurements are observations, not numerical release gates.
 
