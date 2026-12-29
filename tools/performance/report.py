@@ -28,6 +28,31 @@ HOST_WAITS = {1: "GPU block release", 2: "pipeline create request", 3: "surface 
 FAILURE = "The first recurring delay remains unresolved."
 
 
+# Match PerformanceCapture.validEvent for schema 3. Earlier schemas retain their
+# original bounds for backwards compatibility with archived Share logs.
+def valid_event(schema, partition, event):
+    if schema != 3:
+        return 1 <= event <= {1: 99, 2: 121}[schema]
+    if partition == 0:
+        return 1 <= event <= 13
+    if partition == 1:
+        return 20 <= event <= 31 or event in (97, 109, 110, 115, 116, 120, 122, 125)
+    if partition == 2:
+        return (40 <= event <= 53 or 100 <= event <= 107 or 112 <= event <= 114
+                or event in (92, 94, 95, 96, 98, 99, 117, 118, 119, 121, 123, 124, 126, 127))
+    if partition == 3:
+        return 60 <= event <= 74
+    if partition == 4:
+        return 80 <= event <= 86
+    if partition == 5:
+        return event in (27, 42, 44, 46, 51, 53, 64, 68)
+    if partition == 6:
+        return event in (40, 41, 49, 60, 61, 62, 70, 85, 108, 111)
+    if partition == 7:
+        return 32 <= event <= 39 or 87 <= event <= 91 or event == 93
+    return False
+
+
 def read_session(stream):
     header = json.loads(stream.readline(8192))
     schema = header.get("schema")
@@ -47,7 +72,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= {1: 99, 2: 121, 3: 127}[schema]):
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not valid_event(schema, partition, event):
                 raise ValueError("invalid record bounds")
             if (partition, seq) in seen:
                 raise ValueError("duplicate partition sequence")
