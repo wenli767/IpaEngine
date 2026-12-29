@@ -1,6 +1,6 @@
 # IPAEngine fork — current handoff
 
-**v0.3.15 is the latest S20-tested build; v0.3.16 implements two guest scheduling-policy corrections.** The [active handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.16-gameplay-performance/PENDING.md) tracks the [v0.3.16 plan and implementation outcomes](https://github.com/wenli767/IpaEngine/blob/work/v0.3.16-gameplay-performance/docs/v0.3.16-gameplay-performance-plan.md). Source commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). Device validation pending; audio and loading remain open. Experimental code stays on its work branch. The notes below describe the historical main-branch baseline.
+**v0.3.16 is the latest S20-tested build; first capture suggests improved gameplay after two guest scheduling-policy corrections.** The [active handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.16-gameplay-performance/PENDING.md) tracks the [v0.3.16 plan and implementation outcomes](https://github.com/wenli767/IpaEngine/blob/work/v0.3.16-gameplay-performance/docs/v0.3.16-gameplay-performance-plan.md). Source commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). First device capture recorded; owner-observed improvement and causal attribution unverified. Audio and loading remain open. Experimental code stays on its work branch. The notes below describe the historical main-branch baseline.
 
 ## Historical main-branch handoff
 
