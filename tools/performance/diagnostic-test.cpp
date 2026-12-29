@@ -4,9 +4,10 @@
 #include <cstdio>
 // The host-only ring test has no Android guest kernel; inject a fixed
 // requested/effective writer policy without widening the production ABI.
+static int pcm_repairs = 0;
 namespace idroid::threads {
 uint32_t current_qos_state() { return 0x10; } // requested realtime
-int reconcile_pcm_writer_nice() { return 2; } // effective priority repaired
+int reconcile_pcm_writer_nice() { ++pcm_repairs; return 2; } // effective priority repaired
 }
 using namespace idroid;
 int main() {
@@ -14,6 +15,26 @@ int main() {
       MAP_ANONYMOUS | MAP_PRIVATE, -1, 0));
   assert(h != MAP_FAILED);
   assert(diagnostic::speaker_open(8) == 0);
+  // Functional PCM correction is independent of Share logs. Header-open is
+  // never counted, and fd duplication/close cannot leak eligibility.
+  assert(diagnostic::pcm_marked(8));
+  diagnostic::pcm_written(8, 16, 16); // format header only
+  assert(pcm_repairs == 0);
+  diagnostic::pcm_written(8, 384, 384); // first real PCM writer
+  assert(pcm_repairs == 1);
+  diagnostic::speaker_dup(8, 9);
+  assert(diagnostic::pcm_marked(9));
+  diagnostic::speaker_forget(8);
+  assert(!diagnostic::pcm_marked(8));
+  diagnostic::pcm_written(8, 384, 384);
+  assert(pcm_repairs == 1);
+  diagnostic::speaker_forget(9);
+  assert(!diagnostic::pcm_marked(9));
+  diagnostic::speaker_open(10);
+  diagnostic::pcm_written(10, 20, 20); // unrecognized header: fail closed
+  diagnostic::pcm_written(10, 384, 384);
+  assert(pcm_repairs == 1);
+  diagnostic::speaker_forget(10);
   performance::ring = h;
   performance::process = ipa_perf_identity(h, 100, 10);
   performance::image = 2;
@@ -22,6 +43,7 @@ int main() {
   assert(gen && diagnostic::speaker_generation(8) == gen);
   auto record = [&](int fd, uint64_t len, ssize_t result, int err = 0, bool known = true) {
     diagnostic::speaker_write(fd, gen, diagnostic::speaker_epoch(fd), len, result, err, known);
+    diagnostic::pcm_written(fd, known ? len : 0, result);
   };
   record(8, 16, 16); // format header
   uint64_t target[8];
