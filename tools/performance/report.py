@@ -703,6 +703,90 @@ def main_thread_findings(by_event, all_records, ticks):
     return out
 
 
+
+def causal_chain_findings(by_event):
+    """Only process identity-matched diagnostic edges; never invent a missing producer."""
+    out = []
+    relays = defaultdict(dict)
+    for kind in (128, 129):
+        for r in by_event[kind]:
+            relays[r[5]][kind] = r  # cumulative counters, last retained
+    owners = {r[6]: r[5] for r in by_event[130] if r[6]}
+    if relays:
+        total_received = total_sent = total_lost = 0
+        for token, counters in sorted(relays.items()):
+            rx, loss = counters.get(128), counters.get(129)
+            if not rx or not loss:
+                out.append(f"Audio relay #{token}: incomplete retained byte/loss counter pair.")
+                continue
+            received, sent, pending = rx[6:9]
+            without, backlog, disconnected = loss[6:9]
+            missing = without + backlog + disconnected
+            total_received += received
+            total_sent += sent
+            total_lost += missing
+            # A partial snapshot can be between the two counter writes.
+            out.append(f"Audio relay #{token} (owner #{owners.get(token, 0)}): "
+                       f"{received} bytes received, {sent} forwarded, {pending} queued; "
+                       f"{without} no-client, {backlog} over-backlog, {disconnected} "
+                       f"disconnected-pending bytes. Totals may be sampled at different instants.")
+        out.append(f"Audio relay observed totals: received={total_received}, forwarded={total_sent}, "
+                   f"discarded={total_lost} bytes (distinct lifetimes; incomplete pairs excluded). "
+                   "Pre-write CoreAudio callback timing remains unobservable.")
+    else:
+        out.append("Audio relay forwarding/discard join unavailable; cannot exclude kernel relay losses.")
+
+    swaps = defaultdict(list)
+    for r in by_event[131]:
+        swaps[r[6]].append((r[7] >> 32, r[3], r[8]))
+    spans = defaultdict(list)
+    for r in by_event[132]:
+        spans[r[6]].append((r[7] >> 32, max(0, r[4] - r[3])))
+    if swaps:
+        counts = Counter(stage for stages in swaps.values() for stage, _, _ in stages)
+        seen = {token: {stage for stage, _, _ in rows} for token, rows in swaps.items()}
+        accepted = sum(1 for stages in seen.values() if 1 in stages and 3 in stages and 4 in stages and 6 in stages)
+        incomplete = sum(1 for stages in seen.values() if 1 in stages and 6 not in stages
+                         and 8 not in stages and 9 not in stages)
+        slow = sorted(((duration, token, stage) for token, rows in spans.items()
+                       for stage, duration in rows), reverse=True)[:3]
+        out.append(f"Framebuffer sampled swap chains: {len(swaps)} keys, "
+                   f"{accepted} reached enqueue/dequeue/worker-end, "
+                   f"{incomplete} incomplete (record loss or outstanding work possible); "
+                   f"stages={dict(sorted(counts.items()))}.")
+        for duration, token, stage in slow:
+            out.append(f"Framebuffer swap #{token} stage {stage}: {duration/MS:.2f} ms "
+                       "measured span (stage 5 worker, stage 7 explicit GPU event wait).")
+        out.append("Unsampled swaps, coalescing, repeated scene content and pre-SwapEnd guest work "
+                   "are not proven by these records.")
+    else:
+        out.append("Framebuffer SwapEnd-to-worker causal chain unavailable in retained records.")
+
+    reply = defaultdict(dict)
+    for r in by_event[133]:
+        stage = r[8] >> 32
+        key = r[6]
+        if stage in (1, 2, 3):
+            reply[key].setdefault(stage, []).append(r)
+    delays = sorted(((r[4] - r[3], r[6], r[7]) for r in by_event[134]), reverse=True)
+    if reply:
+        complete = sum(bool(row.get(1) and row.get(2) and row.get(3))
+                       for row in reply.values())
+        out.append(f"Loading candidate IPC reply-port generations: {len(reply)} observed, "
+                   f"{complete} have request, service reply enqueue and selected-client receive. "
+                   "Incomplete pairs and non-critical background requests are not loading causes.")
+    else:
+        out.append("Loading request→service reply→client receive correlation unavailable.")
+    if delays:
+        longest, port, thread = delays[0]
+        out.append(f"Selected app/WebKit IPC: {len(delays)} long wait spans, longest "
+                   f"{longest/MS:.2f} ms on port-generation {port}, thread #{thread}. "
+                   "A wait overlap alone does not establish a playable-readiness dependency.")
+    else:
+        out.append("Selected app/WebKit long reply waits not observed; game-internal readiness "
+                   "cannot be inferred.")
+    return out
+
 def describe(session, window=None):
     header, records, coverage, invalid = session
     origin = header["origin"]
@@ -880,6 +964,7 @@ def describe(session, window=None):
     out.extend(audio_findings(by_event, origin))
     out.extend(diagnostic_findings(by_event, coverage, invalid, origin))
     out.extend(root_cause_coverage(by_event))
+    out.extend(causal_chain_findings(by_event))
     if by_event[127]:
         out.append(f"Native FJCVTZS: {len(by_event[127])} successful site-publication milestones.")
     if by_event[98]:
