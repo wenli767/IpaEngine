@@ -64,6 +64,10 @@ jobs:
             tools/performance/diagnostic-test.cpp -o "$RUNNER_TEMP/diagnostic-test"
           "$RUNNER_TEMP/diagnostic-test"
           python3 tools/performance/report_test.py
+      - name: Verify IPC inline rights rollback ordering
+        run: |
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/ipc-undo-test.cpp -o "$RUNNER_TEMP/ipc-undo-test"
+          "$RUNNER_TEMP/ipc-undo-test"
       - name: Verify JIT alias provenance and atomic branch replacement
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
