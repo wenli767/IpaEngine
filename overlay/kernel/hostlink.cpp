@@ -1151,7 +1151,9 @@ void* audio_main(void* arg) {
       }
     }
     if (connection) {
-      // Finalize this connection before retirement; cumulative speaker totals persist.
+      // Pending PCM counted above as disconnected loss has left the queue.
+      // Do not count those bytes again as outstanding in the final snapshot.
+      stats.pending_pcm = 0;
       stats.finish_connection();
       ipa_perf_mark(performance::ring, IPA_GUEST, 119, connection, connection_sent, out.size(), speaker);
       connection = connection_sent = 0;
