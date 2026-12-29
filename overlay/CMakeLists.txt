@@ -13,6 +13,10 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -fno-exceptions -fno-rtt
 # Guest callbacks execute host text with the guest's TLS and reserved x18.
 # Atomic operations must not call host runtime dispatch helpers either.
 set_source_files_properties(kernel/avc.cpp PROPERTIES COMPILE_OPTIONS "-ffixed-x18;-mno-outline-atomics")
+# The SIGILL fast-path helper executes with the guest's Q registers live:
+# never use them for temporary host FP operations, nor touch guest x18.
+set_source_files_properties(kernel/jscvt_stub.cpp PROPERTIES
+  COMPILE_OPTIONS "-ffixed-x18;-mgeneral-regs-only;-mno-outline-atomics")
 
 add_executable(ikernel
   kernel/main.cpp
@@ -24,6 +28,8 @@ add_executable(ikernel
   kernel/vm.cpp
   kernel/loader.cpp
   kernel/pacga.cpp
+  kernel/jscvt_stub.cpp
+  kernel/jscvt_stub.S
   kernel/lazy.cpp
   kernel/crypto_check.cpp
   kernel/flush.cpp
