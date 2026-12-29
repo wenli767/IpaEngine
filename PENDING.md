@@ -2,7 +2,7 @@
 
 ## v0.3.16 development plan · December 28, 2026
 
-**Scheduling fixes implemented; CI and signed APK verified; first S20 capture suggests improved gameplay.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
+**Scheduling fixes implemented; CI and signed APK verified; S20 owner reports no noticeable gameplay or loading improvement.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
 
 **Latest signed build:** `0.3.16-test.593f3df` (versionCode 103051; package `dev.wenli767.ipaengine.experimental`). [Download v0.3.16 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52435336003/artifacts/18108646936). Both CI jobs passed, including updater and signing continuity checks. Downloaded ZIP digest `818ee550a267ac5265d096dfe002393100fe747d79421985df46c355a4812688` matches GitHub; extracted APK SHA-256 `a447b445405ecd14a267405f029506798d1b6d526040b9621a25e4fd99ed80d3` matches its manifest; signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. Installed over v0.3.15; the new capture confirms this exact build.
 
@@ -13,11 +13,13 @@
 **v0.3.16 device observation (Dec 28, 2026):** SM-G981U1 / Android 13, exact build above, 121.98 s capture. Logging, preload, fast conversion, JIT on; GPU deferred release/overlay off; JIT activation observed. Five guest and two summary drops; no missing/overwritten records. Compared with v0.3.15:
 
 - Marked loading 40.91 vs 37.87 s; MTLCompilerService sampled CPU delta 21.42 s (30.83 s sampled interval) vs 36.71 s (27.81 s sampled interval). Lower compiler work did not translate to shorter marked load; readiness dependency unproven.
-- First/second 20 s after playable delivered 32.10/56.00 vs 26.05/45.30 fps; gaps >100 ms 11/6 vs 30/14; worst gap within first 40 s 585 vs 2172 ms. Relay receive-to-apply p95 remains 0.03 ms. Evidence favors smoother delivery; no unique-content FPS or owner subjective result yet.
+- First/second 20 s after playable delivered 32.10/56.00 vs 26.05/45.30 fps; gaps >100 ms 11/6 vs 30/14; worst gap within first 40 s 585 vs 2172 ms. Relay receive-to-apply p95 remains 0.03 ms. Delivery metrics improved in this unmatched capture, but the owner reports no noticeable gameplay improvement; no unique-content FPS measurement.
 - Writer rate after playable across retained first-40-s samples 44,424 vs 42,099 frames/s; playback head 47,711 vs 47,504 frames/s. Re-prime/underrun counter deltas 108/188 vs 172/312 across retained sample spans (~39 vs 38 s). All 20,944 retained writer calls accepted, zero error/short/unknown. Final bridge bytes 21,926,416 = Android read 21,889,024 + trim 37,376 + 16-byte header. Active audio undersupply persists; final disconnect not a sustained transport bottleneck.
 - Cache retained vs reset, 793 vs 244 touch events in first 40 s, thermal levels 0–1 vs 0–2, differing interactions and capture lengths. These confound causal attribution; actual scheduling policy/worker priority is not measured. No private trace committed.
 
-**Next action:** retain the scheduling corrections provisionally; ask owner whether gameplay feels smoother and whether audio skips remain. If audio remains problematic, focus source investigation on actual writer cadence/deadline boundary and a supported performance correction; keep loading lead open. No automatic diagnostic-only APK, public release, upstream submission or data reset.
+**Owner acceptance (Dec 28):** no noticeable gameplay improvement and loading has never improved; audio perception was not explicitly separated in the reply. The performance objective is not met. Retain measured delivery observations, not a performance success claim.
+
+**Next action:** re-evaluate the actual readiness and frame-producing dependency paths and the demonstrated audio writer deficit using existing captures and pinned source. Review the scheduling corrections as compatibility fixes, not confirmed gameplay optimizations; only build a successor for demonstrated actionable corrections. No automatic diagnostic-only APK, public release, upstream submission or data reset.
 
 ## Historical v0.3.15 root-cause probe implementation
 
