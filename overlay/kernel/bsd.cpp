@@ -56,6 +56,7 @@
 #include "lock.h"
 #include "hostlink.h"
 #include "identity.h"
+#include "io_advice.h"
 #include "iokit.h"
 #include "torch.h"
 #include "wifi.h"
@@ -1482,6 +1483,28 @@ Sys do_fcntl(const uint64_t* a) {
       if (S_ISSOCK(st.st_mode) || (S_ISFIFO(st.st_mode) && anonymous_pipe(fd))) return Sys::fail(d::EBADF_);
       // The two that name a range to read ahead are EINVAL of a directory, which has none.
       if ((cmd == 44 || cmd == 101) && S_ISDIR(st.st_mode)) return Sys::fail(d::EINVAL_);
+      if (S_ISREG(st.st_mode)) {
+        // Guest file readahead hints need not materialize lazy IPSW holes.
+        // A nonzero, valid range warms *already present* backing pages only.
+        // Keep the legacy syscall result even if advice is unsupported.
+        if (cmd == 44 && arg) { // Darwin F_RDADVISE
+          struct { int64_t offset; int32_t count; } hint{};
+          if (copy_in(&hint, arg, sizeof hint) && hint.offset >= 0 && hint.count > 0) {
+            const off_t count = static_cast<off_t>(std::min<uint64_t>(
+                static_cast<uint64_t>(hint.count), io_advice::kMaxReadAhead));
+            (void)posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED);
+          }
+        } else if (cmd == 101 && arg) { // Darwin F_SPECULATIVE_READ
+          struct { uint32_t flags, reserved; int64_t offset, length; } hint{};
+          if (copy_in(&hint, arg, sizeof hint) && hint.offset >= 0 && hint.length > 0) {
+            const off_t count = static_cast<off_t>(std::min<uint64_t>(
+                static_cast<uint64_t>(hint.length), io_advice::kMaxReadAhead));
+            (void)posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED);
+          }
+        } else if (cmd == 45) { // Darwin F_RDAHEAD
+          (void)posix_fadvise(fd, 0, 0, arg ? POSIX_FADV_NORMAL : POSIX_FADV_RANDOM);
+        }
+      }
       return Sys::ok();
     }
     case 68: { // F_SETSTATICCONTENT: advisory storage hint used by CoreMedia's FigFile cache
@@ -3501,6 +3524,27 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       if ((a[2] == 5 || a[2] == 7) && a[1] && vm::range_in_guest(a[0], a[1])) {
         uint64_t plo = (a[0] + 4095) & ~4095ull, phi = (a[0] + a[1]) & ~4095ull;
         if (plo < phi) madvise(reinterpret_cast<void*>(plo), phi - plo, 8 /*MADV_FREE*/);
+      }
+      // Darwin's NORMAL/RANDOM/SEQUENTIAL/WILLNEED are advisory. Honor
+      // them for mapped guest memory only, capped to 16 MiB per request,
+      // while preserving the existing guest return code on host refusal.
+      int advice = 0;
+      if (io_advice::translate_madvise(a[2], &advice) && a[1]) {
+        static const uint64_t host_page = [] {
+          const long p = sysconf(_SC_PAGESIZE);
+          return p > 0 ? static_cast<uint64_t>(p) : uint64_t{4096};
+        }();
+        uint64_t begin = 0, bytes = 0;
+        if (io_advice::aligned(a[0], a[1], host_page, vm::kGuestLo,
+                               vm::guest_hi(), &begin, &bytes)) {
+          if (advice == MADV_WILLNEED) {
+            io_advice::willneed(begin, bytes, [](uint64_t ptr, uint64_t size) {
+              (void)madvise(reinterpret_cast<void*>(ptr), size, MADV_WILLNEED);
+            });
+          } else {
+            (void)madvise(reinterpret_cast<void*>(begin), bytes, advice);
+          }
+        }
       }
       return Sys::ok();
     }
