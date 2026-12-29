@@ -129,6 +129,20 @@ def _audio(by, coverage, origin):
         unique = bool(server and app and track and fmt and incoming and losses
                       and (close or not closed) and losses[8] == speaker)
         probe_rows = [r for r in by[97] if track and r[5] == track[5]]
+        # The guest writer enrollment is explicitly keyed to the same speaker.
+        # Do not add cumulative guest bytes to a socket-lifetime total.
+        writer_enrollments = [r for r in by[112] if r[5] == speaker]
+        writer = _newest([r for r in writer_enrollments if r[3] <= link[3]])
+        if not writer:
+            writer = _newest(writer_enrollments)
+        pcm_totals = [r for r in by[101] if r[5] == speaker]
+        writer_pcm = _newest(pcm_totals)
+        alias_rows = [r for r in by[111] if writer and r[5] == writer[6] and
+                      r[6] == writer[7] and r[8] == writer[8]]
+        host_aliases = {r[7] for r in alias_rows}
+        scheduling = [r for r in by[116] if r[5] in host_aliases]
+        priority = _newest([r for r in by[125] if r[5] in host_aliases])
+        speaker_loss = _newest([r for r in by[129] if r[5] == speaker])
         prime = _newest([r for r in probe_rows if r[6] == 14])
         counters = _newest([r for r in probe_rows if r[6] == 2])
         if not unique:
@@ -152,12 +166,21 @@ def _audio(by, coverage, origin):
             "android_written_bytes_including_padding": counters[8] if counters else None,
             "android_reprimes": prime[7] if prime else None,
             "android_underrun_count": prime[8] if prime else None,
+            "writer_enrollment_identity": writer[7] if writer else None,
+            "writer_accepted_bytes_cumulative": writer_pcm[6] if writer_pcm else None,
+            "writer_scheduler_samples": len(scheduling) if len(host_aliases) == 1 else 0,
+            "writer_effective_nice": (
+                priority[6] - (1 << 64) if priority and priority[6] >= (1 << 63)
+                else priority[6] if priority else None),
+            "speaker_no_client_drop_bytes_cumulative": speaker_loss[6] if speaker_loss else None,
             "relay_discard_verified_bytes": (backlog + disconnected
                                             if backlog is not None and disconnected is not None else None),
             "missing": (["unique Android peer/track lifecycle"] if not track else []) +
                        (["per-connection input/send/drop snapshots"] if not (incoming and losses) else []) +
                        (["Android playback/underrun counters"] if not (prime and counters) else []) +
-                       (["socket close record"] if close is None else []),
+                       (["socket close record"] if close is None else []) +
+                       (["speaker-matched PCM writer enrollment"] if writer is None else []) +
+                       (["writer Linux scheduler identity/samples"] if len(host_aliases) != 1 or not scheduling else []),
         })
     retained_writer = len(by[101])
     return {
