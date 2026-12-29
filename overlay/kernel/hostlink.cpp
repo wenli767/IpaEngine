@@ -1144,9 +1144,15 @@ void* audio_main(void* arg) {
     if (client >= 0) {
       stats.event(7, out.size(), 0);
       // Count unsent PCM abandoned at disconnect, never the 16-byte format header.
-      if (performance::ring) stats.drop_disconnected += out.size() - pending_header;
+      if (performance::ring) {
+        const size_t unsent_pcm = out.size() - pending_header;
+        stats.drop_disconnected += unsent_pcm;
+        stats.connection_disconnect += unsent_pcm;
+      }
     }
     if (connection) {
+      // Finalize this connection before retirement; cumulative speaker totals persist.
+      stats.finish_connection();
       ipa_perf_mark(performance::ring, IPA_GUEST, 119, connection, connection_sent, out.size(), speaker);
       connection = connection_sent = 0;
     }
@@ -1173,6 +1179,7 @@ void* audio_main(void* arg) {
         if (performance::ring) {
           stats.sent += n;
           stats.sent_pcm += n - header;
+          stats.connection_sent += n - header;
           stats.pending_pcm = out.size() - n - pending_header;
         }
         if (connection) connection_sent += w;
@@ -1221,6 +1228,7 @@ void* audio_main(void* arg) {
         stats.event(10, 0, 0);
         if (speaker) {
           connection = ipa_perf_producer(performance::ring);
+          if (connection) stats.begin_connection(connection);
           ucred peer{};
           socklen_t length = sizeof peer;
           const uint64_t client_alias = i == 1 &&
