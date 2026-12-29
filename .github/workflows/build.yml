@@ -222,7 +222,8 @@ jobs:
           cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
           CODE=$((103115 + GITHUB_RUN_NUMBER))
           SHA=$(sha256sum "dist/$NAME.apk" | cut -d' ' -f1)
-          printf 'Experimental / for testing; S20 runtime behavior not yet verified\n\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" > dist/release-notes.txt
+          cat docs/releases/v0.3.19.md > dist/release-notes.txt
+          printf '\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" >> dist/release-notes.txt
           unzip -tq "dist/$NAME.apk"
           printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
@@ -233,3 +234,35 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: [test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0.3.19-single-run-evidence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: IpaEngine-v0.3.19
+          path: dist
+      - name: Verify artifact and publish v0.3.19 testing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -s dist/IpaEngine-v0.3.19.apk
+          test -s dist/build-info.txt
+          grep -Fq 'signing=persistent' dist/build-info.txt
+          (cd dist && sha256sum -c apk.sha256)
+          if gh release view v0.3.19 >/dev/null 2>&1; then
+            gh release upload v0.3.19 dist/IpaEngine-v0.3.19.apk --clobber
+          else
+            gh release create v0.3.19 dist/IpaEngine-v0.3.19.apk \
+              --target "$GITHUB_SHA" --latest --title 'IPAEngine v0.3.19 (diagnostic)' \
+              --notes-file dist/release-notes.txt
+          fi
+          gh release view v0.3.19 --json assets --jq '.assets[].name' | grep -Fxq 'IpaEngine-v0.3.19.apk'
+          gh release view v0.3.19 --json url --jq .url
