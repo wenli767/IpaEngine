@@ -39,7 +39,7 @@ struct ipa_perf_header {
   // reads a coherent snapshot without taking that lock.
   uint64_t surface_sequence, surface_capacity, surface_bytes, surface_peak;
   uint64_t surface_retiring, surface_count, surface_inconsistent;
-  uint64_t diagnostic_limits[5];
+  uint64_t diagnostic_limits[6];
   // Private IPC correlation slots (never exported). Protected by existing IPC lock.
   struct { uint64_t key, token; } diagnostic_ipc[64];
   // Private targeted sampler mailbox. Never exported; opaque ids map to
@@ -263,7 +263,7 @@ static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partit
 // processes. Fast events cannot consume another timing category's quota.
 static inline int ipa_perf_admit(struct ipa_perf_header* h, unsigned lane,
                                   uint64_t now, unsigned per_second) {
-  if (!h || lane >= 38) return 0;
+  if (!h || lane >= 39) return 0;
   uint64_t* limit = lane < 33 ? &h->limits[lane] : &h->diagnostic_limits[lane - 33];
   const uint64_t sec = (now / 1000000000ull) << 32;
   uint64_t old = __atomic_load_n(limit, __ATOMIC_RELAXED);
