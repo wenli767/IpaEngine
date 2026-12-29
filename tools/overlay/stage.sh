@@ -27,9 +27,12 @@ cp -R overlay/. "$T/"
 git rev-parse HEAD > "$T/app/ipa-source-revision.txt"
 # Apply only the reviewed host-side v0.11 backport and its focused tests.
 # The original blob is pinned in overlay.lock; fail rather than fuzz a new base.
-for gpu_patch in idroid-3891 ipa-gpu-trial ipa-performance ipa-logging ipa-diagnostics ipa-gpu-memory ipa-experiment-status ipa-frame-chain; do
+for gpu_patch in idroid-3891 ipa-gpu-trial ipa-performance ipa-logging ipa-diagnostics ipa-gpu-memory ipa-experiment-status; do
   (cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/$gpu_patch.patch")
 done
+# All prior pinned overlays have been applied. Assert exact staged code before
+# weaving in the few host-side request/display packet metadata probes.
+python3 "$ROOT/tools/overlay/frame-chain.py" "$T"
 for p in app web keyboard symbols; do cp "tools/slim/recipes/$p.profile" "$T/app/ios/"; done
 if [ -d artifacts ]; then
   mkdir -p "$T/build"
