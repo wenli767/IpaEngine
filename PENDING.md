@@ -8,7 +8,9 @@
 
 **Plan refined (December 29):** Ordinary recovery is manual: turn a failed performance experiment OFF in Settings, restart iOS, retest. ON means use that optimization or report/stop explicitly on failure; never silently run the original path after an attempted failed optimization. Unexercised paths show Not activated. Original IPAEngine v0.3.0 already provided Safe Boot; **preserve it unchanged**, without any new Safe Boot UI, auto-retry or recovery architecture. No runtime implementation or APK.
 
-**Next action:** Owner to review/authorize implementation. No release/tag/forced reinstall.
+**Release/version decision (December 29):** Build the next implementation **from original upstream IPAEngine v0.3.0** with selected necessary feature code ported, not by inheriting the integrated v0.4.1 branch. Name and tag the result **v0.3.18**, **no RC**. After source/CI/package verification, publish a **normal GitHub Release** with the signed testing APK and explicit experimental/unverified-runtime notes. The owner has authorized this release route, not claimed S20 acceptance. Preserve the existing experimental package/signing certificate, upgrade-safe versionCode and user data. No APK has been built or release published.
+
+**Next action:** Implement the revised plan on a new clean v0.3.0-based branch when development is authorized, then verify and publish v0.3.18 as a testing GitHub Release. No forced reinstall.
 
 ## v0.4.1 integrated candidate — December 29, 2026
 
