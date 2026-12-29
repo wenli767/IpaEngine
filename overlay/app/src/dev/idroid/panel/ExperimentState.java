@@ -98,8 +98,22 @@ final class ExperimentState {
         String result=!applied(c,i)?"Off":(st&4)!=0?"Failed: "+reason(st):(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
         return "Last boot: "+result+(selected(c,i)!=applied(c,i)?"; restart iOS to apply":"");
     }
+    static void recorderStarted(Context c, long token) {
+        if (token > 0 && !boot(c).isEmpty())
+            prefs(c).edit().putLong("recorder.token", token).commit();
+    }
+    private static String sourceRevision(Context c) {
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(
+                c.getAssets().open("ipa-source-revision.txt"), java.nio.charset.StandardCharsets.US_ASCII))) {
+            String sha = input.readLine();
+            return sha != null && sha.matches("[0-9a-f]{40}") ? sha : "unknown";
+        } catch (IOException e) { return "unknown"; }
+    }
     static String summary(Context c) {
-        StringBuilder b=new StringBuilder("Build: "+UpdateCheck.currentVersion(c)+"; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nBoot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
+        StringBuilder b=new StringBuilder("Build: "+UpdateCheck.currentVersion(c)+"; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nSource revision: "+sourceRevision(c)
+                +"\nBoot: "+boot(c)+"\nRecorder boot: "+prefs(c).getLong("recorder.token",0)
+                +"\nRecorder applied: "+prefs(c).getBoolean("recorder.applied",false)
+                +"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
         for(int i=0;i<KEYS.length;i++) b.append("\n").append(LABELS[i]).append(": requested ").append(selected(c,i)).append("; ").append(featureSummary(c,i));
         return b.toString();
     }
