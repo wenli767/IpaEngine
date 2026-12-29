@@ -3,6 +3,11 @@
 #include "ipa_perf_guest.h"
 #include <cerrno>
 
+namespace idroid::threads {
+uint32_t current_qos_state();
+int reconcile_pcm_writer_nice();
+}
+
 namespace idroid::diagnostic {
 // Local descriptor map. A binding is valid only in the image which opened it.
 // Untracked descriptor transfer/fork/exec is deliberately unknown.
@@ -13,7 +18,7 @@ inline uint64_t speaker_epoch(int fd) {
       __atomic_load_n(&epochs[fd], __ATOMIC_ACQUIRE) : 0;
 }
 struct Speaker {
-  uint64_t generation, image, busy, last, next, attempted, accepted, calls,
+  uint64_t generation, image, busy, last, next, next_policy, attempted, accepted, calls,
       errors, short_writes, unknown, suppressed, header, thread;
 };
 inline Speaker speakers[kAudioEndpoints]{};
@@ -32,7 +37,7 @@ inline uint64_t speaker_open(int fd) {
   if (__atomic_exchange_n(&s.busy, 1, __ATOMIC_ACQUIRE)) return 0;
   __atomic_store_n(&s.generation, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&s.image, performance::image, __ATOMIC_RELAXED);
-  s.last = s.next = s.attempted = s.accepted = s.calls = s.errors = s.short_writes =
+  s.last = s.next = s.next_policy = s.attempted = s.accepted = s.calls = s.errors = s.short_writes =
       s.unknown = s.suppressed = s.header = s.thread = 0;
   __atomic_store_n(&s.generation, gen, __ATOMIC_RELEASE);
   __atomic_store_n(&bindings[fd], gen, __ATOMIC_RELEASE);
@@ -101,6 +106,15 @@ inline void speaker_write(int fd, uint64_t gen, uint64_t epoch, uint64_t bytes, 
       }
       s.last = now;
     } else ++s.unknown;
+    if (s.header == 1 && s.calls > 0 && now >= s.next_policy) {
+      // Exactly one active PCM writer, not the header-opening thread or the
+      // Android AudioTrack consumer. At most one bounded policy attempt / 10 s.
+      // The observed host policy is independently sampled from /proc.
+      const uint32_t requested = threads::current_qos_state();
+      const int result = requested == UINT32_MAX ? 4 : threads::reconcile_pcm_writer_nice();
+      ipa_perf_mark(performance::ring, IPA_GUEST, 126, gen, alias, requested, result);
+      s.next_policy = now + 10000000000ull;
+    }
     if (now >= s.next) {
       speaker_totals(s, gen, now);
       s.next = now + 1000000000ull;
