@@ -1,0 +1,36 @@
+name: Deliver verified v0.3.18 APK
+on:
+  push:
+    branches: ['downloads/v0.3.18']
+    paths: ['.github/workflows/deliver-v0318.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  deliver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download already verified signed build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52580824083 --repo "$GITHUB_REPOSITORY" --name IpaEngine-v0.3.18 --dir "$RUNNER_TEMP/ipa"
+          cd "$RUNNER_TEMP/ipa"
+          grep -Fx 'commit=4e9f9dbd9de69b921d15e163d8c1a10414535d21' build-info.txt
+          grep -Fx 'signing=persistent' build-info.txt
+          echo 'd7f9298540ac4c3a412b25ab928c89146744928d933ef6079340d3df5449ea2f  IpaEngine-v0.3.18.apk' | sha256sum -c -
+          test "$(stat -c %s IpaEngine-v0.3.18.apk)" = 39444616
+          unzip -tq IpaEngine-v0.3.18.apk
+      - name: Persist exact APK on download branch
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/ipa/IpaEngine-v0.3.18.apk" .
+          echo 'd7f9298540ac4c3a412b25ab928c89146744928d933ef6079340d3df5449ea2f  IpaEngine-v0.3.18.apk' > IpaEngine-v0.3.18.apk.sha256
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f IpaEngine-v0.3.18.apk IpaEngine-v0.3.18.apk.sha256
+          git commit -m 'Store signed v0.3.18 testing APK for direct download'
+          git push origin HEAD:refs/heads/downloads/v0.3.18
