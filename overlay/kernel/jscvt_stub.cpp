@@ -89,6 +89,12 @@ bool fallback(uint64_t pc, uint64_t region_lo, uint64_t region_used,
   memcpy(&origin, reinterpret_cast<const void*>(pc + origin_off), sizeof origin);
   if (origin > pc || pc - origin != fault ||
       (insn & 0xfffffc00u) != 0x1e7e0000u || (site & 3) || !site) return false;
+  // A matching metadata marker alone is not proof of a live patch. Reject
+  // stale islands and late exceptions after the source word was restored.
+  uint32_t expected = 0;
+  if (!pacga::encode_b(site, origin, &expected) ||
+      __atomic_load_n(reinterpret_cast<const uint32_t*>(site), __ATOMIC_ACQUIRE) != expected)
+    return false;
   *original_pc = site;
   *original_insn = insn;
   return true;
