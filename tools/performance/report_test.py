@@ -15,6 +15,40 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_schema_three_recent_events_are_not_discarded(self):
+        # Real v0.3.18 exports use these exact partitions/IDs. Earlier reporter
+        # silently discarded all three (and falsely declared their evidence missing).
+        header = {"schema": 3, "clock": "monotonic_ns", "boot": 1,
+                  "origin": 1000000, "cpu_ticks_per_second": 100}
+        rows = [
+            [1, 1, 125, 2000000, 2000000, 375, -6, 0, 0],
+            [2, 1, 126, 2100000, 2100000, 643, 12567, 8208, 1],
+            [2, 2, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
+            # A future unknown event must still be flagged, not silently accepted.
+            [2, 3, 128, 2300000, 2300000, 269, 0, 0, 0],
+        ]
+        rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
+        wire = "\\n".join(map(json.dumps, [header, *rows])).encode() + b"\\n"
+        _, retained, coverage, invalid = read_session(io.BytesIO(wire))
+        self.assertEqual([row[2] for row in retained], [125, 126, 127])
+        self.assertEqual(len(coverage), 8)
+        self.assertEqual(invalid, 1)
+        report = describe(read_session(io.BytesIO(wire)))
+        self.assertIn("effective nice=-6", report)
+        self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
+
+    def test_old_schemas_still_reject_new_events(self):
+        for schema, allowed in ((1, 99), (2, 121)):
+            header = {"schema": schema, "clock": "monotonic_ns", "boot": 1, "origin": 1}
+            rows = [[2, 1, allowed, 2, 2, 1, 0, 0, 0],
+                    [2, 2, 127, 3, 3, 1, 0, 0, 0]]
+            rows.extend({"partition": p, "missing": 0, "dropped": 0}
+                        for p in range(6 if schema == 1 else 8))
+            wire = "\\n".join(map(json.dumps, [header, *rows])).encode() + b"\\n"
+            _, retained, _, invalid = read_session(io.BytesIO(wire))
+            self.assertEqual(len(retained), 1)
+            self.assertEqual(invalid, 1)
+
     def test_root_cause_evidence_and_missing_edges(self):
         rows = [
             (2, 100, 10, 10, 50, 7, 1, 1),
