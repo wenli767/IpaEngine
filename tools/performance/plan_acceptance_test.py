@@ -24,10 +24,11 @@ REQUIRED = {
         "diagnostic_swap(swap, 4)", "diagnostic_swap(swap, 6)",
         "diagnostic_swap_span(*swap, 11", "diagnostic_swap_span(*swap, 12",
         "diagnostic_swap_span(*swap, 13", "diagnostic_swap_span(*swap, 14"],
-    "tools/overlay/patches/ipa-frame-chain.patch": [
-        "ipa_gpu_mark(75", "ipa_gpu_mark(76", "diagnostic_owner"],
+    "tools/overlay/frame-chain.py": [
+        "ipa_gpu_mark(75", "ipa_gpu_mark(76", "diagnostic_owner",
+        "expected one anchor"],
     "tools/overlay/stage.sh": [
-        "ipa-frame-chain", "ipa-source-revision.txt"],
+        "frame-chain.py", "ipa-source-revision.txt"],
     "overlay/kernel/ipc.cpp": [
         "uint64_t{1} << 32", "uint64_t{2} << 32",
         "uint64_t{3} << 32", "uint64_t{4} << 32", "IPA_GUEST, 134",
