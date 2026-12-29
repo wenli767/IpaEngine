@@ -5,7 +5,7 @@ submodule, and the build copies our files over a copy of it.
 
 ```
 IpaEngine/
-  upstream/idroid/      iDroid (github.com/tiann/idroid), a submodule pinned to a release (v0.11.0)
+  upstream/idroid/      iDroid (github.com/tiann/idroid), a submodule pinned to a release (v0.13.0)
   overlay/              our files, at the paths they have in iDroid
   overlay.lock          each overridden iDroid file, with the iDroid version it was made from
   artifacts/            prebuilt parts (not tracked): GPU host and drivers, iOS's daemons
@@ -16,7 +16,7 @@ IpaEngine/
 ## Files in overlay/
 
 - **New files**: files iDroid doesn't have (`kernel/lazy.cpp`, `tools/fwprep/store.go`,
-  `guest/board/`...). They never conflict with upstream.
+  `guest/board/`...). The checker flags collisions when upstream adds one.
 - **Overrides**: whole copies of iDroid files, with our changes in them. `overlay.lock`
   lists them. Keep them few, and keep each change in them small: a call into a new file
   (`lazy::on_fault(...)`), not the work itself.
@@ -33,14 +33,13 @@ The prebuilt parts come from the APK of the pinned release (its GitHub release p
 `artifacts/` once for each release:
 
 ```
-sh tools/overlay/prebuilt.sh path/to/iDroid-v0.11.0.apk
+sh tools/overlay/prebuilt.sh path/to/iDroid-v0.13.0.apk
 ```
 
-On the v0.3.4 experiment branch, staging applies the locked GPU-host-only patch series
-from iDroid #3891 and the fork's reversible trial controls. Build replaces only the
-GPU host, linking to the pinned release APK library with matching reims-vgpu headers.
-See [v0.3.4 plan](v0.3.4-gpu-release-plan.md). Do not repin or reuse the patch series
-on another iDroid version without a fresh compatibility review.
+The v0.4 build verifies the release digest before extraction. It rebuilds the GPU host and
+Vulkan shim with matching sources and uses the release runtime, compiler, device drivers
+and Metal bundles. The old six patches have been reconciled into v0.13 source overrides.
+Only the host test harness patch remains. Staging applies it with zero fuzz.
 
 Pin a release, not a commit between releases: the prebuilt parts have to match the iDroid
 they run with, and only a release has an APK.
@@ -63,10 +62,9 @@ Steps:
      Clip).
    - The Java classes keep iDroid's package, `dev.idroid.panel`.
 3. Docker builds ikernel, `ipa-launch`, `ipa-register.dylib`, fwprep and the APK in `out/tree`, and
-   signs `idroid-installd` again, linked to `ipa-register.dylib`.
-4. The result is `out/ipa-engine.apk`, versioned by the last `v` tag (`v0.1.0` makes `0.1.0`),
-   and `0.0` before the first one, with the commits since. Settings > About also shows the
-   version of the pinned iDroid.
+   keeps the original `idroid-daemon` intact. The iOS job loads `ipa-register.dylib`.
+4. The result is `out/ipa-engine.apk`. CI sets the experimental version name and code.
+   Local builds use Git history unless overridden. Settings > About also shows the pinned iDroid version.
 
 ### Signing
 
@@ -88,7 +86,16 @@ The environment variables `SIGN_KS`, `SIGN_KS_PASS`, `SIGN_ALIAS` and `SIGN_KEY_
 An app installs over another only when both are signed with the same key. Moving from the
 debug key to yours means uninstalling once, and that deletes the app's data (iOS's root).
 
-## Publishing a release
+## Experimental builds on this branch
+
+The workflow builds v0.4.0 test packages on the migration branch. Only trusted builds
+use the persistent experimental certificate and upload an APK. Pull requests compile
+without signing secrets. The updater points to `wenli767/IpaEngine`. No public release or
+tag is produced. See [the current handoff](../PENDING.md) for the verified artifact.
+
+## Historical upstream publishing process
+
+These upstream notes do not apply to the experimental workflow.
 
 At a start the app compares its version with the latest release of `Ma7moud3ly/IpaEngine` on
 GitHub, and offers a newer one in a dialog with its notes. Download opens the APK in the browser.
@@ -152,10 +159,10 @@ a release. Changes to the docs alone do not start a build.
 
 ## Moving to a new iDroid release
 
-```
-sh tools/overlay/sync.sh v0.12.0
-sh tools/overlay/prebuilt.sh path/to/iDroid-v0.12.0.apk
-```
+Review the release APK and the GPU harness patch before changing the pin.
+The sync guard stops until that patch has been reviewed. Update the prebuilt digest,
+workflow and all lock entries together. Stage the gitlink with `git add upstream/idroid`
+before running the checker.
 
 `sync.sh` moves the submodule, and merges iDroid's changes into each override three ways:
 the version the override was made from, the override, and the new version. A clean merge
@@ -174,7 +181,7 @@ them.
 | File | Our change |
 |---|---|
 | `CMakeLists.txt` | Builds our files in `kernel/` into ikernel: `lazy`, `names`, `crypto_check`, `flush`, `prealloc`, `timeline`, `old_cpu`, `lse`, `fp16` and `stubs`. |
-| `kernel/bsd.cpp` | Lazy store hooks: file opens, reads, mmap, munmap, fork; lazy names before a folder is listed. Calls `prealloc` for `F_PREALLOCATE`. |
+| `kernel/bsd.cpp` | Lazy store hooks: file opens, reads, mmap, munmap, fork; lazy names before a folder is listed. Uses v0.13 file reservation for `F_PREALLOCATE`. |
 | `kernel/bsd_fs.cpp` | Completes a lazy file before it is copied or renamed; lazy names before a folder is listed, counted or copied. |
 | `kernel/path.cpp`, `kernel/path.h` | A path that is not there is asked for if it is a lazy name. |
 | `kernel/darwin.cpp` | The link count of a folder with lazy names. |
@@ -198,13 +205,13 @@ them.
 | `tools/fwprep/launchd.go` | App mode: one app at boot, with fewer jobs; SpringBoard's job runs ipa-board (`board.go`). In every mode, no Siri speech models (`siri.go`). |
 | `tools/fwprep/with-apfs.sh` | Applies `go-apfs-locate.patch` too, for `fwprep index`. |
 | `scripts/build-apk.sh` | Packs `ipa-launch`, `ipa-register.dylib`, `ipa-back.dylib` and `IPABoard.app`; renames the package to `APP_ID`. |
-| `guest/installer/entitlements.plist` | Lets `idroid-installd` read an app's records from installd and register them with Launch Services. |
+| `scripts/build-register.sh` | Builds the registration helper. The original universal daemon retains its signed entitlements. |
 | `app/.../MainActivity.java` | App mode keeps Android's bars; back goes back in the iOS app, then to the home screen (`AppBack.java`). Opens `IpaSetupActivity` before setup, and shows the start screen (`StartScreen.java`) and the lazy store's progress (`FetchProgress.java`). Shows iOS's questions (`AskDialog.java`). The volume buttons change Android's media volume, which iOS's follows. |
 | `app/.../Device.java` | App mode: iOS's screen is the space between the bars. |
 | `app/.../PhoneDisplay.java` | Screens between the bars, down to 16:9. |
 | `app/.../GuestFiles.java` | Starts the lazy store (`LazyStore.java`) before boot; installs `IPABoard.app`. |
 | `app/.../Kernel.java` | Adds the options that record an app ([logging.md](logging.md)). Turns off iOS's on-disk logs and forgets old questions before each boot; deletes the lazy names' list with iOS. |
-| `app/.../Setup.java` | Accepts Linux 4.14 on phones without PAuth. |
+| `app/.../Setup.java` | Checks for Linux 4.19 on phones without PAuth. |
 | `app/.../BootAnimation.java` | IpaEngine's logo while iOS starts; in app mode the app's icon and a bar (`StartScreen.java`). |
 | `app/res/.../ic_launcher*.xml` | IpaEngine's icon, written by `tools/brand/gen_icon.py`. |
 | `app/AndroidManifest.xml` | `HomeActivity` is the launcher's entry; adds `IpaSetupActivity` and `IpaSettingsActivity`. |
@@ -243,7 +250,7 @@ them.
     preferences (its extensions' too), and writes `ls-rebuild` for ipa-board
     (docs/ipa-board.md). A pinned shortcut turns grey; a tap on it opens IpaEngine, which
     says that the app is gone. It gets its icon back when the app is imported again.
-- `guest/installer/ipa-register.c` (`scripts/build-register.sh`): a library in `idroid-installd`.
+- `guest/installer/ipa-register.c` (`scripts/build-register.sh`): a library in the unified iOS daemon.
   It registers the app just installed with Launch Services. If that fails, or the app was
   removed, every app is registered again. `/private/var/tmp/ipa-register.log` has each result
   and its time.

@@ -5,12 +5,12 @@ Where everything is. How the overlay sits on iDroid, and what each override chan
 [optimizations.md](optimizations.md).
 
 ```
-upstream/idroid/   iDroid v0.11.0, untouched (git submodule)
+upstream/idroid/   iDroid v0.13.0, untouched (git submodule)
 overlay/           IpaEngine's files, at the paths they have in iDroid
 tools/             building, making a slim iOS, measuring
 docs/              these documents
 overlay.lock       the iDroid files overlay/ replaces, and the version each was made from
-.github/           the workflows: building pull requests and releases, and updating release notes
+.github/           experimental APK and pull request verification
 ```
 
 Not tracked: `artifacts/` (prebuilt parts of iDroid's APK), `prebuilt/`, `out/` (the build),
@@ -25,7 +25,7 @@ Not tracked: `artifacts/` (prebuilt parts of iDroid's APK), `prebuilt/`, `out/` 
 | `fwprep`: prepares iOS's files, runs the lazy store | Android | `overlay/tools/fwprep/` over iDroid's `tools/fwprep/` |
 | `ipa-board`: the system app that shows your app | iOS | `overlay/guest/board/` |
 | `ipa-launch`: the fallback for a build without `ipa-board` | iOS | `overlay/guest/applaunch/` |
-| `ipa-register`: registers an imported app | iOS, in iDroid's installer | `overlay/guest/installer/` |
+| `ipa-register`: registers an imported app | iOS, in the unified daemon | `overlay/guest/installer/` |
 
 ## `overlay/app/`: the Android app
 
@@ -75,7 +75,7 @@ Java files are in `src/dev/idroid/panel/`. "Override" is a changed copy of an iD
 | `crypto_check.cpp`, `crypto_check.h` | Runs iOS's crypto self-test whole once after an update, then without its tests |
 | `flush.cpp`, `flush.h` | Flushes the processor cache for shared code, only for the pages that are in memory |
 | `plain_pages.h` | Marks the pages that `vm_allocate` made and nothing changed since, so sharing one needs no look at the list of memory areas |
-| `prealloc.cpp`, `prealloc.h` | `F_PREALLOCATE`: reserves disk space for a file |
+| `bsd.cpp` and upstream `bsd_fd` | v0.13 handles `F_PREALLOCATE` in the file descriptor layer. |
 | `timeline.cpp`, `timeline.h` | `--log time`: when each program starts and which services it talks to |
 | `loader.cpp`, `bsd.cpp`, `bsd_fs.cpp`, `bsd_sysctl.cpp`, `codesign.cpp`, `memobj.cpp`, `signals.cpp`, `trap.cpp`, `vm.cpp` (overrides) | Call `lazy.cpp` where iOS opens, reads, maps or runs a file |
 | `proc.cpp` (override) | Inserts `ipa-back.dylib` into the app |
@@ -111,7 +111,7 @@ to instead of Apple's SDK. `board/` also has the app's `Info.plist`.
 |---|---|
 | `build-board.sh` | `IPABoard.app`, and `ipa-back.dylib`, which goes back inside the app and sets Flutter's colour |
 | `build-applaunch.sh` | `ipa-launch` |
-| `build-register.sh`, `macho-edit.py` | `ipa-register.dylib`, and iDroid's installer linked to it |
+| `build-register.sh`, `macho-edit.py` | `ipa-register.dylib`, loaded through the iOS launchd job |
 | `build-apk.sh` (override) | The APK |
 
 ## `tools/`
