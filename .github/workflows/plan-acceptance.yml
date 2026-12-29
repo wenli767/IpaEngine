@@ -24,6 +24,13 @@ jobs:
           fetch-depth: 0
       - name: Validate pinned overlays and GPU host diagnostic patch
         run: sh tools/overlay/stage.sh
+      - name: Print only staged GPU integration context on patch failure
+        if: failure()
+        run: |
+          sed -n '725,815p' out/tree/gpu/host/gpu-host.cpp
+          sed -n '395,428p' out/tree/gpu/host/display_out.hpp
+          cat out/tree/gpu/host/gpu-host.cpp.rej 2>/dev/null || true
+          cat out/tree/gpu/host/display_out.hpp.rej 2>/dev/null || true
       - name: Check existing diagnostics and schema tests
         run: |
           set -euo pipefail
