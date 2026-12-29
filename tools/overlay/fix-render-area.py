@@ -16,20 +16,18 @@ from pathlib import Path
 
 PATCHES = {
     "crates/reims-vgpu/src/graphics/decode/cmdbuf.rs": (
-        "                if let Some(hint) = render_scissor_bounds(rest) {\n"
+        "                if let Some(hint) = hints.render_area {\n"
         "                    pass.set_render_area_hint(hint);\n"
         "                }\n",
-        "                // Conservative fallback for the v0.13 render-area narrowing regression\n"
-        "                // under investigation. A fresh pass descriptor is created above; do not\n"
-        "                // assume a stale hint caused the issue. Only opt in to upstream hints\n"
-        "                // when deliberately comparing renderer correctness and throughput.\n"
+        "                // Keep the upstream own-inputs hint; only bypass the optional\n"
+        "                // scissor-derived render-area narrowing for this fallback.\n"
         "                static IPA_RENDER_AREA_HINTS: std::sync::OnceLock<bool> =\n"
         "                    std::sync::OnceLock::new();\n"
         "                if *IPA_RENDER_AREA_HINTS.get_or_init(|| {\n"
         "                    std::env::var_os(\"IPA_RENDER_AREA_HINTS\").as_deref()\n"
         "                        == Some(std::ffi::OsStr::new(\"1\"))\n"
         "                }) {\n"
-        "                    if let Some(hint) = render_scissor_bounds(rest) {\n"
+        "                    if let Some(hint) = hints.render_area {\n"
         "                        pass.set_render_area_hint(hint);\n"
         "                    }\n"
         "                }\n",
