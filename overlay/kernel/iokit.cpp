@@ -2477,14 +2477,19 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   using Result = gpulink::SwapResult;
   const bool changed = surface_id != g_front.id;
   hostlink::Picture picture{};
+  const uint64_t picture_start = swap && swap->diagnostic_key ? ipa_perf_now() : 0;
   const bool valid = surface_id && (!changed || prepare_picture(swap_id, surface_id, &picture));
+  if (picture_start) diagnostic_swap_span(*swap, 14, picture_start, ipa_perf_now(), valid ? 1 : 0);
   const uint64_t period_ns = hostlink::g_refresh_hz > 0 ? 1000000000ull / hostlink::g_refresh_hz : 0;
   Result result = Result::Separate;
   if (swap && valid && combine && swap->waits.size() == 1 && swap->signals.size() == 1) {
     const auto& w = swap->waits.front();
     const auto& s = swap->signals.front();
+    const uint64_t combined_start = swap->diagnostic_key ? ipa_perf_now() : 0;
     result = gpu::swap_surface(surface_id, swap->queued_ns, period_ns, w.name, w.value, kSwapWaitMs, s.name, s.value,
                                swap_id, not_before_ns);
+    if (combined_start) diagnostic_swap_span(*swap, 11, combined_start, ipa_perf_now(),
+                                              static_cast<uint64_t>(result));
     if (result == Result::Unconfirmed) {
       // The source may be writable again, even if it has the same id as the
       // previous front. Retire both holds without publishing or scanning it.
@@ -2516,8 +2521,12 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
     }
   }
   if (swap && result == Result::Separate) {
-    for (const SwapEvent& e : swap->waits)
-      if (!gpu::event_wait(e.name, e.value, kSwapWaitMs)) wait_failed(swap_id, e);
+    for (const SwapEvent& e : swap->waits) {
+      const uint64_t wait_start = swap->diagnostic_key ? ipa_perf_now() : 0;
+      const bool ready = gpu::event_wait(e.name, e.value, kSwapWaitMs);
+      if (wait_start) diagnostic_swap_span(*swap, 12, wait_start, ipa_perf_now(), ready ? 1 : 0);
+      if (!ready) wait_failed(swap_id, e);
+    }
   }
   if (!valid) return false;
   if (changed) {
@@ -2533,8 +2542,12 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   hostlink::set_scanout(front_lock, front_unlock);
   bool copied = result == Result::Copied || result == Result::Released;
   bool on_host = copied || result == Result::Held;
-  if (swap && (result == Result::Separate || result == Result::WaitFailed))
+  if (swap && (result == Result::Separate || result == Result::WaitFailed)) {
+    const uint64_t present_start = swap->diagnostic_key ? ipa_perf_now() : 0;
     on_host = gpu::present_surface(surface_id, &copied, swap->queued_ns, period_ns, swap_id, not_before_ns);
+    if (present_start) diagnostic_swap_span(*swap, 13, present_start, ipa_perf_now(),
+                                            (uint64_t(on_host) << 32) | copied);
+  }
   // A picture the panel link carries (one the CPU made: the host holds no texture of it) is
   // shown only where the host's display lets go of the GPU picture it showed before.
   if (!swap && g_front_on_host.load()) gpu::present_surface(0);
@@ -2543,6 +2556,7 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   // The host's screen tells of its swaps itself (carry_frame_info); of any other nothing does,
   // nor of those an older host shows.
   if (!on_host || frame_info_untold()) frame_info_tell(swap_id, 0, 0);
+  if (swap) diagnostic_swap(*swap, 18, (uint64_t(on_host) << 32) | copied);
   return copied;
 }
 
