@@ -1053,7 +1053,8 @@ func ensureOwnJobs(root string) error {
 	// and user-installed jobs and all registration receipts.
 	retired, err := retireUnifiedJob(lds)
 	if err != nil { return err }
-	if retired || ownJobs(root, lds) {
+	updated := ownJobs(root, lds) // Always create legacy services, even when a unified job was retired.
+	if retired || updated {
 		out, err := plist.Marshal(doc, plist.BinaryFormat)
 		if err != nil {
 			return fmt.Errorf("marshal launchd.plist: %w", err)
