@@ -35,6 +35,14 @@ int main() {
   diagnostic::pcm_written(10, 384, 384);
   assert(pcm_repairs == 1);
   diagnostic::speaker_forget(10);
+  diagnostic::speaker_open(11);
+  assert(diagnostic::pcm_marked(11));
+  diagnostic::pcm_reset_for_exec();
+  assert(!diagnostic::pcm_marked(11));
+  diagnostic::pcm_written(11, 16, 16);
+  diagnostic::pcm_written(11, 384, 384);
+  assert(pcm_repairs == 1); // exec cannot reuse an old speaker token
+  diagnostic::speaker_forget(11);
   performance::ring = h;
   performance::process = ipa_perf_identity(h, 100, 10);
   performance::image = 2;
