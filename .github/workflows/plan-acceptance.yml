@@ -34,5 +34,6 @@ jobs:
             tools/performance/diagnostic-test.cpp -o /tmp/ipa-diagnostic
           /tmp/ipa-diagnostic
           python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
       - name: Prebuild acceptance against approved v0.3.19 plan
         run: python3 tools/performance/plan_acceptance_test.py
