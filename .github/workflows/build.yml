@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.18-clean]
+    branches: [work/v0.3.18-clean, work/v0.3.19-single-run-evidence]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -24,7 +24,7 @@ env:
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   APP_ID: dev.wenli767.ipaengine.experimental
   APP_NAME: IpaEngine Experimental
-  MILESTONE: 0.3.18
+  MILESTONE: 0.3.19
 
 jobs:
   test:
@@ -157,7 +157,7 @@ jobs:
           fi
           export VERSION_NAME="$MILESTONE"
           export VERSION_CODE=$((103115 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103114 ]; then
+          if [ "$VERSION_CODE" -le 103232 ]; then
             echo "::error::Version code must exceed the previous v0.4.1 test"
             exit 1
           fi
@@ -215,7 +215,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          NAME=IpaEngine-v0.3.18
+          NAME=IpaEngine-v0.3.19
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
           (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
