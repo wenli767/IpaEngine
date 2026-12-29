@@ -1,5 +1,9 @@
 # IPAEngine performance handoff
 
+## v0.3.17 corrective root-cause diagnostic plan · December 28, 2026
+
+**Planned only; no source changes or APK.** [v0.3.17 root-cause closure plan](docs/v0.3.17-root-cause-closure-plan.md) corrects the failed diagnostic objective: exact audio writer scheduling/deadlines, actual compiler request/reply readiness dependence, real scene-update and producer/fence/relay evidence, mandatory target-specific coverage and loss/overhead gates. The owner reports no noticeable improvement in v0.3.16. Keep its verified evidence below; no speculative optimization or repeated testing. **Next action:** technical review and owner authorization before implementation and diagnostic APK.
+
 ## v0.3.16 development plan · December 28, 2026
 
 **Scheduling fixes implemented; CI and signed APK verified; S20 owner reports no noticeable gameplay or loading improvement.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
@@ -21,7 +25,7 @@
 
 **Coverage audit after owner rejection:** Raw operation-token joins (events 112/113/104/105/114) identify 331/141 completed sampled Mach operations on the real active speaker writer in v0.3.15/v0.3.16 (all retained joins), p95 1.74/1.26 ms, maxima 7.34/6.31 ms; most of the largest retained 20–35 ms writer gaps do not overlap any such sampled call. The exact writer's guest-to-sampler identity resolves, but both captures contain zero event-116 schedstat samples for that identity: Java's sampler stops after the first eight directory entries. Both captures also have zero event-107 message edges involving the identified MTLCompilerService; no request/delivery critical path is reconstructible. IPC admission is globally shared (20 operation / 16 message admissions per second), not reserved for the critical target. This does not prove absence of IPC or scheduling delays; it establishes why the existing telemetry cannot answer the root-cause questions. Delivery counters do not distinguish changed content from repeated presentation. No further APK built or requested on this evidence.
 
-**Next action:** re-evaluate the actual readiness and frame-producing dependency paths and the demonstrated audio writer deficit using existing captures and pinned source. Review the scheduling corrections as compatibility fixes, not confirmed gameplay optimizations; only build a successor for demonstrated actionable corrections. No automatic diagnostic-only APK, public release, upstream submission or data reset.
+**Prior v0.3.16 handoff (superseded by the v0.3.17 plan above):** re-evaluate the actual readiness and frame-producing dependency paths and the demonstrated audio writer deficit using existing captures and pinned source. Review the scheduling corrections as compatibility fixes, not confirmed gameplay optimizations; only build a successor for demonstrated actionable corrections. No automatic diagnostic-only APK, public release, upstream submission or data reset.
 
 ## Historical v0.3.15 root-cause probe implementation
 
