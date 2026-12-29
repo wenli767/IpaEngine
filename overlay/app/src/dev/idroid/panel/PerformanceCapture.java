@@ -126,7 +126,10 @@ final class PerformanceCapture {
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             // Remove only a superseded file created by earlier two-boot versions.
             new File(dir, "previous.bin").delete();
-            if (attach(c, current, token, BOOT)) activeToken(c, token);
+            if (attach(c, current, token, BOOT)) {
+                activeToken(c, token);
+                ExperimentState.recorderStarted(c, token);
+            }
         } catch (IOException | RuntimeException e) {
             staging.delete();
             android.util.Log.w("IpaPerformance", "Cannot start performance recorder");
