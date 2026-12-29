@@ -107,6 +107,8 @@ public final class IpaSettingsActivity extends Activity {
                 v -> allowBackground());
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
         if (GuestPrepOutcome.failed(this)) ui.text(body, GuestPrepOutcome.summary(this), 13, ui.error, ui.dp(12));
+        if (!ExperimentState.failureSummary(this).isEmpty())
+            ui.text(body, ExperimentState.failureSummary(this), 13, ui.error, ui.dp(12));
         ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 
         g = ui.card(body, getString(R.string.ipa_settings_about));
@@ -149,6 +151,8 @@ public final class IpaSettingsActivity extends Activity {
                     render();
                 });
         ui.text(g, ExperimentState.preloadSummary(this), 13, ui.textSecondary, ui.dp(12));
+        LinearLayout fps=experimentSection("v0.3.3");
+        ui.text(fps,"Live FPS overlay — available on the main Settings screen.",13,ui.textSecondary,ui.dp(12));
         java.util.Map<String,LinearLayout> sections=new java.util.LinkedHashMap<>();
         for(int i=0;i<ExperimentState.KEYS.length;i++) {
             final int feature=i;
@@ -156,6 +160,7 @@ public final class IpaSettingsActivity extends Activity {
                 LinearLayout logs=experimentSection("v0.3.5–17");
                 ui.switchRow(logs,getString(R.string.ipa_performance_logging),getString(R.string.ipa_performance_logging_detail),
                     PerformanceCapture.selected(this),(button,checked)->{PerformanceCapture.select(this,checked);render();});
+                ui.text(logs, ExperimentState.recorderSummary(this), 13, ui.textSecondary, ui.dp(12));
             }
             if(i==3) {
                 LinearLayout fixed=experimentSection("v0.3.16");
@@ -173,7 +178,7 @@ public final class IpaSettingsActivity extends Activity {
         ui.text(sections.get("v0.4.1"),"ABI and launch-job migration remain enabled. Unverified legacy automatic optimizations default off.",13,ui.textSecondary,ui.dp(12));
         g=ui.card(body,null);
         if (ExperimentState.pending(this)) {
-            ui.row(g, "Restart iOS to apply", "Stops the current session; reopen your app to start iOS.",
+            ui.row(g, "Restart iOS to apply", "Stops and restarts iOS with the selected settings.",
                 v -> new AlertDialog.Builder(this).setTitle("Restart iOS to apply")
                     .setMessage("Stop iOS? Unsaved in-app work may be lost.")
                     .setNegativeButton(android.R.string.cancel, null)

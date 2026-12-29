@@ -67,8 +67,7 @@ final class PerformanceCapture {
     private static native long[] writerTarget(long token);
 
     static boolean selected(Context c) {
-        return RuntimeLogging.enabled(c)
-                && c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
+        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
     }
 
     static void select(Context c, boolean enabled) {
@@ -82,7 +81,7 @@ final class PerformanceCapture {
     }
 
     static synchronized boolean markTinyTown(Context c) {
-        if (!effective() || !selected(c)) return false;
+        if (!effective()) return false;
         android.content.SharedPreferences prefs = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         long sequence = prefs.getLong("phase_sequence", 0);
         mark(PHASE, 0, (sequence & 1) == 0 ? 1 : 2, 1 + sequence / 2, 0);
@@ -98,10 +97,11 @@ final class PerformanceCapture {
             prefs.edit().putLong("active", token).remove("phase_sequence").commit();
     }
 
-    static synchronized void start(Context c) {
+    static synchronized boolean start(Context c) {
         stop(STOP);
         activeToken(c, 0);
-        if (!selected(c) || !NATIVE) return;
+        if (!ExperimentState.recorderApplied(c)) return true;
+        if (!NATIVE) return false;
         File dir = directory(c);
         File current = new File(dir, CURRENT);
         File staging = new File(dir, STAGING);
@@ -126,15 +126,21 @@ final class PerformanceCapture {
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             // Remove only a superseded file created by earlier two-boot versions.
             new File(dir, "previous.bin").delete();
-            if (attach(c, current, token, BOOT)) activeToken(c, token);
+            if (attach(c, current, token, BOOT)) {
+                activeToken(c, token);
+                c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                        .putString("capture_boot", ExperimentState.boot(c)).commit();
+                return true;
+            }
         } catch (IOException | RuntimeException e) {
             staging.delete();
             android.util.Log.w("IpaPerformance", "Cannot start performance recorder");
         }
+        return false;
     }
 
     static synchronized void reattach(Context c) {
-        if (!selected(c) || !NATIVE || effective()) return;
+        if (!NATIVE || effective()) return;
         long token = c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong("active", 0);
         if (token != 0) attach(c, new File(directory(c), CURRENT), token, REATTACH);
     }
@@ -491,9 +497,12 @@ final class PerformanceCapture {
     }
 
     static void append(Context c, ZipOutputStream out) throws IOException {
-        if (!selected(c)) return;
         try (RandomAccessFile current = snapshot(c)) {
-            if (current != null) export(current, "performance-current.jsonl", out);
+            if (current != null) {
+                String recorded = c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("capture_boot","");
+                export(current, recorded.equals(ExperimentState.boot(c)) ?
+                        "performance-current.jsonl" : "performance-previous.jsonl", out);
+            }
         }
     }
 

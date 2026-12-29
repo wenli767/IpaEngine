@@ -30,9 +30,13 @@ size_t emit(uint8_t* out, size_t cap, uint64_t at, uint64_t site, uint32_t insn)
 bool fallback(uint64_t pc, uint64_t region_lo, uint64_t region_used,
               uint64_t* original_pc, uint32_t* original_insn);
 
+// Validate a branch and its metadata against the original site and opcode.
+bool published(uint64_t site,uint32_t original,uint32_t branch,uint64_t region_lo,uint64_t region_used);
+
 } // namespace idroid::jscvt_stub
 
 namespace idroid::loader {
-void patch_jscvt(uint64_t site, uint32_t insn);
+enum class JscvtPatch { NotEligible, Published, Contended, Failed };
+JscvtPatch patch_jscvt(uint64_t site, uint32_t insn);
 bool jscvt_stub_fault(uint64_t pc, uint64_t* original_pc, uint32_t* original_insn);
 }

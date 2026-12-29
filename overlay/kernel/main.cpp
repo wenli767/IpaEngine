@@ -96,7 +96,10 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  ipa_experiment::init();
+  if (!ipa_experiment::init()) {
+    fprintf(stderr, "ikernel: required experiment outcome mapping unavailable\n");
+    return 126;
+  }
   idroid::performance::init();
   {
     struct sigaction sa{};

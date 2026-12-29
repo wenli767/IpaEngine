@@ -1,0 +1,3 @@
+Gate A: demonstrate the standard input, Back/focus and Safe Boot regression contract beyond source comparison and HID host tests.
+Gate B: exercise the native paired IPC, PCM, FJCVTZS publication/failure and readahead syscall paths with injected failures and concurrent publication; verify actual Android process recreation and recorder-off failure stop.
+Gate C: extend checked migration to damaged/partial root fixtures; verify retained data and exact updater lookup integration, not just metadata parsing.

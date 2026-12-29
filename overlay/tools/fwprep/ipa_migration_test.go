@@ -64,6 +64,7 @@ func TestRetireUnifiedJobRejectsForeignOrMalformed(t *testing.T) {
 		map[string]any{"Label": "unexpected", "ProgramArguments": []any{"/usr/libexec/idroid-daemon"}},
 		map[string]any{"Label": "dev.idroid.daemon", "ProgramArguments": []any{"/bin/foreign"}},
 		map[string]any{"Label": "dev.idroid.daemon", "ProgramArguments": []any{"/usr/libexec/idroid-daemon", "unsafe"}},
+		map[string]any{"Label": "dev.idroid.daemon", "Program": "/bin/foreign", "ProgramArguments": []any{"/usr/libexec/idroid-daemon"}},
 	}
 	for _, value := range cases {
 		lds := map[string]any{unifiedJobKey: value}

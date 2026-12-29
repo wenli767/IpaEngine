@@ -961,18 +961,26 @@ void patch_pacga(uint64_t site, uint32_t insn) {
 // Reserve no new executable regions: use existing PACGA RX islands while
 // respecting their shared publication lock, page ownership and protected
 // corecrypto range. No JIT, non-code, or not-in-shared-cache address is patched.
-void patch_jscvt(uint64_t site, uint32_t insn) {
+JscvtPatch patch_jscvt(uint64_t site, uint32_t insn) {
   if ((insn & 0xfffffc00u) != 0x1e7e0000u ||
-      (site >= g_pacga_keep.lo && site < g_pacga_keep.hi)) return;
-  if (g_pacga_lock.test_and_set(std::memory_order_acquire)) return;
+      (site >= g_pacga_keep.lo && site < g_pacga_keep.hi)) { ipa_experiment::mark(3,8); return JscvtPatch::NotEligible; }
+  if (g_pacga_lock.test_and_set(std::memory_order_acquire)) return JscvtPatch::Contended;
   struct Unlock {
     ~Unlock() { g_pacga_lock.clear(std::memory_order_release); }
   } unlock;
   bool code = false;
   for (int i = 0; i < g_nexec_maps && !code; ++i)
     code = site >= g_exec_maps[i].lo && site + 4 <= g_exec_maps[i].hi;
-  if (!code || __atomic_load_n(reinterpret_cast<const uint32_t*>(site), __ATOMIC_ACQUIRE) != insn)
-    return;
+  if (!code) { ipa_experiment::mark(3,8); return JscvtPatch::NotEligible; }
+  const auto current=__atomic_load_n(reinterpret_cast<const uint32_t*>(site), __ATOMIC_ACQUIRE);
+  if (current != insn) {
+    for (int i=0;i<g_npacga_regions;++i) {
+      auto& r=g_pacga_regions[i];
+      if (jscvt_stub::published(site,insn,current,r.lo,r.used.load(std::memory_order_acquire)))
+        return JscvtPatch::Published; // another trap already published this exact site
+    }
+    return JscvtPatch::Contended; // changed instruction alone is not a definitive failure
+  }
   ipa_experiment::mark(3,1);
   for (int i = 0; i < g_npacga_regions; ++i) {
     pacga::Region& r = g_pacga_regions[i];
@@ -989,20 +997,21 @@ void patch_jscvt(uint64_t site, uint32_t insn) {
       continue;
     // Publish a complete instruction stream before rewriting the original
     // instruction. The release counter also bounds valid fallback metadata.
-    if (!vm::write_code(at, stub, bytes, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteStub); return; }
+    if (!vm::write_code(at, stub, bytes, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteStub); return JscvtPatch::Failed; }
     r.used.store(used + bytes, std::memory_order_release);
-    if (!vm::write_code(site, &branch, 4, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteSite); return; }
+    if (!vm::write_code(site, &branch, 4, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteSite); return JscvtPatch::Failed; }
     ++g_jscvt_sites;
-    ipa_experiment::mark(3,3);
+    ipa_experiment::mark(3,2);
     if ((g_jscvt_sites & (g_jscvt_sites - 1)) == 0) {
       // One opt-in power-of-two milestone per successful publication; this
       // distinguishes an actual native thunk from a mere requested switch.
       performance::mark(127, site, insn, g_jscvt_sites);
       ILOG(kLoad, "jscvt: %llu fixed shared-cache sites replaced", (unsigned long long)g_jscvt_sites);
     }
-    return;
+    return JscvtPatch::Published;
   }
   ipa_experiment::mark(3,4|ipa_experiment::kNoIsland);
+  return JscvtPatch::Failed;
 }
 
 // A native stub returns here only for unsupported FPCR modes or trapping

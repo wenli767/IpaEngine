@@ -1002,8 +1002,7 @@ public final class MainActivity extends Activity {
 
     private void syncPerformanceMarker(boolean inPip) {
         if (performanceMarker == null) return;
-        boolean active = resumed && !inPip && PerformanceCapture.selected(this)
-                && PerformanceCapture.effective();
+        boolean active = resumed && !inPip && PerformanceCapture.effective();
         performanceMarker.setVisibility(active ? View.VISIBLE : View.GONE);
         if (active) {
             boolean opening = PerformanceCapture.nextTinyTownOpens(this);

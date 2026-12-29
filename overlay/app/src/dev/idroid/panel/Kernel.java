@@ -123,8 +123,15 @@ final class Kernel {
             killAll();  // what is left of a boot that no longer serves the panel
             ++generation;  // a watcher of the last boot's end belongs to that one, not this
         }
-        if (!ExperimentState.begin(c)) return State.FAILED;
-        PerformanceCapture.start(c);
+        if (!ExperimentState.begin(c, safe) || !ExperimentState.preflight(c, safe)) {
+            shutdown();
+            return State.FAILED;
+        }
+        if (!PerformanceCapture.start(c)) {
+            ExperimentState.startupFailure(c, "Performance recording: native recorder or storage unavailable");
+            shutdown();
+            return State.FAILED;
+        }
         BootStats boot = new BootStats(android.os.SystemClock.elapsedRealtime(), DisplayLink.frames());
         stats = boot;
         File home = home(c);
@@ -244,12 +251,19 @@ final class Kernel {
             synchronized (boot) { boot.failed = true; }
             // No guest was launched. Stop only this app's startup helpers and preserve the root.
             GuestPrepOutcome.record(c, false);
+            ExperimentState.startupFailure(c, "Required guest preparation failed; see fwprep-job.log");
             Log.e(TAG, "Required guest preparation failed; guest boot blocked", prepFailure.get());
             shutdown();
             LazyStore.stop();
             return State.FAILED;
         }
         GuestPrepOutcome.record(c, true);
+        if (!ExperimentState.failureSummary(c).isEmpty()) {
+            ExperimentState.startupFailure(c, ExperimentState.failureSummary(c));
+            shutdown();
+            LazyStore.stop();
+            return State.FAILED;
+        }
         boolean sileo = sileoSetting && SileoBootstrap.isInstalled(root);
         boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + device.model, false);
         if (sileo && !extra.contains("--sileo")) cmd.add("--sileo");
@@ -891,8 +905,15 @@ final class Kernel {
     /** Powers the current device off and waits for its panel link to go away so the next boot starts fresh. */
     static synchronized void stopFailedExperiment(Context c,String id) {
         if (!ExperimentState.isCurrent(c,id)) return;
+        final String failure = ExperimentState.failureSummary(c);
+        PerformanceCapture.stop(PerformanceCapture.FAILURE);
         restart(c);
         LazyStore.stop();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (!ExperimentState.isCurrent(c,id)) return;
+            MainActivity.finishVisible();
+            android.widget.Toast.makeText(c, failure, android.widget.Toast.LENGTH_LONG).show();
+        });
     }
 
     static synchronized void restart(Context c) {

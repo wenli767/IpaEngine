@@ -140,15 +140,21 @@ int reconcile_pcm_writer_nice() {
   const int read_error = errno;
   int outcome = 4;
   if (actual == -1 && read_error) {
-    outcome = 4;
+    outcome = 5;
   } else if (actual <= desired) {
     // Never demote a thread which already has the required priority.
     outcome = 1;
   } else if (forbidden) {
     outcome = 3;
   } else if (setpriority(PRIO_PROCESS, static_cast<id_t>(self_tid()), desired) == 0) {
-    __atomic_store_n(&th->nice_delta, desired - g_base_nice, __ATOMIC_RELAXED);
-    outcome = 2;
+    errno=0;
+    const int observed=getpriority(PRIO_PROCESS,0);
+    if ((observed==-1 && errno) || observed!=desired) {
+      outcome=5;
+    } else {
+      __atomic_store_n(&th->nice_delta, desired - g_base_nice, __ATOMIC_RELAXED);
+      outcome=2;
+    }
   } else if (errno == EACCES || errno == EPERM) {
     forbidden = true;
     outcome = 3;

@@ -474,24 +474,7 @@ final class GuestFiles {
             command.add("-island-fill");
             command.add(islandFill);
         }
-        Process p = new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .redirectOutput(new File(root.getParentFile(), "fwprep-job.log"))
-                .start();
-        try {
-            if (!BootWait.exited(p, 30)) {
-                p.destroyForcibly();
-                if (!BootWait.exited(p, 5))
-                    throw new IOException("fwprep job timed out and did not terminate; guest boot blocked");
-                throw new IOException("fwprep job timed out; guest boot blocked");
-            }
-            if (p.exitValue() != 0)
-                throw new IOException("fwprep job failed (exit " + p.exitValue() + "); see fwprep-job.log");
-        } catch (InterruptedException e) {
-            p.destroyForcibly();
-            Thread.currentThread().interrupt();
-            throw new IOException("fwprep job interrupted; guest boot blocked", e);
-        }
+        CheckedGuestPrep.run(command, new File(root.getParentFile(), "fwprep-job.log"), 30, 5);
     }
 
     /**

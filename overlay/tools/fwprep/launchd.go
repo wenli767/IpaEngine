@@ -966,7 +966,7 @@ func retireUnifiedJob(lds map[string]any) (bool, error) {
 	}
 	label, _ := job["Label"].(string)
 	args, ok := job["ProgramArguments"].([]any)
-	if !ok || len(args) != 1 || args[0] != "/usr/libexec/idroid-daemon" || label != "dev.idroid.daemon" {
+	if !ok || len(args) != 1 || args[0] != "/usr/libexec/idroid-daemon" || label != "dev.idroid.daemon" || jobProgram(job) != "/usr/libexec/idroid-daemon" {
 		return false, fmt.Errorf("unrecognized unified idroid daemon job at %s", unifiedJobKey)
 	}
 	delete(lds, unifiedJobKey)

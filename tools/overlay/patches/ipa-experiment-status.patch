@@ -13,11 +13,14 @@
          perf.finish(deferred ? 1 : 0);
          if (ipa_gpu_metrics) ipa_free_done(trial_start, deferred);
          return kIOReturnSuccess;
-@@ -4395,6 +4397,7 @@
+@@ -4395,6 +4397,10 @@
  }
  
  int main(int argc, char** argv) {
-+  ipa_experiment::init();
++  if (!ipa_experiment::init()) {
++    fprintf(stderr, "gpu-host: required experiment outcome mapping unavailable\n");
++    return 126;
++  }
    const bool quiet = getenv("IPA_NO_LOGGING") != nullptr;
  #if defined(__ANDROID__)
    if (quiet) ipa_set_log_priority(ANDROID_LOG_SILENT);

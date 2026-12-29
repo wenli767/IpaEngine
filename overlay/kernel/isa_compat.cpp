@@ -466,6 +466,7 @@ int jit_maximum_protect(uint64_t addr, uint64_t size, int requested_max) {
       g_jit.abort_maximum_ceiling(req);
     }
     record_maximum(begin, len, 13, requested_max, req.old_current, req.old_max, 3, req.id);
+    ipa_experiment::mark(1,5|ipa_experiment::kJitProtection);
     return 2;
   }
   memobj::on_protect(begin, len, current);
@@ -584,7 +585,7 @@ bool emulate(ucontext_t* uc) {
     if (isa_sample.started) performance::mark(98, m.pc, insn, 1);
     const uint64_t site = m.pc;
     const bool converted = jscvt(m, insn);
-    if (converted && g_fast_convert) ipa_experiment::mark(2,3);
+    if (converted && g_fast_convert) ipa_experiment::mark(2,2);
     if (converted && g_native_jscvt) loader::patch_jscvt(site, insn);
     return converted;
   }

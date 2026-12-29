@@ -1,4 +1,4 @@
-# Experimental APK builds only. No tag trigger or release publication.
+# v0.3.18: tests first, signed build only after A–C closure; publish only after exact APK upgrade verification.
 # PRs compile for verification only. Trusted branch push/manual builds use one
 # persistent TEST_SIGNING_BUNDLE; mismatched or missing signing stops artifact upload.
 name: Experimental APK
@@ -88,6 +88,8 @@ jobs:
       - name: slim's tests
         working-directory: tools/slim
         run: go test ./...
+      - name: Exercise boot snapshots, migration, preflight and failure reporting
+        run: sh tools/android/check-experiments.sh
       - name: Check standard keyboard and updater
         run: |
           set -euo pipefail
@@ -98,8 +100,23 @@ jobs:
           javac --release 8 -d "$RUNNER_TEMP" "$P/ReleaseVersion.java" tools/android/ReleaseVersionTest.java
           java -cp "$RUNNER_TEMP" dev.idroid.panel.ReleaseVersionTest
 
-  build:
+  acceptance:
     needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prevent a signed build while approved acceptance work is open
+        run: |
+          set -euo pipefail
+          test -f tools/acceptance/v0.3.18-blockers.txt
+          if grep -q '[^[:space:]]' tools/acceptance/v0.3.18-blockers.txt; then
+            cat tools/acceptance/v0.3.18-blockers.txt
+            echo "::error::Approved Gates A–C are not complete. No signed APK or release."
+            exit 1
+          fi
+
+  build:
+    needs: [test, acceptance]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -222,7 +239,7 @@ jobs:
           cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
           CODE=$((103115 + GITHUB_RUN_NUMBER))
           SHA=$(sha256sum "dist/$NAME.apk" | cut -d' ' -f1)
-          printf 'Experimental / for testing; S20 runtime behavior not yet verified\n\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" > dist/release-notes.txt
+          printf 'Experimental / for testing; S20 runtime behavior not yet verified\n\nVersion history and reversible experiment controls; checked iOS migration; opt-in diagnostics and persistent experiment outcomes. No gameplay or loading speedup claimed.\n\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" > dist/release-notes.txt
           unzip -tq "dist/$NAME.apk"
           printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
@@ -233,3 +250,69 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+  upgrade:
+    # Verify the uploaded bytes, not a rebuilt APK. Gate D checks an Android
+    # update from the verified 0.4.1 package and preserves a private data fixture.
+    needs: build
+    if: github.ref == 'refs/heads/work/v0.3.18-clean' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download exact candidate and verified legacy control
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n IpaEngine-v0.3.18 -D candidate
+          gh run download 52466572358 -R "$GITHUB_REPOSITORY" -n IpaEngine-TEST-d713ffb -D legacy
+          (cd candidate && sha256sum -c apk.sha256)
+          grep -Fx "commit=$GITHUB_SHA" candidate/build-info.txt
+          unzip -tq candidate/IpaEngine-v0.3.18.apk
+      - name: Verify signing and in-place package update on Android
+        run: sh tools/acceptance/check-upgrade.sh candidate legacy
+
+  release:
+    needs: [test, acceptance, build, upgrade]
+    if: github.ref == 'refs/heads/work/v0.3.18-clean' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Independently retrieve, verify and publish exact signed APK
+        run: |
+          set -euo pipefail
+          test -f tools/acceptance/v0.3.18-blockers.txt
+          ! grep -q '[^[:space:]]' tools/acceptance/v0.3.18-blockers.txt
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n IpaEngine-v0.3.18 -D candidate
+          (cd candidate && sha256sum -c apk.sha256)
+          grep -Fx "commit=$GITHUB_SHA" candidate/build-info.txt
+          APK=candidate/IpaEngine-v0.3.18.apk
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          CODE=$((103115 + GITHUB_RUN_NUMBER))
+          grep -Fx "IPAEngine-Release: versionCode=$CODE asset=IpaEngine-v0.3.18.apk sha256=$SHA" candidate/release-notes.txt
+          # No destructive replacement of a prior release or tag.
+          if gh release view v0.3.18 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::v0.3.18 release already exists; reconcile exact source and bytes before changing it."
+            exit 1
+          fi
+          TAG_REF=$(git ls-remote --tags origin refs/tags/v0.3.18)
+          if [ -n "$TAG_REF" ]; then
+            echo "::error::v0.3.18 tag already exists; refusing to move it."
+            exit 1
+          fi
+          gh release create v0.3.18 "$APK" candidate/apk.sha256 -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "IPAEngine v0.3.18" --notes-file candidate/release-notes.txt --draft
+          gh release download v0.3.18 -R "$GITHUB_REPOSITORY" -p IpaEngine-v0.3.18.apk -D verified
+          cmp "$APK" verified/IpaEngine-v0.3.18.apk
+          gh release edit v0.3.18 -R "$GITHUB_REPOSITORY" --draft=false --latest
+          curl --fail --location --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.3.18/IpaEngine-v0.3.18.apk" -o verified/public.apk
+          cmp "$APK" verified/public.apk
+          gh release view v0.3.18 -R "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url,assets

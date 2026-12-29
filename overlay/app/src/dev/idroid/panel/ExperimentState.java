@@ -49,7 +49,29 @@ final class ExperimentState {
         }
     }
     static boolean applied(Context c,int i) { return prefs(c).getBoolean(KEYS[i]+".applied",false); }
-    static File statusFile(Context c) { return new File(Kernel.home(c),"experiment-status.bin"); }
+    static File statusFile(Context c) {
+        String path = prefs(c).getString("status.path", "");
+        return path.isEmpty() ? new File(Kernel.home(c), "experiment-status.bin") : new File(path);
+    }
+    static boolean recorderApplied(Context c) {
+        return prefs(c).getBoolean("recorder.applied", false);
+    }
+    static void startupFailure(Context c, String reason) {
+        prefs(c).edit().putString("startup.failure", reason).commit();
+    }
+    static String failureSummary(Context c) {
+        String startup = startupFailure(c);
+        if (!startup.isEmpty()) return startup;
+        for (int i=0;i<KEYS.length;i++) {
+            long st = nativeStatus(c,i);
+            if ((st & 4) != 0) return LABELS[i] + ": " + reason(st);
+        }
+        String preload = prefs(c).getString("preload.outcome", "");
+        return preload.startsWith("Failed:") ? "Preload iOS files: " + preload : "";
+    }
+    static String startupFailure(Context c) {
+        return prefs(c).getString("startup.failure", "");
+    }
     static boolean pending(Context c) {
         if (boot(c).isEmpty()) return false;
         if (preloadApplied(c)!=LazyStore.preload(c)) return true;
@@ -57,30 +79,78 @@ final class ExperimentState {
         for(int i=0;i<KEYS.length;i++) if(applied(c,i)!=selected(c,i)) return true;
         return false;
     }
-    static synchronized boolean begin(Context c) {
-        if (!migrate(c)) return false;
+    static synchronized boolean begin(Context c, boolean safe) {
+        if (!migrate(c)) {
+            startupFailure(c, "Cannot migrate experiment preferences");
+            return false;
+        }
         boolean on = LazyStore.preload(c);
-        SharedPreferences.Editor editor = prefs(c).edit().clear().putString("boot", UUID.randomUUID().toString())
+        String id = UUID.randomUUID().toString();
+        File old = statusFile(c);
+        File file = new File(Kernel.home(c), "experiment-status-" + id + ".bin");
+        SharedPreferences.Editor editor = prefs(c).edit().clear().putString("boot", id)
+                .putString("status.path", file.getAbsolutePath()).putBoolean("safe.boot",safe)
                 .putBoolean("preload.applied", on).putBoolean("recorder.applied",PerformanceCapture.selected(c))
                 .putString("preload.outcome", on ? "Not exercised" : "Off");
         for (int i=0;i<KEYS.length;i++) editor.putBoolean(KEYS[i]+".applied",selected(c,i));
-        if (!editor.commit()) return false;
-        File file=statusFile(c), tmp=new File(file.getPath()+".new");
-        try (RandomAccessFile out=new RandomAccessFile(tmp,"rw")) {
-            out.setLength(0); out.setLength(64); out.getFD().sync();
-            if(!tmp.renameTo(file)) throw new IOException("status publication");
-            return true;
-        } catch(IOException e) { Log.e("Experiments","Cannot prepare status",e); prefs(c).edit().putString("startup.failure","Cannot prepare experiment status").commit(); return false; }
+        try (RandomAccessFile out = new RandomAccessFile(file, "rw")) {
+            // Allocate the actual 256 bytes before native mmap writers start.
+            out.write(new byte[256]);
+            out.getFD().sync();
+        } catch(IOException e) {
+            file.delete();
+            editor.putString("startup.failure", "Cannot prepare experiment status").commit();
+            startupFailure(c, "Cannot prepare experiment status");
+            return false;
+        }
+        if (!editor.commit()) {
+            file.delete();
+            startupFailure(c, "Cannot persist boot experiment snapshot");
+            return false;
+        }
+        // Each producer receives the immutable boot-specific path. A delayed exec
+        // cannot open a newer boot's inode, even after this process is recreated.
+        if (!old.equals(file)) old.delete();
+        File[] stale = file.getParentFile().listFiles((dir, name) ->
+                name.startsWith("experiment-status-") && name.endsWith(".bin"));
+        if (stale != null) for (File f : stale) if (!f.equals(file)) f.delete();
+        return true;
+    }
+    static boolean preflight(Context c, boolean safe) {
+        File status = statusFile(c);
+        if (!status.isFile() || status.length() != 256 || !status.canRead() || !status.canWrite()) {
+            startupFailure(c,"Experiment outcome store unavailable");
+            return false;
+        }
+        File libs = new File(c.getApplicationInfo().nativeLibraryDir);
+        if (!new File(libs,"libikernel.so").isFile()) {
+            startupFailure(c,"Required iOS kernel unavailable");
+            return false;
+        }
+        if (!safe && applied(c,0) && !new File(libs,Gpu.HOST).isFile()) {
+            startupFailure(c,"Deferred GPU resource release: GPU host unavailable");
+            return false;
+        }
+        return true;
     }
     static void enroll(Context c, ProcessBuilder process) {
         process.environment().put("IPA_EXPERIMENT_STATUS",statusFile(c).getAbsolutePath());
         for(int i=0;i<KEYS.length;i++) process.environment().put(ENV[i],applied(c,i)?"1":"0");
     }
-    static long nativeStatus(Context c,int i) {
+    static long[] nativeOutcome(Context c, int i) {
+        long[] record = new long[4];
         try(RandomAccessFile file=new RandomAccessFile(statusFile(c),"r")) {
-            file.seek(8L*i); return Long.reverseBytes(file.readLong());
-        } catch(IOException e) { return 0; }
+            if (file.length() == 64) { // existing v0.3.18 checkpoint
+                file.seek(8L*i);
+                record[0] = Long.reverseBytes(file.readLong());
+            } else if (file.length() == 256) {
+                file.seek(32L*i);
+                for(int j=0;j<record.length;j++) record[j]=Long.reverseBytes(file.readLong());
+            }
+        } catch(IOException e) { /* missing record is not an observed activation */ }
+        return record;
     }
+    static long nativeStatus(Context c,int i) { return nativeOutcome(c,i)[0]; }
     static String reason(long status) {
         if ((status & (1L<<8))!=0) return "no reachable executable island";
         if ((status & (1L<<9))!=0) return "stub write rejected";
@@ -88,31 +158,53 @@ final class ExperimentState {
         if ((status & (1L<<11))!=0) return "priority permission denied";
         if ((status & (1L<<12))!=0) return "priority host rejection";
         if ((status & (1L<<13))!=0) return "host advice rejected";
+        if ((status & (1L<<14))!=0) return "JIT host protection rejected";
         return "native operation rejected";
     }
     static String featureSummary(Context c,int i) {
         if(boot(c).isEmpty()) return "No boot observed";
-        long st=nativeStatus(c,i);
+        long[] outcome = nativeOutcome(c,i);
+        long st=outcome[0];
         String startup=prefs(c).getString("startup.failure","");
         if (!startup.isEmpty()) return "Boot blocked: "+startup;
-        String result=!applied(c,i)?"Off":(st&4)!=0?"Failed: "+reason(st):(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
-        return "Last boot: "+result+(selected(c,i)!=applied(c,i)?"; restart iOS to apply":"");
+        if (!applied(c,i)) return "Last boot: Off" + (selected(c,i) ? "; restart iOS to apply" : "");
+        String result=(st&4)!=0?"Failed: "+reason(st):(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
+        long attempted = outcome[1], activated = outcome[2], failed = outcome[3];
+        return "Last boot: On — " + result
+                + "; attempts " + attempted + ", activations " + activated + ", failures " + failed
+                + (selected(c,i)!=applied(c,i)?"; restart iOS to apply":"");
     }
     static String summary(Context c) {
-        StringBuilder b=new StringBuilder("Build: "+UpdateCheck.currentVersion(c)+"; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nBoot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
+        StringBuilder b=new StringBuilder("Build: "+UpdateCheck.currentVersion(c)+"; Safe Boot: "+prefs(c).getBoolean("safe.boot",false)+"; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nBoot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
+        b.append("\n").append(recorderSummary(c));
         for(int i=0;i<KEYS.length;i++) b.append("\n").append(LABELS[i]).append(": requested ").append(selected(c,i)).append("; ").append(featureSummary(c,i));
         return b.toString();
     }
-    static void monitor(Context c) {
+    static String recorderSummary(Context c) {
+        return "Performance recording: requested " + PerformanceCapture.selected(c)
+                + "; last boot " + recorderApplied(c)
+                + "; attached " + PerformanceCapture.effective()
+                + (recorderApplied(c) != PerformanceCapture.selected(c) ? "; restart iOS to apply" : "");
+    }
+    private static String monitoredBoot = "";
+    static synchronized void monitor(Context c) {
         Context app=c.getApplicationContext(); String id=boot(app);
+        if (id.isEmpty() || id.equals(monitoredBoot)) return;
+        monitoredBoot = id;
         new Thread(() -> {
-            while(isCurrent(app,id) && (Kernel.started() || Kernel.panelAnswers(app))) {
-                for(int i=0;i<KEYS.length;i++) if((nativeStatus(app,i)&4)!=0) {
-                    Log.e("Experiments",LABELS[i]+": native operation failed; stopping iOS");
-                    Kernel.stopFailedExperiment(app,id); return;
+            try {
+                while(isCurrent(app,id) && (Kernel.started() || Kernel.panelAnswers(app))) {
+                    String failure = failureSummary(app);
+                    if (!failure.isEmpty()) {
+                        Log.e("Experiments", failure + "; stopping iOS");
+                        Kernel.stopFailedExperiment(app,id); return;
+                    }
+                    try { Thread.sleep(500); } catch(InterruptedException e) { return; }
                 }
-                if (prefs(app).getString("preload.outcome","").startsWith("Failed:")) { Kernel.stopFailedExperiment(app,id); return; }
-                try { Thread.sleep(500); } catch(InterruptedException e) { return; }
+            } finally {
+                synchronized (ExperimentState.class) {
+                    if (id.equals(monitoredBoot)) monitoredBoot = "";
+                }
             }
         },"experiment-outcomes").start();
     }

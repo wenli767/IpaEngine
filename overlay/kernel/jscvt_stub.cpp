@@ -100,4 +100,21 @@ bool fallback(uint64_t pc, uint64_t region_lo, uint64_t region_used,
   return true;
 }
 
+bool published(uint64_t site,uint32_t original,uint32_t branch,uint64_t region_lo,uint64_t region_used) {
+  uint64_t target=0;
+  if (!pacga::decode_b(site,branch,&target) || target<region_lo ||
+      target-region_lo>region_used) return false;
+  const auto offset=target-region_lo;
+  const auto site_off=at(idroid_jscvt_template_site);
+  if (!inside(offset,at(idroid_jscvt_template_end),region_used) ||
+      !inside(offset+site_off,sizeof(uint64_t),region_used)) return false;
+  uint64_t embedded=0;
+  memcpy(&embedded,reinterpret_cast<const void*>(target+site_off),sizeof embedded);
+  if (embedded != site) return false;
+  uint64_t prior_site=0;
+  uint32_t prior_insn=0;
+  return fallback(target+at(idroid_jscvt_template_fault),region_lo,region_used,&prior_site,&prior_insn)
+      && prior_site==site && prior_insn==original;
+}
+
 } // namespace idroid::jscvt_stub

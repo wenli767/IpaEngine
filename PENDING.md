@@ -1,5 +1,14 @@
 # IPAEngine v0.3.18 implementation handoff
 
+
+## Corrective checkpoint — drift review (2026-12-29)
+
+The previous two signed APKs are **superseded for acceptance**, not normal releases. This checkpoint corrects boot-specific outcome identity and monotonic counters, recorder reattachment/export versus selected preference, prerequisite failure blocking, named failure shutdown, migration program identity, native JSCVT concurrent publication classification, and PCM priority readback. The existing original iDroid pin, package, signer, controls and approved plan are unchanged.
+
+Verified locally: staged pinned overlay; full Android Java compilation (only existing Kotlin annotation/deprecation warnings); ARM64 ikernel compilation and link at Android API 33; host GPU return, JIT, conversion/ABI/QoS, advice and shared outcome tests; all 20 report tests; focused Go migration fixtures; JVM tests of actual preference snapshots/migration and checked fwprep process failure, timeout and interruption; pinned keyboard/Back/observer equivalence and panel wire tests. These are not S20 runtime results.
+
+The workflow now runs these regressions and mechanically refuses **a new signed build** while [known A–C acceptance blockers](tools/acceptance/v0.3.18-blockers.txt) remain. It has an exact-artifact in-place upgrade gate and normal-release publication job, both still unrun. The old signed APK is not the corrected source. **Next:** close each listed blocker with actual corresponding evidence, then let the gated workflow sign, verify upgrade and publish the normal release; verify the exact downloaded asset. Do not clear the gate because compilation passes. No new owner approval is needed for this approved work. Gate E remains S20 testing after verified delivery.
+
 **Partial development checkpoint — not installable / not released.** Clean source branch `work/v0.3.18-clean` starts at original upstream `70960304e824a29070440e5e31af3fe80ae77698`; iDroid stays pinned to `4dd8a9ade0fcb81839612122e55c1730877cf5cc`. Follow [approved plan](docs/v0.3.18-experiment-controls-plan.md) and current charter.
 
 - Checked required guest preparation and v0.13 unified-job retirement, preserving upstream damaged-cache recovery, with boot failure reported in Settings/ordinary Share logs. Exact signed APK verification and S20 migration still unverified.

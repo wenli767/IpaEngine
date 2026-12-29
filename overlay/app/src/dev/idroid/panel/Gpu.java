@@ -257,7 +257,7 @@ final class Gpu {
                 long perfToken = PerformanceCapture.token();
                 long perfStart = PerformanceCapture.now();
                 Process p = launch(cmd, dir, log, a.small,
-                        ExperimentState.applied(c,0), !quiet && PerformanceOverlay.enabled(c), true, quiet);
+                        ExperimentState.applied(c,0), !quiet && PerformanceOverlay.enabled(c), ExperimentState.statusFile(c), quiet);
                 // It listens once it has its device: a moment where there is one.
                 boolean ready = listens(p, log, from, SOCKET);
                 PerformanceCapture.duration(perfToken, PerformanceCapture.GPU_ATTEMPT, perfStart, 0,
@@ -363,7 +363,7 @@ final class Gpu {
                 if (!quiet) cmd.add("-v");
                 cmd.add(SOCKET + "-probe");
                 long from = log.length();
-                Process p = launch(cmd, dir, log, a.small, false, false, false, quiet);
+                Process p = launch(cmd, dir, log, a.small, false, false, null, quiet);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 if (!up && p.isAlive()) timedOut = true;
                 boolean ended = end(p);
@@ -671,7 +671,7 @@ final class Gpu {
     }
 
     private static Process launch(List<String> cmd, File dir, File log, boolean small,
-            boolean defer, boolean metrics, boolean bootAttempt, boolean quiet) throws IOException {
+            boolean defer, boolean metrics, File experimentStatus, boolean quiet) throws IOException {
         File mesaCache = new File(dir, ".cache/mesa");
         mesaCache.mkdirs();
         ProcessBuilder b = new ProcessBuilder(cmd)
@@ -688,8 +688,8 @@ final class Gpu {
         if (small) b.environment().put("M2V_SMALL_FLOOR", "1");
         b.environment().put("TMPDIR", new File(dir, "tmp").getPath());
         b.environment().put(ShaderPrecompile.ENV, ShaderPrecompile.dir(dir).getPath());
-        if (bootAttempt) {
-            b.environment().put("IPA_EXPERIMENT_STATUS",new File(dir.getParentFile(),"experiment-status.bin").getAbsolutePath());
+        if (experimentStatus != null) {
+            b.environment().put("IPA_EXPERIMENT_STATUS", experimentStatus.getAbsolutePath());
             PerformanceCapture.enroll(b);
         }
         return b.start();
