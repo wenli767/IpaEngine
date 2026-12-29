@@ -3940,10 +3940,15 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         // QOS_CLASS_DEFAULT, never unspecified).
         const bool app = proc::spawned_as_app();
         uint64_t main_qos = qos_nice::main_priority(app), hint = 0x16f000000ull;
+        // iOS libpthread reads a packed registration structure: 64-bit
+        // stack_addr_hint at byte 36, then 32-bit mutex_default_policy at 44.
+        // The previous 40/48 offsets made every default mutex fair-share
+        // and sent thread stacks far from the main thread (upstream #4779).
+        // XNU's default policy 0 is psynch first-fit, not ulock 0x100.
         memcpy(data + 16, &main_qos, 8);
-        memcpy(data + 40, &hint, 8);   // stack_addr_hint
-        uint32_t policy = 0x100 | 0;   // ulock-based mutexes, first-fit
-        memcpy(data + 48, &policy, 4);
+        memcpy(data + 36, &hint, 8);   // packed stack_addr_hint
+        uint32_t policy = 0;          // XNU mutex first-fit
+        memcpy(data + 44, &policy, 4);
         // An app's main thread draws its frames: the GPU's host gives it the frame's
         // performance hint (gpu.h).
         if (app) gpu::frame_thread();
