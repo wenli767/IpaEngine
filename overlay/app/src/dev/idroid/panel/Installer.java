@@ -108,7 +108,7 @@ final class Installer {
 
     static void recover(Context c) {
         Device device = Device.current(c);
-        if (!device.ios()) return;
+        if (!device.supportsIpa()) return;
         File home = device.home(c);
         run(home, () -> {
             try { new InstallJobs(home).recover(); }
@@ -122,7 +122,7 @@ final class Installer {
         Context app = activity.getApplicationContext();
         // 固定选择时的系统目录。排队期间切换设备不会把安装包投递给另一个系统。
         Device device = Device.current(app);
-        if (!device.ios()) return;
+        if (!device.supportsIpa()) return;
         File home = device.home(app);
         ClipData clip = intent.getClipData();
         String since = InstallDialog.stamp();  // the jobs below are the dialog's

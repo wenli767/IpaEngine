@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Vulkan loader entry point and the optional in-process memory sampler.
+{
+  global: vkGetInstanceProcAddr; ipa_vk_memory_sample;
+  local: *;
+};

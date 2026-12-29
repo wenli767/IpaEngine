@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ipa-register.dylib: registers one app with Launch Services, for iDroid's idroid-installd.
-// After each install idroid-installd asks LSApplicationWorkspace to rebuild its whole database
+// ipa-register.dylib: registers one app with Launch Services, in iDroid's unified daemon.
+// After each install the embedded installer asks LSApplicationWorkspace to rebuild its whole database
 // (rebuildRegistration in guest/installer/idroid-installd.m), then asks whether the app is
-// installed. This library, which the installer links weakly (scripts/build-register.sh),
+// installed. This library, loaded by the unified daemon job (tools/fwprep/launchd.go),
 // replaces those two methods in its process: the rebuild waits for the question, which names
 // the app, and that app alone is registered, as installd does after an install:
 //   ICLWorkspace containerizedAppBundleRecordsForIdentity:... (installd reads the bundle)
 //   LSApplicationWorkspace registerContainerizedApplicationWithInstallInfo:... (lsd stores it)
 // Where that fails, or the app is gone from its container, the whole database is rebuilt.
-// The installer needs two entitlements for it (entitlements.plist). It logs to
+// The daemon keeps its original VPhoneDaemon.entitlements. Results go to
 // /private/var/tmp/ipa-register.log.
 //
 // Built as ipa-board is: no iOS SDK, libSystem alone, the rest through dlopen and dlsym.

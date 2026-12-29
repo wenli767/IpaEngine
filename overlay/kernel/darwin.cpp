@@ -6,6 +6,7 @@
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/xattr.h>
 #include <cerrno>
 #include <cstdio>
@@ -83,13 +84,21 @@ int open_flags_to_linux(int d, const char* host_path) {
   if (d & O_DIRECTORY_) l |= O_DIRECTORY;
   if (d & O_DSYNC_) l |= O_DSYNC;
   if (d & O_CLOEXEC_) l |= O_CLOEXEC;
+  if ((d & O_EVTONLY_) && (d & O_ACCMODE_) == O_RDONLY_ && !(d & (O_CREAT_ | O_TRUNC_))) {
+    // O_EVTONLY opens a vnode descriptor solely for event/stat queries without
+    // requiring read permission and with read()/write() returning EBADF, matching O_PATH.
+    l |= O_PATH;
+  }
   if (d & O_SYMLINK_) {
     // O_SYMLINK opens regular files normally. O_PATH would make fremovexattr
     // fail with EBADF when BrowserEngineKit marks a completed download syncable.
+    // Directories too, as XNU does: an O_PATH one lists nothing (getdents64 EBADF), and
+    // mkbom, which opens the folder it records with O_SYMLINK, wrote an empty BOM (so
+    // pkgbuild could build no package).
     // Keep O_NOFOLLOW even if a link replaces the file between lstat and open.
     l |= O_NOFOLLOW;
     struct stat st;
-    if (!host_path || lstat(host_path, &st) != 0 || !S_ISREG(st.st_mode)) l |= O_PATH;
+    if (!host_path || lstat(host_path, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode))) l |= O_PATH;
   }
   return l;
 }
@@ -365,6 +374,70 @@ bool get_guest_crtime(const char* host_path, int fd, bool follow, int64_t* sec, 
   return true;
 }
 
+int set_guest_acl(const char* host_path, int fd, bool follow, const void* data, size_t len) {
+  if (len > kAclMaxSize) return EINVAL_;
+  if (host_path ? is_macos_sealed_host_path(host_path) : is_macos_sealed_fd(fd)) return EROFS_;
+  char name[4096];
+  if (const char* p = crtime_policy_path(host_path, fd, name, sizeof name); p && crtime_never_kept(p)) return 0;
+  struct ::stat st;
+  int r = fd >= 0 ? fstat(fd, &st) : (follow ? stat(host_path, &st) : lstat(host_path, &st));
+  if (r != 0) return err(errno);
+  if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) return 0;
+  if (len == 0) {
+    r = fd >= 0 ? fremovexattr(fd, kAclAttr)
+                : (follow ? removexattr(host_path, kAclAttr) : lremovexattr(host_path, kAclAttr));
+    if (r != 0 && fd >= 0 && errno == EBADF) {
+      char proc[32];
+      path::format_proc_self_fd(proc, sizeof proc, fd);
+      r = removexattr(proc, kAclAttr);
+    }
+    if (r != 0 && (errno == ENODATA || errno == ENOTSUP || errno == EOPNOTSUPP)) return 0;
+  } else if (fd >= 0) {
+    r = fsetxattr(fd, kAclAttr, data, len, 0);
+    // An O_PATH descriptor has no xattrs of its own (EBADF): its /proc/self/fd/N name
+    // leads to the same open file (as in get_guest_crtime).
+    if (r != 0 && errno == EBADF) {
+      char proc[32];
+      path::format_proc_self_fd(proc, sizeof proc, fd);
+      r = setxattr(proc, kAclAttr, data, len, 0);
+    }
+  } else {
+    r = follow ? setxattr(host_path, kAclAttr, data, len, 0)
+               : lsetxattr(host_path, kAclAttr, data, len, 0);
+  }
+  if (r != 0 && errno != ENOTSUP && errno != EOPNOTSUPP) return err(errno);
+  return 0;
+}
+
+ssize_t get_guest_acl(const char* host_path, int fd, bool follow, void* data, size_t cap) {
+  if (cap < kFilesecHeader) return 0;
+  char name[4096];
+  const char* p = crtime_policy_path(host_path, fd, name, sizeof name);
+  if (!p && fd < 0) return 0;
+  if (p && crtime_never_kept(p)) return 0;
+  ssize_t n;
+  if (fd >= 0) {
+    n = fgetxattr(fd, kAclAttr, data, cap);
+    if (n < 0 && errno == EBADF) {
+      struct ::stat st;
+      if (fstat(fd, &st) == 0 && !S_ISLNK(st.st_mode)) {
+        char proc[32];
+        path::format_proc_self_fd(proc, sizeof proc, fd);
+        n = getxattr(proc, kAclAttr, data, cap);
+      }
+    }
+  } else {
+    n = follow ? getxattr(host_path, kAclAttr, data, cap) : lgetxattr(host_path, kAclAttr, data, cap);
+  }
+  if (n < static_cast<ssize_t>(kFilesecHeader)) return 0;
+  uint32_t magic, count;
+  memcpy(&magic, data, 4);
+  memcpy(&count, static_cast<const uint8_t*>(data) + 36, 4);
+  const size_t whole = filesec_size(magic, count);
+  if (!whole || count == kFilesecNoAcl || whole > cap || static_cast<size_t>(n) != whole) return 0;
+  return n;
+}
+
 void lower_guest_crtime(const char* host_path, int fd, const struct ::timespec& old_ctime, bool follow) {
   struct ::stat st;
   int r = fd >= 0 ? fstat(fd, &st) : (follow ? stat(host_path, &st) : lstat(host_path, &st));
@@ -385,9 +458,11 @@ bool is_macos_sealed_guest_path(const char* guest_path) {
   auto pfx = [&](const char* s, size_t len) {
     return strncmp(guest_path, s, len) == 0 && (guest_path[len] == 0 || guest_path[len] == '/');
   };
+  // /usr/local is a firmlink into the Data volume (/usr/share/firmlinks): installers and
+  // package managers write there.
   return (pfx("/System", 7) && !pfx("/System/Volumes/Data", 20) &&
           !pfx("/System/Volumes/Hardware", 24)) ||
-         pfx("/usr", 4) || pfx("/bin", 4) || pfx("/sbin", 5);
+         (pfx("/usr", 4) && !pfx("/usr/local", 10)) || pfx("/bin", 4) || pfx("/sbin", 5);
 }
 
 bool is_macos_sealed_host_path(const char* host_path) {
@@ -407,6 +482,16 @@ bool is_macos_sealed_fd(int fd) {
   if (n <= 0) return false;
   buf[n] = 0;
   return is_macos_sealed_host_path(buf);
+}
+
+void whole_second_times(struct ::stat& st) {
+  st.st_atim.tv_nsec = 0;
+  st.st_mtim.tv_nsec = 0;
+  st.st_ctim.tv_nsec = 0;
+}
+
+void sealed_volume_times(const char* host_path, struct ::stat& st) {
+  if (is_macos_sealed_host_path(host_path)) whole_second_times(st);
 }
 
 bool (*g_read_only_folders)() = nullptr;
@@ -554,17 +639,52 @@ Owner default_owner(const char* host_path, int fd) {
     host_path = buf;
   }
   const size_t rl = path::root_len();
-  const char* p = (rl > 1 && strncmp(host_path, path::root(), rl) == 0) ? host_path + rl : host_path;
+  const char* p = (rl > 1 && strncmp(host_path, path::root(), rl) == 0 &&
+                   (host_path[rl] == '/' || !host_path[rl]))
+                      ? host_path + rl
+                      : host_path;
+  // A Mac's /Applications is root:admin (and 775): the admin users install apps there.
+  constexpr uint32_t kAdmin = 80;
+  if (g_macos_ssv && (!strcmp(p, "/Applications") || !strcmp(p, "/Applications/")))
+    return {0, kAdmin};
   for (const char* s = strchr(p, '/'); s; s = strchr(s + 1, '/')) {
     if (s[1] == 'p' && strncmp(s, "/private/var/", 13) == 0) {
       if (strncmp(s + 13, "mobile", 6) == 0 && (s[19] == 0 || s[19] == '/')) return user;
       if (strncmp(s + 13, "jb/var/mobile", 13) == 0 && (s[26] == 0 || s[26] == '/')) return user;
     } else if (s[1] == 'U' && strncmp(s, "/Users/", 7) == 0 && s[7] != 0 &&
-               strncmp(s + 7, "Shared", 6) != 0) {
+               !(strncmp(s + 7, "Shared", 6) == 0 && (s[13] == 0 || s[13] == '/'))) {
       return user;
     }
   }
   return {0, 0};
+}
+
+// A symbolic link has no owner of its own here: Linux keeps user.* attributes off links, so
+// none can be recorded. Whoever made one could write to the directory it is in, which as a rule
+// is that directory's owner's: a link a user makes in a folder of theirs outside the home (their
+// temporary directory under /private/var/folders, where Squirrel's ShipIt stages an update and
+// then takes ownership of every item) is theirs as on XNU, not root's.
+static Owner link_owner(const char* host_path, int fd) {
+  char buf[path::kMax];
+  const bool through_fd = host_path && strncmp(host_path, "/proc/self/fd/", 14) == 0;
+  if (!host_path || through_fd) {
+    char link[64];
+    if (!through_fd) path::format_proc_self_fd(link, sizeof link, fd);
+    ssize_t n = readlink(through_fd ? host_path : link, buf, sizeof buf - 1);
+    if (n <= 0) return default_owner(host_path, fd);
+    buf[n] = 0;
+    host_path = buf;
+  }
+  const char* slash = strrchr(host_path, '/');
+  if (!slash) return default_owner(host_path, -1);
+  char parent[path::kMax];
+  const size_t length = slash == host_path ? 1 : static_cast<size_t>(slash - host_path);  // "/" kept
+  if (length >= sizeof parent) return default_owner(host_path, -1);
+  memcpy(parent, host_path, length);
+  parent[length] = 0;
+  uint32_t own[2];
+  if (lgetxattr(parent, kOwnerAttr, own, sizeof own) == sizeof own) return {own[0], own[1]};
+  return default_owner(parent, -1);
 }
 
 // Whether host_path is under the installed apps' directory: at the start of the guest's path,
@@ -637,15 +757,28 @@ int set_owner(const char* host_path, int fd, uint32_t uid, uint32_t gid, bool fo
   return 0;
 }
 
+}  // namespace idroid::darwin
+
+namespace idroid::proc {
+// proc.cpp's; weak, so that a program built with this file and not that one (the host
+// tests) shows a terminal as any other device.
+uint32_t pty_owner(unsigned n) __attribute__((weak));
+}  // namespace idroid::proc
+
+namespace idroid::darwin {
+
 void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool follow,
                       bool need_owner, bool need_mode) {
   const bool immutable = host_path && is_immutable_system_path(host_path);
   // WebKit counts a body once while its Blobs entry has at least one record link.
   if (!immutable && host_path && st.st_nlink && S_ISREG(st.st_mode)) {
     const size_t rl = path::root_len();
-    const char* rel = (rl > 1 && strncmp(host_path, path::root(), rl) == 0) ? host_path + rl : host_path;
+    const char* rel = (rl > 1 && strncmp(host_path, path::root(), rl) == 0 &&
+                       (host_path[rl] == '/' || !host_path[rl]))
+                          ? host_path + rl
+                          : host_path;
     for (const char* b = strchr(rel, 'B'); b; b = strchr(b + 1, 'B')) {
-      if (b > host_path && b[-1] == '/' && strncmp(b, "Blobs/.idroid/", 14) == 0) {
+      if (b > rel && b[-1] == '/' && strncmp(b, "Blobs/.idroid/", 14) == 0) {
         uint32_t links;
         ssize_t n = fd >= 0 ? fgetxattr(fd, kBlobLinks, &links, sizeof links)
                             : lgetxattr(host_path, kBlobLinks, &links, sizeof links);
@@ -658,6 +791,14 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
   // number of folders in it.
   if (host_path && S_ISDIR(st.st_mode) && path::more_names(host_path)) st.st_nlink = 32767;
   if (!need_owner && !need_mode) return;
+  if (need_owner && proc::pty_owner && S_ISCHR(st.st_mode) && major(st.st_rdev) == 136) {
+    // A pseudo-terminal's far end (Linux's devpts major; the minor is its number): the
+    // user grantpt gave it to, with the group tty, as XNU's pty_grant makes it. The host's
+    // node is the app's user's, whom the guest sees as root. Its mode is the host's.
+    st.st_uid = proc::pty_owner(minor(st.st_rdev));
+    st.st_gid = 4;
+    return;
+  }
   if (immutable) {
     if (need_owner) {
       st.st_uid = st.st_gid = 0;
@@ -680,7 +821,12 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
       st.st_uid = own[0];
       st.st_gid = own[1];
     } else {
-      const Owner def = default_owner(host_path, fd);
+      // Linux forbids user.* xattrs on symlinks, sockets, and FIFOs (set_owner ignores
+      // EPERM for them), so inherit the parent directory's guest owner instead of defaulting
+      // to root outside the home directory.
+      const Owner def = (S_ISLNK(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISFIFO(st.st_mode))
+                            ? link_owner(host_path, fd)
+                            : default_owner(host_path, fd);
       st.st_uid = def.uid;
       st.st_gid = def.gid;
     }

@@ -1,0 +1,53 @@
+--- a/tests/host/test_gpu_block_return.py
++++ b/tests/host/test_gpu_block_return.py
+@@ -46,6 +46,10 @@
+   unsigned reclaiming_ = 0;
+   uint64_t posted = 0, answered = 0, cleared = 0;
+   bool surfaces_in_place_ = true;
++  bool ipa_defer_blocks = true, ipa_gpu_metrics = false;
++  std::atomic<uint64_t> ipa_free_started{0};
++  uint64_t record_now_ns() { return 0; }
++  void ipa_free_done(uint64_t, bool) {}
+   int bytes_of(RgfxBlockRelease) { return 0; }
+   uint64_t submit_control(int, int) {
+     waiters_[++posted] = {};
+@@ -160,6 +164,14 @@
+ int main() {
+   delayed_coalescing();
+   first_fit_order();
++  {
++    Host sync;
++    Client owner;
++    sync.ipa_defer_blocks = false;
++    sync.free_[16 * block] = 32 * block;
++    sync.return_block(owner, {block, block}, false);
++    assert(!owner.calls && sync.answered == 1 && sync.cleared == block);
++  }
+   closing_client();
+   Host h;
+   Client c;
+--- a/tests/host/test_gpu_surface_retire.py
++++ b/tests/host/test_gpu_surface_retire.py
+@@ -64,7 +64,13 @@
+ struct RgfxCbComplete { RgfxMsgHeader header; uint32_t status, error_code; uint64_t gpu_start_ns, gpu_end_ns; };
+ template <class... A> std::string format_log(const char*, A...) { return {}; }
+ double trace_now_ms() { return 0; }
++constexpr bool ipa_perf_gpu = false;
++constexpr int IPA_GPU = 0;
++static void ipa_gpu_mark(...) {}
++static void ipa_perf_write(...) {}
++static uint64_t ipa_perf_now() { return 0; }
+ struct Queue {
++  uint64_t perf_id = 0;
+   struct { uint64_t obj_id = 0, complete_offset = 0, complete_data_size = 0; } create;
+   uint64_t last_producer = 0, completed = 0;
+   std::set<uint64_t> ahead;
+@@ -210,7 +216,7 @@
+         with tempfile.TemporaryDirectory() as temporary:
+             binary = str(Path(temporary) / 'surface-retire')
+             subprocess.run([os.environ.get('CXX', 'c++'), '-x', 'c++', '-std=c++20', '-O1', '-g', '-UNDEBUG',
+-                            '-pthread', '-fsanitize=thread', '-I', str(ROOT), '-', '-o', binary],
++                            '-pthread', *([] if os.environ.get('NO_TSAN') == '1' else ['-fsanitize=thread']), '-I', str(ROOT), '-', '-o', binary],
+                            input=code, text=True, check=True, timeout=90)
+             result = subprocess.run([binary], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, timeout=30)

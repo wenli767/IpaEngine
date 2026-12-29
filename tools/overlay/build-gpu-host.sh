@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the v0.11-matched host and its diagnostics-enabled loader shim. Keep
+# Build the v0.13-matched host and its diagnostics-enabled loader shim. Keep
 # the release GPU runtime, driver binaries, guest bundle and protocol.
 set -eu
 TREE=$(cd "$1" && { pwd -W 2>/dev/null || pwd; })
@@ -14,7 +14,7 @@ H=build/gpu/host
 test -s "$H/lib/libreims_vgpu.so"
 test -s "$H/bin/gpu-host"
 test -s "$H/bin/reims-vgpu-compile"
-# Match the upstream v0.11 build-host flags and link against the checksum-verified
+# Match the upstream v0.13 build-host flags and link against the checksum-verified
 # release APKs own library. Undefined new protocol/library symbols fail linking.
 "$N/aarch64-linux-android33-clang++" -std=c++17 -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter \
   -I "$R/crates/reims-vgpu-graphics/include" -I "$R/crates/reims-vgpu-c/include" \

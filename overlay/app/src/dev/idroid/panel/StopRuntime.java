@@ -65,7 +65,7 @@ final class StopRuntime {
         stopping = true;
         LocationLink.stop(app);
         new Thread(() -> {
-            Kernel.shutdownAll();
+            Kernel.shutdownAll(app);
             LazyStore.stop();
             new Handler(Looper.getMainLooper()).post(() -> {
                 MainActivity.closeTask();

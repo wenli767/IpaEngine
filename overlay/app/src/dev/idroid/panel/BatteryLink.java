@@ -11,10 +11,10 @@ import android.net.LocalSocketAddress;
 import android.os.BatteryManager;
 import android.os.Build;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -25,8 +25,8 @@ import java.nio.ByteOrder;
  * app process lives, since iOS goes on running in the background and the battery goes on
  * changing there.
  *
- * The same link carries location fixes from LocationLink via {@link #post}, tagged by their
- * magic. The latest record of each type goes over every new connection, the battery's first.
+ * The same link carries LocationLink's fixes and CellularLink's SIM cards via {@link #post},
+ * tagged by their magic. The latest record of each type goes over every new connection, the battery's first.
  */
 final class BatteryLink {
     private static final int MAGIC = 0x54424449;  // 'IDBT'
@@ -197,15 +197,22 @@ final class BatteryLink {
                     }
                 }
                 seenPoke = pokeGen;
-                // The battery's first where it is among them (the map's order). Where the
-                // phone is goes to an iOS only (iPhone, iPad): never to a watch or a Mac this
-                // process connects to later, whose systems have no use for it.
+                // The battery's first where it is among them (the map's order). The others,
+                // Location fixes go to iOS, iPadOS, and macOS (never watchOS). Cellular SIM cards
+                // go to iOS/iPadOS only.
                 s = socket;
                 if (s == null) device = Device.current(app);
-                boolean ios = device.ios() && Device.current(app).ios();
+                Device current = Device.current(app);
+                boolean ios = device.ios() && current.ios();
+                boolean locationOk = ios || (device == Device.MAC && current == Device.MAC);
                 for (java.util.Map.Entry<Integer, byte[]> e : last.entrySet()) {
                     if (!fresh.contains(e.getKey())) continue;
-                    if (e.getKey() == LocationLink.MAGIC && !ios) continue;
+                    int key = e.getKey();
+                    if (key == LocationLink.MAGIC) {
+                        if (!locationOk) continue;
+                    } else if (key != MAGIC && !ios) {
+                        continue;
+                    }
                     byte[] record = e.getValue();
                     if (e.getKey() == MAGIC && device == Device.WATCH && !watchOnCharger(app)) {
                         // Keep the cached Android reading intact for the next device.
@@ -262,7 +269,7 @@ final class BatteryLink {
         // (a write to it would be lost without an error), and the next one is connected to.
         new Thread(() -> {
             try {
-                InputStream in = SocketInput.of(s);
+                InputStream in = new LocalSocketInput(s.getInputStream());
                 while (in.read() >= 0) {
                 }
             } catch (IOException ignored) {
@@ -281,6 +288,8 @@ final class BatteryLink {
             lock.notifyAll();
         }
         if (s != null) {
+            try { s.shutdownInput(); } catch (IOException ignored) { }
+            try { s.shutdownOutput(); } catch (IOException ignored) { }
             try {
                 s.close();
             } catch (IOException ignored) {

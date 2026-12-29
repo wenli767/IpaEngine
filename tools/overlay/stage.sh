@@ -23,13 +23,15 @@ mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
-# Apply only the reviewed host-side v0.11 backport and its focused tests.
-# The original blob is pinned in overlay.lock; fail rather than fuzz a new base.
-for gpu_patch in idroid-3891 ipa-gpu-trial ipa-performance ipa-logging ipa-diagnostics ipa-gpu-memory; do
-  (cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/$gpu_patch.patch")
-done
+# The v0.13 allocator has its own upstream tests. Keep their extracted
+# harness in step with the opt-in synchronous/deferred control.
+(cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/block-test.patch")
 for p in app web keyboard symbols; do cp "tools/slim/recipes/$p.profile" "$T/app/ios/"; done
 if [ -d artifacts ]; then
+  if [ -d artifacts/gpu ] || [ -d artifacts/guest-installer ]; then
+    test "$(cat artifacts/.idroid-pin)" = "$(git -C upstream/idroid rev-parse HEAD)" ||
+      { echo "Run prebuilt.sh with the pinned APK" >&2; exit 1; }
+  fi
   mkdir -p "$T/build"
   cp -R artifacts/. "$T/build/"
 fi

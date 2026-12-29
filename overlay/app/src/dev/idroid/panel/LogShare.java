@@ -6,12 +6,15 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import android.os.PowerManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.file.attribute.FileTime;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
@@ -33,7 +36,8 @@ final class LogShare {
     private static final long LOG_HEAD = 16L << 20, KERNEL_TAIL = 32L << 20;
     private static final long LOG_TAIL = 16L << 20, LOGCAT_TAIL = 4L << 20, CRASH_TAIL = 1L << 20;
     private static final int CRASH_REPORTS = 30;
-    private static final String[] LOGS = {"gpu-host.log", "gpu-probe.log", "store.log", "store-fetch.log", "fwprep.log", "fwprep-job.log", "fwprep-registry.log"};
+    static final String LOST_GPU = "gpu-host.lost.log";
+    private static final String[] LOGS = {"gpu-host.log", LOST_GPU, "gpu-probe.log", "store.log", "store-fetch.log", "fwprep.log", "fwprep-job.log", "fwprep-registry.log"};
     private static final String[] SETTINGS = {"ikernel.args", "ikernel.run", "gpu-host.args"};
     private static final String[] CRASH_DIRS = {
         "root/private/var/mobile/Library/Logs/CrashReporter", "root/private/var/root/Library/Logs/CrashReporter",
@@ -46,8 +50,10 @@ final class LogShare {
         if (!RuntimeLogging.enabled(c)) throw new IOException(c.getString(R.string.ipa_runtime_logging_disabled));
         return archive(LogProvider.dir(c), out -> {
             PerformanceCapture.append(c, out);
-            File home = Kernel.home(c);
+            Device guest = Device.current(c);
+            File home = guest.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
+                    + ThermalSnapshot.describe(new File("/sys"), thermalStatus(c)) + "\n"
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + "\n- Selected keyboard mode: " + new String[]{"standard", "number pad", "speech services"}[NumberPad.mode(c)]
                     + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
@@ -60,6 +66,8 @@ final class LogShare {
                     + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
                     + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
+                    + "\n- GPU driver: " + Gpu.driverSummary(c, home)
+                    + ExitReport.archiveDetail(c, guest.system)
                     + "\n\n" + listing(home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
             tail(out, "ipa-board.log", new File(home, "root/private/var/tmp/ipa-board.log"), LOG_TAIL);
@@ -79,6 +87,18 @@ final class LogShare {
             if (line.matches("[0-9]+x[0-9]+@[0-9]+( island)?")) return line;
         }
         return "unknown";
+    }
+
+    private static int thermalStatus(Context c) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                PowerManager power = c.getSystemService(PowerManager.class);
+                if (power != null) return power.getCurrentThermalStatus();
+            } catch (RuntimeException ignored) {
+                // Failure of the thermal service must not prevent sharing the logs.
+            }
+        }
+        return -1;
     }
 
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.
@@ -231,12 +251,24 @@ final class LogShare {
         }
     }
 
+    // A new boot may already have replaced the path. Date the file we actually opened.
+    private static long modified(RandomAccessFile file) {
+        try {
+            return android.system.Os.fstat(file.getFD()).st_mtime * 1000L;
+        } catch (android.system.ErrnoException | IOException ignored) {
+            return 0;
+        }
+    }
+
     /** A file's last bytes, with a line that says what was left out. */
     static void tail(ZipOutputStream out, String name, File f, long max) throws IOException {
         if (!f.isFile()) return;
         try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
             long len = r.length(), from = Math.max(0, len - max);
-            out.putNextEntry(new ZipEntry(name));
+            ZipEntry entry = new ZipEntry(name);
+            long time = modified(r);
+            if (time > 0) entry.setLastModifiedTime(FileTime.fromMillis(time));
+            out.putNextEntry(entry);
             if (from > 0) out.write(("[the first " + from + " of " + len + " bytes are left out]\n").getBytes("UTF-8"));
             // A boot can truncate the file and a running guest can keep appending.
             // Stop at EOF or the original end. Include the preceding byte in the scan
@@ -265,9 +297,14 @@ final class LogShare {
     // ProcessBuilder truncates ikernel.log even if the user only reopens the app to
     // share a failure. Keep one bounded tail per device, never a growing log history.
     static void beforeBoot(File home) {
-        File previous = new File(home, PREVIOUS);
+        saveTail(home, "ikernel.log", PREVIOUS);
+    }
+
+    static void saveTail(File home, String source, String destination) {
+        File previous = new File(home, destination);
         File tmp = null;
-        try (RandomAccessFile in = new RandomAccessFile(new File(home, "ikernel.log"), "r")) {
+        try (RandomAccessFile in = new RandomAccessFile(new File(home, source), "r")) {
+            long time = modified(in);
             long end = in.length();
             long start = Math.max(0, end - PREVIOUS_BYTES);
             in.seek(start == 0 ? 0 : start - 1);
@@ -286,6 +323,8 @@ final class LogShare {
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(data, offset, data.length - offset);
             }
+            // Copying the tail on restart should not date the old failure to this boot.
+            if (time > 0) tmp.setLastModified(time);
             if (!tmp.renameTo(previous)) previous.delete();
             else tmp = null;
         } catch (IOException ignored) {
@@ -301,32 +340,77 @@ final class LogShare {
         Process p;
         try {
             p = new ProcessBuilder("logcat", "-d", "-v", "threadtime").redirectErrorStream(true).start();
-        } catch (IOException e) {
+        } catch (IOException | SecurityException e) {
             text(out, "logcat.txt", "logcat did not start: " + e + "\n");
             return;
         }
-        // Read it all, keeping the end: a ring of LOGCAT_TAIL bytes.
-        byte[] ring = new byte[(int) LOGCAT_TAIL];
+        try {
+            writeLogcat(out, p.getInputStream(), (int) LOGCAT_TAIL);
+        } finally {
+            p.destroy();
+        }
+    }
+
+    static void writeLogcat(ZipOutputStream out, InputStream source, int limit) throws IOException {
+        byte[] ring = new byte[limit];
         long total = 0;
-        try (InputStream in = p.getInputStream()) {
+        boolean complete = true, startsLine = true;
+        try (InputStream in = source) {
             byte[] buf = new byte[64 << 10];
             for (int n; (n = in.read(buf)) > 0; total += n)
                 for (int i = 0; i < n; ) {
                     int at = (int) ((total + i) % ring.length), k = Math.min(n - i, ring.length - at);
+                    // The last overwritten byte immediately precedes the retained tail.
+                    if (total + i >= limit) startsLine = ring[at + k - 1] == '\n';
                     System.arraycopy(buf, i, ring, at, k);
                     i += k;
                 }
-        } finally {
-            p.destroy();
+        } catch (IOException ignored) {
+            complete = false;  // Keep the bytes already read and the other files in the ZIP.
         }
+        int size = (int) Math.min(total, limit);
+        int start = total > limit ? (int) (total % limit) : 0;
         out.putNextEntry(new ZipEntry("logcat.txt"));
-        if (total <= ring.length) out.write(ring, 0, (int) total);
-        else {
-            int at = (int) (total % ring.length);
-            out.write(ring, at, ring.length - at);
-            out.write(ring, 0, at);
-        }
+        out.write(ring, start, size - start);
+        if (start > 0) out.write(ring, 0, start);
         out.closeEntry();
+
+        String range;
+        try {
+            range = logcatRange(ring, start, size, startsLine);
+        } catch (RuntimeException ignored) {
+            range = "unavailable"; // Optional diagnostics must never cost the raw log.
+        }
+        text(out, "logcat-coverage.txt", "Bytes omitted by iDroid: " + (total - size)
+                + "\nRead completed: " + complete + "\nFirst and last threadtime (device local): " + range
+                + "\nAndroid may already have discarded earlier entries.\n");
+    }
+
+    // Only inspect fixed-width threadtime prefixes of complete lines. Never decode the log body.
+    private static String logcatRange(byte[] ring, int start, int size, boolean startsLine) {
+        String mask = "##-## ##:##:##.### ";
+        byte[] stamp = new byte[mask.length()];
+        byte[] first = null, last = new byte[mask.length() - 1];
+        int length = startsLine ? 0 : -1;
+        int at = start;
+        for (int i = 0; i < size; i++) {
+            byte b = ring[at++];
+            if (at == ring.length) at = 0;
+            if (b == '\n') {
+                if (length == stamp.length) {
+                    System.arraycopy(stamp, 0, last, 0, last.length);
+                    if (first == null) first = last.clone();
+                }
+                length = 0;
+            } else if (length >= 0 && length < stamp.length) {
+                char expected = mask.charAt(length);
+                if (expected == '#' ? b >= '0' && b <= '9' : b == expected) stamp[length++] = b;
+                else length = -1;
+            }
+        }
+        if (first == null) return "unavailable";
+        return new String(first, java.nio.charset.StandardCharsets.US_ASCII) + " to "
+                + new String(last, java.nio.charset.StandardCharsets.US_ASCII);
     }
 
     /** The newest of iOS's crash reports in a directory. */
