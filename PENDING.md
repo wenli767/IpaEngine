@@ -1,6 +1,6 @@
 # IPAEngine fork — current handoff
 
-**v0.3.14 is built and awaiting S20 testing.** See the [active experimental handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.14-gameplay-performance/PENDING.md) for the verified signed APK, evidence and next action. [v0.3.13](https://github.com/wenli767/IpaEngine/blob/work/v0.3.13-jit-max-protection/PENDING.md) remains the latest S20-tested version. The older notes below describe the historical main-branch baseline. Experimental code remains on its work branch.
+**v0.3.14 is the latest S20-tested build.** The [active handoff](https://github.com/wenli767/IpaEngine/blob/work/v0.3.14-gameplay-performance/PENDING.md) tracks the [v0.3.15 root-cause investigation plan](https://github.com/wenli767/IpaEngine/blob/work/v0.3.14-gameplay-performance/docs/v0.3.15-gameplay-performance-plan.md) for audio skips, slow loading and frame stalls. v0.3.15 remains documentation only. Experimental code stays on its work branch. The notes below describe the historical main-branch baseline.
 
 ## Historical main-branch handoff
 
