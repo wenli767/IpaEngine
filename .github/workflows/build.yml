@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration]
+    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration, work/v0.4.1-graphics-performance]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -24,7 +24,8 @@ env:
   IDROID_SHA256: 15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68
   APP_ID: dev.wenli767.ipaengine.experimental
   APP_NAME: IpaEngine Experimental
-  MILESTONE: 0.4.0
+  MILESTONE: 0.4.1
+  IPA_REBUILD_RENDERER: '1'
 
 jobs:
   test:
@@ -47,6 +48,8 @@ jobs:
           NO_TSAN=1 python3 out/tree/tests/host/test_gpu_surface_retire.py
           g++ -O2 -std=c++20 out/tree/tests/host/readaheadtest.cpp -o "$RUNNER_TEMP/read-ahead"
           "$RUNNER_TEMP/read-ahead"
+      - name: Verify scissor-hint patch is fail-closed
+        run: python3 tools/overlay/test-fix-render-area.py
       - name: Check bounded performance ring and report attribution
         run: |
           set -euo pipefail
@@ -145,8 +148,8 @@ jobs:
           fi
           export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
           export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103052 ]; then
-            echo "::error::Version code must exceed the last signed v0.3.17 build"
+          if [ "$VERSION_CODE" -le 103053 ]; then
+            echo "::error::Version code must exceed the last signed v0.4.0 build"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -192,10 +195,14 @@ jobs:
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroid_vulkan.so > /tmp/packed-shim
             "$N/llvm-nm" -D /tmp/packed-shim > /tmp/shim-symbols
             grep -Fq ipa_vk_memory_sample /tmp/shim-symbols
-            "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
+            "$N/llvm-strip" -o /tmp/lib /o/tree/build/gpu/host/lib/libreims_vgpu.so
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
-            "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile
+            "$N/llvm-strip" -o /tmp/compile /o/tree/build/gpu/host/bin/reims-vgpu-compile
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu_compile.so | cmp - /tmp/compile
+            # The renderer and compiler must be built from the patched sources,
+            # not silently replaced with the v0.13 prebuilt renderer.
+            "$N/llvm-strip" -o /tmp/original /a/gpu/host/lib/libreims_vgpu.so
+            ! cmp -s /tmp/lib /tmp/original
           '
           cat "$RUNNER_TEMP/apk.txt"
           grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
