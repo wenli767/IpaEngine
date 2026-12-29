@@ -1078,6 +1078,18 @@ void diagnostic_message(Msg* m, bool enqueue, bool discarded = false, uint32_t p
           (uint64_t(port.gen) << 32) | port_id);
     } else performance::mark(107, slot.token, diagnostic::ipc_operation, 1);
   } else {
+    // The actual provider dequeued this specific request. The message stays
+    // identity-matched under the existing IPC lock; nothing is inferred from
+    // an unrelated compiler CPU sample or destination service name.
+    if (!discarded && port_id && generic.key == key && m->reply_port &&
+        m->reply_port != kDead && m->reply_port < kMaxPorts &&
+        g->ports[m->reply_port].used &&
+        ipa_perf_admit(ring, 38, ipa_perf_now(), 64)) {
+      ipa_perf_mark(ring, IPA_GUEST, 133, performance::process,
+                    (uint64_t(g->ports[m->reply_port].gen) << 32) | m->reply_port,
+                    (uint64_t(g->ports[port_id].gen) << 32) | port_id,
+                    (uint64_t{4} << 32) | m->id);
+    }
     if (!discarded && port_id && m->dest_right == R_SEND_ONCE &&
         (performance::wait_role == 1 || performance::wait_role == 5) &&
         ipa_perf_admit(ring, 38, ipa_perf_now(), 64))
