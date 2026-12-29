@@ -1,8 +1,14 @@
 # IPAEngine performance handoff
 
+## v0.3.15 planning · December 28, 2026
+
+[Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). Documentation only. v0.3.14-test.e7d2f9b is the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
+
+**One next action.** When implementation is authorized, follow the linked plan to compare all three captures by phase and isolate the correctable dependencies before building the coordinated v0.3.15 trial.
+
 ## v0.3.14 experimental gameplay trial
 
-**Current branch** [work/v0.3.14-gameplay-performance](https://github.com/wenli767/IpaEngine/tree/work/v0.3.14-gameplay-performance). See the [acceptance plan](docs/v0.3.14-gameplay-performance-plan.md), [audio decision gate](docs/v0.3.14-audio-continuity-plan.md) and [event definitions](docs/logging.md). v0.3.13 remains the latest S20-tested build. No v0.3.14 device performance claim or public release.
+**Current branch** [work/v0.3.14-gameplay-performance](https://github.com/wenli767/IpaEngine/tree/work/v0.3.14-gameplay-performance). See the [acceptance plan](docs/v0.3.14-gameplay-performance-plan.md), [audio decision gate](docs/v0.3.14-audio-continuity-plan.md) and [event definitions](docs/logging.md). See the device findings above. No public release.
 
 **Verified build.** [Download v0.3.14 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52411086108/artifacts/18098082690). Sign in to GitHub and extract `IpaEngine-TEST-e7d2f9b.apk` from the ZIP. Source `e7d2f9b713e1f60c3e92ef83ca394cf4f26784ad`, version `0.3.14-test.e7d2f9b`, code 103049. Package `dev.wenli767.ipaengine.experimental` and signing certificate SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb` match v0.3.13. Actions #49 passed staging, host tests, native build, signature and package checks. Downloaded ZIP integrity and APK SHA-256 `4fc7aa24fd3b6ced8531dfffbf7e8f623c2afda5b319211c8554b0ea6ccadc58` verified. Install in place without removing data.
 
@@ -10,7 +16,6 @@
 
 **Baseline.** S20 v0.3.13-test.29319ec, two unmatched runs. Marked loading took 35.318 and 40.271 s. WebKit leader FJCVTZS samples during loading numbered 396 and 401, including 156 and 159 at the same site. First 20 seconds after playable gave 35 and 18 such samples, with 5 and 25 apply gaps over 100 ms. The worst gaps of 381 and 531 ms coincided with queue 295 and 245 submission gaps of 381 and 522 ms respectively. A sampled board IPC wait overlapped about 492 ms of the second stall. The older traces lack thread attribution. Timing overlap cannot establish a cause.
 
-**One next action.** Run the matched S20 comparison in the plan. Preserve v0.3.13 controls before upgrading if available. Keep JIT PAuth and Performance logging on. Compare Fast number conversion off and on with a full runtime restart per change. Mark opening and playable, repeat the same movement and continuous music path for at least 40 seconds after playable and export before starting another recorded boot. Keep private logs and aligned recordings out of Git. Never uninstall or reset app data for this trial.
 
 ---
 
