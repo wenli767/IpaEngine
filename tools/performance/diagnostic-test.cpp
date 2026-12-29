@@ -2,6 +2,12 @@
 #include "ipa_diagnostic.h"
 #include <cassert>
 #include <cstdio>
+// The host-only ring test has no Android guest kernel; inject a fixed
+// requested/effective writer policy without widening the production ABI.
+namespace idroid::threads {
+uint32_t current_qos_state() { return 0x10; } // requested realtime
+int reconcile_pcm_writer_nice() { return 2; } // effective priority repaired
+}
 using namespace idroid;
 int main() {
   auto* h = static_cast<ipa_perf_header*>(mmap(nullptr, IPA_PERF_SIZE, PROT_READ | PROT_WRITE,
