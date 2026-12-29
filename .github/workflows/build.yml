@@ -66,6 +66,8 @@ jobs:
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/io-advice-test.cpp -o "$RUNNER_TEMP/io-advice-test"
           "$RUNNER_TEMP/io-advice-test"
+      - name: Verify native JSCVT ABI and 128-byte guest red zone
+        run: python3 tools/performance/jscvt-frame-test.py
       - name: Check exact FJCVTZS integer conversion semantics
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/jscvt-calc-test.cpp -o "$RUNNER_TEMP/jscvt-calc"
