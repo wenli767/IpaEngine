@@ -10,3 +10,20 @@
 **Execution authorization:** Continue autonomously through approved Gates A–D, including CI fixes, signed build and verified normal GitHub Release delivery. Intermediate checkpoints are not stopping points. Pause only for a concrete blocker requiring the owner; complete independent work first. Gate E requires the owner's S20 testing after delivery. [Execution rule](docs/v0.3.18-experiment-controls-plan.md#6-execution-order-and-exclusions).
 
 **Next:** port the opt-in recorder and GPU/JIT/CPU/native conversion/IPC/audio/readahead experiments with their required dependencies; complete concurrency-safe native status publication, flag eligibility/failure semantics, migration of legacy preferences, telemetry and UI acceptance, experimental signing/CI workflow and release metadata gates. Continue directly to build/sign/publish the completed implementation; do not release this incomplete checkpoint. Actual S20 validation remains Gate E.
+
+### v0.3.18 integration checkpoint (2026-12-29)
+Selected v0.11-reference runtime recorder, GPU trial, JIT, instruction conversion,
+QoS, IPC, ABI and advice paths are integrated. Optional pad/speech/trace
+UI and sources are excluded, native experiment outcomes use a per-boot shared
+status inode and ordinary export, and event 126/127 is retained. The experimental
+CI workflow targets this branch, uses exact 0.3.18 display version and a
+versionCode above 103114. Build artifacts are for verification only: do not
+publish the normal release until gates A–D are actually satisfied.
+
+Local evidence: pinned staging, Java compile, ARM64 kernel compile/link before
+final small status/IPC corrections, 20 reporter tests, GPU block release test,
+six native host tests, and shared-outcome concurrency/stale-inode test passed.
+Remaining: final compilation/CI signature, full paired experiment tests,
+preflight/terminal failure coverage and record migration/reattach review,
+verified signed APK and normal release. S20 runtime acceptance follows delivery.
+This is not a release or complete implementation.

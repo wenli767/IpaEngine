@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_experiment.h"
 #include "signals.h"
 #include "ipc.h"
+#include "ipa_diagnostic.h"
 
 #include <cstdlib>
 #include <pthread.h>
@@ -246,6 +248,7 @@ struct Task {
   uint32_t owned_head;          // head of intrusive doubly-linked list of owned ports
   uint32_t recv_ports;          // live Kind::kNormal ports with recv_task == this task (incoming transfers may exceed kMaxTaskRecvPorts)
   bool recv_limit_logged;       // per-task receive-port allocation threshold warning already logged
+  uint64_t diagnostic_owner, diagnostic_image, diagnostic_role;
   char comm[17];                // basename of executable for diagnostics (p_comm)
   uint64_t reclaim_addr;        // guest VA of deferred reclamation ring (0 if none)
   uint64_t reclaim_size;        // mapped byte size of deferred reclamation ring
@@ -341,6 +344,15 @@ struct IpcHold {
     g_gone_handles = &handles;
   }
   ~IpcHold() {
+    // A common IPC transaction has no deferred wake or callback. The
+    // cross-process lock itself already coordinates process quiescence.
+    if (ipa_experiment::enabled("IPA_IPC_EMPTY") && batch.n == 0 && handles.n == 0 && handles.extra.empty()) {
+      ipa_experiment::mark(5,3);
+      g_wakes = nullptr;
+      g_gone_handles = nullptr;
+      g->lock.unlock();
+      return;
+    }
     shm::QuiesceGuard deferred;
     g_wakes = nullptr;
     g_gone_handles = nullptr;
@@ -1014,8 +1026,57 @@ void release_right(uint32_t id, uint8_t right) {
   else if (right == R_SEND_ONCE) notify_send_once(id);
 }
 
+// All accesses under the existing shared IPC lock. A collision evicts the
+// sample, not the message. Never infer a join from a recycled pointer.
+void diagnostic_message(Msg* m, bool enqueue, bool discarded = false, uint32_t port_id = 0) {
+  auto* ring = performance::ring;
+  if (!ring) return;
+  const auto key = reinterpret_cast<uintptr_t>(m);
+  auto& generic = ring->diagnostic_ipc[ipa_perf_ipc_slot(key, 0)];
+  auto& reserved = ring->diagnostic_ipc[ipa_perf_ipc_slot(key, 1)];
+  if (enqueue) {
+    if (generic.key == key) { generic.key = generic.token = 0; }
+    if (reserved.key == key) { reserved.key = reserved.token = 0; }
+    const Port& port = g->ports[port_id];
+    const Task* receiver = port.recv_task >= 0 && port.recv_task < kMaxTasks &&
+        g->tasks[port.recv_task].used ? &g->tasks[port.recv_task] : nullptr;
+    const bool real_sender = g_task >= 0 && g_task < kMaxTasks &&
+        g->tasks[g_task].used && g->tasks[g_task].pid == m->sender_pid;
+    const bool compiler = (real_sender && performance::wait_role == 7) ||
+        (receiver && receiver->diagnostic_role == 7);
+    if ((!compiler && !performance::wait_role) ||
+        !ipa_perf_ipc_admit(ring, ipa_perf_now(), compiler)) return;
+    auto& slot = compiler ? reserved : generic;
+    if (slot.key) __atomic_add_fetch(&ring->lost[IPA_GUEST], 1, __ATOMIC_RELAXED);
+    slot.key = key;
+    slot.token = ipa_perf_producer(ring);
+    if (compiler) {
+      ipa_perf_mark(ring, IPA_GUEST, 107, real_sender ? performance::process : 0,
+                    slot.token, diagnostic::ipc_operation, 1);
+      // Intent, not a proved receive. Track matching endpoint and port lifetime.
+      ipa_perf_mark(ring, IPA_GUEST, 123, slot.token,
+          receiver ? receiver->diagnostic_owner : 0,
+          receiver ? receiver->diagnostic_image : 0,
+          (uint64_t(port.gen) << 32) | port_id);
+    } else performance::mark(107, slot.token, diagnostic::ipc_operation, 1);
+  } else {
+    auto finish = [&](auto& slot, bool compiler) {
+      if (slot.key != key) return;
+      performance::mark(107, slot.token, diagnostic::ipc_operation, discarded ? 3 : 2);
+      if (compiler)
+        ipa_perf_mark(ring, IPA_GUEST, 124, slot.token, discarded ? 0 : performance::process,
+            discarded ? 0 : performance::image,
+            !discarded && port_id ? (uint64_t(g->ports[port_id].gen) << 32) | port_id : 0);
+      slot.key = slot.token = 0;
+    };
+    finish(generic, false);
+    finish(reserved, true);
+  }
+}
+
 void destroy_msg(Msg* m) {
   if (!m) return;
+  diagnostic_message(m, false, true);
   if (m->io_notifier) {
     // An unread callback gone: the next change sends another.
     if (const uint32_t id = port_for_key(m->io_notifier)) g->ports[id].interest_queued = false;
@@ -1090,6 +1151,7 @@ void enqueue(uint32_t id, Msg* m) {
       if ((m->descs[i].type == 0 || m->descs[i].type == 4) && m->descs[i].right == R_RECEIVE &&
           m->descs[i].port && m->descs[i].port != kDead)
         g->ports[m->descs[i].port].from_launchd = true;
+  diagnostic_message(m, true, false, id);
   const bool was_empty = p.head == nullptr;
   m->next = nullptr;
   if (p.tail) p.tail->next = m;
@@ -1513,10 +1575,19 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
     m->sender_asid = 100000;
   } else {
     m->sender_pid = g->tasks[g_task].pid;
-    m->sender_uid = proc::cred().euid;
-    m->sender_gid = proc::cred().egid;
-    m->sender_ruid = proc::cred().ruid;
-    m->sender_rgid = proc::cred().rgid;
+    if (ipa_experiment::enabled("IPA_IPC_SENDER")) {
+      const auto& sender_cred = proc::cred();
+      m->sender_uid = sender_cred.euid;
+      m->sender_gid = sender_cred.egid;
+      m->sender_ruid = sender_cred.ruid;
+      m->sender_rgid = sender_cred.rgid;
+      ipa_experiment::mark(6,3);
+    } else {
+      m->sender_uid = proc::cred().euid;
+      m->sender_gid = proc::cred().egid;
+      m->sender_ruid = proc::cred().ruid;
+      m->sender_rgid = proc::cred().rgid;
+    }
     m->sender_asid = proc::asid();
     m->sender_auid = trap::audit_auid_of(m->sender_asid);
   }
@@ -1917,6 +1988,7 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
         --p.count;
         if (!p.head) port_clear_ready(p);
         if (p.count < p.qlimit) on_queue_space(id);
+        diagnostic_message(m, false, false, id);
         meta = prepare_copyout_msg(m, id);
         meta.size = msg_bytes;
         *out_size = meta.size;
@@ -2194,6 +2266,16 @@ void init(int32_t pid) {
 }
 
 int current_task() { return g_task; }
+
+void diagnostic_exec_identity(uint64_t owner, uint64_t image, uint64_t role) {
+  if (!g || !performance::ring || g_task < 0 || g_task >= kMaxTasks) return;
+  IpcHold h;
+  Task& task = g->tasks[g_task];
+  if (!task.used) return;
+  task.diagnostic_owner = owner;
+  task.diagnostic_image = image;
+  task.diagnostic_role = role;
+}
 
 int watch_fileports() { return start_watch() ? g_task : -1; }
 

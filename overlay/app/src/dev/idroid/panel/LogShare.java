@@ -43,12 +43,22 @@ final class LogShare {
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
+        if (!RuntimeLogging.enabled(c)) throw new IOException(c.getString(R.string.ipa_runtime_logging_disabled));
         return archive(LogProvider.dir(c), out -> {
+            PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "guest-preparation.txt", GuestPrepOutcome.summary(c));
-            text(out, "experiment-status.txt", ExperimentState.preloadSummary(c));
+            text(out, "experiment-status.txt", ExperimentState.summary(c));
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
+                    + "\n- iOS preload selected: " + LazyStore.preload(c)
+                    + "\n- Performance overlay selected: " + PerformanceOverlay.enabled(c)
+                    + (PerformanceCapture.selected(c) ? "\n- Performance logging selected: true"
+                        + "\n- Recorder attached to this app process: " + PerformanceCapture.effective() : "")
+                    + "\n- JIT PAuth optimization selected (next boot): " + JitPauth.enabled(c)
+                    + "\n- Fast number conversion selected (next boot): " + JitPauth.fastConvert(c)
+                    + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
+                    + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
@@ -59,6 +69,16 @@ final class LogShare {
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
+    }
+
+    // The kernel records the booted resolution and scale. The selected setting may have changed since.
+    private static String displayMode(File home) {
+        File marker = new File(home, "display-mode");
+        if (marker.length() > 48) return "unknown";
+        for (String line : Kernel.lines(marker)) {
+            if (line.matches("[0-9]+x[0-9]+@[0-9]+( island)?")) return line;
+        }
+        return "unknown";
     }
 
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.

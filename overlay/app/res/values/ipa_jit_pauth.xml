@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipa_jit_pauth">JIT PAuth optimization (experimental)</string>
+    <string name="ipa_jit_pauth_detail">Reduce repeated pointer-authentication traps on unsupported CPUs. Applies after restarting IPAEngine; turn off if an app stops working.</string>
+    <string name="ipa_convert">Fast number conversion (experimental)</string>
+    <string name="ipa_convert_detail">Try a shorter path for emulated JavaScript number conversions on older CPUs. Applies after restarting IPAEngine.</string>
+</resources>

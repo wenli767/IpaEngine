@@ -1,0 +1,52 @@
+--- a/gpu/host/gpu-host.cpp
++++ b/gpu/host/gpu-host.cpp
+@@ -101,6 +101,7 @@
+ #include "control_wait.hpp"
+ #include "display_events.hpp"
+ #include "ipa_perf_gpu.h"
++#include "../../kernel/ipa_logging.h"
+ #include "display_out.hpp"
+ #include "frame_hint.hpp"
+ #include "frame_trace.hpp"
+@@ -260,7 +261,10 @@
+   return out;
+ }
+ 
++static std::atomic<bool> quiet_runtime{false};
++
+ void say(const char* fmt, ...) {
++  if (quiet_runtime.load(std::memory_order_relaxed)) return;
+   va_list ap;
+   va_start(ap, fmt);
+   char line[512];
+@@ -4381,6 +4385,10 @@
+ }
+ 
+ int main(int argc, char** argv) {
++  const bool quiet = getenv("IPA_NO_LOGGING") != nullptr;
++#if defined(__ANDROID__)
++  if (quiet) ipa_set_log_priority(ANDROID_LOG_SILENT);
++#endif
+   ipa_perf_gpu = ipa_perf_environment();
+   if (ipa_perf_gpu) {
+     ipa_perf_host = ipa_perf_producer(ipa_perf_gpu);
+@@ -4529,6 +4537,19 @@
+       }
+   }).detach();
+   say("listening on %s", path);
++  if (quiet) {
++    // Java reads the readiness marker and driver capabilities, then removes its
++    // temporary startup file. Do not keep its inode alive for runtime output.
++    quiet_runtime.store(true, std::memory_order_relaxed);
++    fflush(stdout);
++    fflush(stderr);
++    int discard = open("/dev/null", O_WRONLY | O_CLOEXEC);
++    if (discard >= 0) {
++      dup2(discard, STDOUT_FILENO);
++      dup2(discard, STDERR_FILENO);
++      close(discard);
++    }
++  }
+   // A missing eventfd leaves the original startup and QueueCreate scans in place.
+   pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}};
+   for (;;) {

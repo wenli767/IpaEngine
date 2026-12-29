@@ -4,21 +4,95 @@ package dev.idroid.panel;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.util.UUID;
+import java.io.*;
+import android.util.Log;
 
 /** App-owned per-boot outcome record. Beginning a real guest boot replaces the old record.
  * Reattaching to an existing guest must never call begin. Explicit selections remain separate.
- * This checkpoint enrolls preload; native multi-process producers are not implemented yet.
+ * Native producers share a bounded per-boot file; rename replaces the inode on a new boot.
  */
 final class ExperimentState {
     private ExperimentState() {}
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("experiment_outcomes_v1", Context.MODE_PRIVATE);
     }
-    static synchronized void begin(Context c) {
+    static final String[] KEYS = {"gpu", "jit", "fast", "native", "pcm", "ipc-empty", "ipc-sender", "advice"};
+    static final String[] ENV = {"IPA_GPU_DEFER", "IPA_JIT_PAUTH", "IPA_FAST_CONVERT", "IPA_JSCVT_NATIVE",
+            "IPA_PCM_QOS_REPAIR", "IPA_IPC_EMPTY", "IPA_IPC_SENDER", "IPA_READAHEAD"};
+    static final String[] LABELS = {"Deferred GPU block release", "JIT PAuth optimization", "Fast number conversion",
+            "Native FJCVTZS replacement", "PCM writer QoS repair", "Empty IPC batch fast path",
+            "IPC sender credential snapshot", "Bounded readahead"};
+    static final String[] VERSIONS = {"v0.3.4", "v0.3.11–13", "v0.3.14", "v0.4.1", "v0.4.1", "v0.4.1", "v0.4.1", "v0.4.1"};
+    static boolean selected(Context c, int i) {
+        switch (i) {
+            case 0: return Gpu.trialEnabled(c);
+            case 1: return JitPauth.enabled(c);
+            case 2: return JitPauth.fastConvert(c);
+            default: return c.getSharedPreferences("experiment_controls",0).getBoolean(KEYS[i],false);
+        }
+    }
+    static void select(Context c, int i, boolean on) {
+        switch (i) {
+            case 0: Gpu.setTrialEnabled(c,on); break;
+            case 1: JitPauth.setEnabled(c,on); break;
+            case 2: JitPauth.setFastConvert(c,on); break;
+            default: c.getSharedPreferences("experiment_controls",0).edit().putBoolean(KEYS[i],on).commit();
+        }
+    }
+    static boolean applied(Context c,int i) { return prefs(c).getBoolean(KEYS[i]+".applied",false); }
+    static File statusFile(Context c) { return new File(Kernel.home(c),"experiment-status.bin"); }
+    static boolean pending(Context c) {
+        if (boot(c).isEmpty()) return false;
+        if (preloadApplied(c)!=LazyStore.preload(c)) return true;
+        for(int i=0;i<KEYS.length;i++) if(applied(c,i)!=selected(c,i)) return true;
+        return false;
+    }
+    static synchronized boolean begin(Context c) {
         boolean on = LazyStore.preload(c);
-        prefs(c).edit().clear().putString("boot", UUID.randomUUID().toString())
+        SharedPreferences.Editor editor = prefs(c).edit().clear().putString("boot", UUID.randomUUID().toString())
                 .putBoolean("preload.applied", on)
-                .putString("preload.outcome", on ? "Not exercised" : "Off").commit();
+                .putString("preload.outcome", on ? "Not exercised" : "Off");
+        for (int i=0;i<KEYS.length;i++) editor.putBoolean(KEYS[i]+".applied",selected(c,i));
+        if (!editor.commit()) return false;
+        File file=statusFile(c), tmp=new File(file.getPath()+".new");
+        try (RandomAccessFile out=new RandomAccessFile(tmp,"rw")) {
+            out.setLength(0); out.setLength(64); out.getFD().sync();
+            if(!tmp.renameTo(file)) throw new IOException("status publication");
+            return true;
+        } catch(IOException e) { Log.e("Experiments","Cannot prepare status",e); prefs(c).edit().putString("startup.failure","Cannot prepare experiment status").commit(); return false; }
+    }
+    static void enroll(Context c, ProcessBuilder process) {
+        process.environment().put("IPA_EXPERIMENT_STATUS",statusFile(c).getAbsolutePath());
+        for(int i=0;i<KEYS.length;i++) process.environment().put(ENV[i],applied(c,i)?"1":"0");
+    }
+    static long nativeStatus(Context c,int i) {
+        try(RandomAccessFile file=new RandomAccessFile(statusFile(c),"r")) {
+            file.seek(8L*i); return Long.reverseBytes(file.readLong());
+        } catch(IOException e) { return 0; }
+    }
+    static String featureSummary(Context c,int i) {
+        if(boot(c).isEmpty()) return "No boot observed";
+        long st=nativeStatus(c,i);
+        String result=!applied(c,i)?"Off":(st&4)!=0?"Failed: native operation rejected":(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
+        return "Last boot: "+result+(selected(c,i)!=applied(c,i)?"; restart iOS to apply":"");
+    }
+    static String summary(Context c) {
+        StringBuilder b=new StringBuilder("Boot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
+        for(int i=0;i<KEYS.length;i++) b.append("\n").append(LABELS[i]).append(": requested ").append(selected(c,i)).append("; ").append(featureSummary(c,i));
+        return b.toString();
+    }
+    static void monitor(Context c) {
+        Context app=c.getApplicationContext(); String id=boot(app);
+        new Thread(() -> {
+            while(isCurrent(app,id) && (Kernel.started() || Kernel.panelAnswers(app))) {
+                for(int i=0;i<KEYS.length;i++) if((nativeStatus(app,i)&4)!=0) {
+                    Log.e("Experiments",LABELS[i]+": native operation failed; stopping iOS");
+                    Kernel.stopFailedExperiment(app,id); return;
+                }
+                if (prefs(app).getString("preload.outcome","").startsWith("Failed:")) { Kernel.stopFailedExperiment(app,id); return; }
+                try { Thread.sleep(500); } catch(InterruptedException e) { return; }
+            }
+        },"experiment-outcomes").start();
     }
     static synchronized String boot(Context c) {
         return prefs(c).getString("boot", "");

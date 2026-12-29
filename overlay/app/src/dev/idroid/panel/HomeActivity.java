@@ -285,6 +285,10 @@ public final class HomeActivity extends Activity {
     }
 
     private void confirmRecord(IpaApps.App app) {
+        if (!RuntimeLogging.enabled(this)) {
+            Toast.makeText(this, R.string.ipa_runtime_logging_disabled, Toast.LENGTH_LONG).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.record_confirm, app.name))
                 .setMessage(R.string.record_detail)
@@ -643,7 +647,7 @@ public final class HomeActivity extends Activity {
         menu.getMenu().add(0, 1, 0, R.string.home_pin);
         boolean recorded = app.id.equals(RecordLog.app(this));
         if (!collecting) menu.getMenu().add(0, 3, 1, recorded ? R.string.record_share : R.string.record_menu);
-        menu.getMenu().add(0, 2, 2, R.string.home_uninstall);
+        menu.getMenu().add(0, 2, 3, R.string.home_uninstall);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 if (!IpaApps.pin(this, app, icon))
@@ -658,6 +662,7 @@ public final class HomeActivity extends Activity {
         });
         menu.show();
     }
+
 
     private void confirmUninstall(IpaApps.App app) {
         String detail = getString(R.string.home_uninstall_detail);

@@ -132,7 +132,19 @@ public final class IpaSettingsActivity extends Activity {
                     render();
                 });
         ui.text(g, ExperimentState.preloadSummary(this), 13, ui.textSecondary, ui.dp(12));
-        if (ExperimentState.preloadApplied(this) != LazyStore.preload(this)) {
+        for(int i=0;i<ExperimentState.KEYS.length;i++) {
+            final int feature=i;
+            LinearLayout section=ui.card(body,ExperimentState.VERSIONS[i]);
+            ui.switchRow(section,ExperimentState.LABELS[i], "Experimental; restarts iOS to apply.",
+                ExperimentState.selected(this,i),(button,checked)->{ExperimentState.select(this,feature,checked);render();});
+            ui.text(section,ExperimentState.featureSummary(this,i),13,ui.textSecondary,ui.dp(12));
+        }
+        LinearLayout logs=ui.card(body,"v0.3.5");
+        ui.switchRow(logs,getString(R.string.ipa_performance_logging),getString(R.string.ipa_performance_logging_detail),
+            PerformanceCapture.selected(this),(button,checked)->PerformanceCapture.select(this,checked));
+        LinearLayout fixed=ui.card(body,"Compatibility history");
+        ui.text(fixed,"Standard keyboard (built-in; fix not isolated). v0.3.16 thread precedence and initial QoS; v0.4.1 ABI and job migration remain enabled. v0.13 graphics reverted.",13,ui.textSecondary,ui.dp(12));
+        if (ExperimentState.pending(this)) {
             ui.row(g, "Restart iOS to apply", "Stops the current session; reopen your app to start iOS.",
                 v -> new AlertDialog.Builder(this).setTitle("Restart iOS to apply")
                     .setMessage("Stop iOS? Unsaved in-app work may be lost.")
@@ -147,6 +159,7 @@ public final class IpaSettingsActivity extends Activity {
         }
         ui.row(g, "Reset experiments", "Restore experimental defaults without deleting data.", v -> {
             LazyStore.setPreload(this, false);
+            for(int i=0;i<ExperimentState.KEYS.length;i++) ExperimentState.select(this,i,false);
             render();
         });
     }

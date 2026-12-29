@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- IpaEngine's own strings. -->
 <resources>
+    <string name="ipa_gpu_trial">Experimental GPU block release</string>
+    <string name="ipa_gpu_trial_detail">Defer eligible small GPU block releases. Stop iOS and reopen to apply. Enable Performance overlay for wait measurements.</string>
     <!-- The running notification's button that ends iOS and the app (StopRuntime). -->
     <string name="running_stop">Stop</string>
 
@@ -95,6 +97,12 @@
     <string name="ipa_graphics_sharp">Sharp (3×)</string>
     <string name="ipa_graphics_fast">Fast (2×)</string>
     <string name="ipa_graphics_next">Applies the next time iOS starts</string>
+    <string name="ipa_preload">Preload iOS files</string>
+    <string name="ipa_preload_off">Off</string>
+    <string name="ipa_preload_on">On · unmetered start</string>
+    <string name="ipa_preload_enable">Turn on</string>
+    <string name="ipa_preload_disable">Turn off</string>
+    <string name="ipa_preload_details">When iOS starts on an unmetered connection, download missing parts of the emoji font and shared libraries in the background. This may reduce pauses in apps. Up to 64 MiB of files will be cached. Network usage varies. Turning this off keeps cached files and skips future preloads.</string>
     <string name="ipa_settings_stop">Stop iOS</string>
     <string name="ipa_settings_stop_detail">Ends iOS and closes the app to free its memory</string>
     <string name="ipa_settings_stop_confirm">iOS stops and the app closes. Installed apps and their data stay.</string>
@@ -116,4 +124,13 @@
     <string name="install_installed">Installed</string>
     <string name="install_left_out">Installed without these parts, which the App Store encrypted. Their features will not work:\n%1$s</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <string name="ipa_runtime_logging">Logging</string>
+    <string name="ipa_runtime_logging_detail">Turn off IpaEngine logging and log sharing. Restart iOS to apply. Android system diagnostics may still appear.</string>
+    <string name="ipa_runtime_logging_disabled">Turn on Logging in Settings to record or share logs.</string>
+    <string name="ipa_performance_logging">Performance logging</string>
+    <string name="ipa_performance_logging_detail">Record performance timings from the next iOS start. Share logs includes them while this switch is on. Turning it off hides them from exports immediately and stops recording at the next restart.</string>
+    <string name="ipa_mark_opening">Mark opening</string>
+    <string name="ipa_mark_playable">Mark playable</string>
+    <string name="ipa_mark_opening_a11y">Mark Tiny Town opening</string>
+    <string name="ipa_mark_playable_a11y">Mark Tiny Town playable</string>
 </resources>

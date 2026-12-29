@@ -181,6 +181,7 @@ final class IpaApps {
             if (finish) a.finish();
             return;
         }
+        PerformanceCapture.mark(PerformanceCapture.APP_OPEN, 0, 0, 0, 0);
         new Thread(() -> {
             boolean running = (other || ended(app)) && Kernel.panelAnswers(c);
             boolean switched = running && switchApp(c);

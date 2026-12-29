@@ -19,6 +19,7 @@
 
 #include "darwin.h"
 #include "log.h"
+#include "timeline.h"
 
 namespace idroid::path {
 namespace {

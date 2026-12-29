@@ -1,0 +1,23 @@
+--- a/gpu/host/gpu-host.cpp
++++ b/gpu/host/gpu-host.cpp
+@@ -1,3 +1,4 @@
++#include "../../kernel/ipa_experiment.h"
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ // gpu-host: the GPU's host process for ikernel's guests.
+@@ -2192,6 +2193,7 @@
+         if (ipa_gpu_metrics) ipa_free_started.fetch_add(1, std::memory_order_relaxed);
+         IpaGpuSpan perf(1, c.perf_id);
+         const bool deferred = return_block(c, release, had_queue, ipa_defer_blocks);
++        if (deferred) ipa_experiment::mark(0,3);
+         perf.finish(deferred ? 1 : 0);
+         if (ipa_gpu_metrics) ipa_free_done(trial_start, deferred);
+         return kIOReturnSuccess;
+@@ -4395,6 +4397,7 @@
+ }
+ 
+ int main(int argc, char** argv) {
++  ipa_experiment::init();
+   const bool quiet = getenv("IPA_NO_LOGGING") != nullptr;
+ #if defined(__ANDROID__)
+   if (quiet) ipa_set_log_priority(ANDROID_LOG_SILENT);

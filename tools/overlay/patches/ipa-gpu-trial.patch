@@ -1,0 +1,161 @@
+--- a/gpu/host/gpu-host.cpp
++++ b/gpu/host/gpu-host.cpp
+@@ -306,6 +306,38 @@
+   return static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
+ }
+ 
++// Optional, bounded telemetry: cumulative counters since host start. No client IDs,
++// GPU addresses, app content or per-event log writes. Polling is off without opt-in.
++static bool ipa_defer_blocks = false, ipa_gpu_metrics = false;
++static std::atomic<uint64_t> ipa_free_started{0}, ipa_free_finished{0}, ipa_free_deferred{0},
++    ipa_free_ns{0}, ipa_free_max_ns{0}, ipa_swaps{0}, ipa_presents{0};
++static void ipa_free_done(uint64_t start, bool deferred) {
++  const uint64_t ns = record_now_ns() - start;
++  ipa_free_ns.fetch_add(ns, std::memory_order_relaxed);
++  uint64_t max = ipa_free_max_ns.load(std::memory_order_relaxed);
++  while (ns > max && !ipa_free_max_ns.compare_exchange_weak(max, ns, std::memory_order_relaxed)) {}
++  if (deferred) ipa_free_deferred.fetch_add(1, std::memory_order_relaxed);
++  ipa_free_finished.fetch_add(1, std::memory_order_release);
++}
++static void ipa_gpu_sample() {
++  static uint64_t last = 0;
++  static unsigned lines = 0;
++  const uint64_t now = record_now_ns();
++  if (lines >= 720 || now - last < 5000000000ull) return;
++  last = now;
++  ++lines;
++  say("ipa-gpu-trial mono_ms=%llu free_started=%llu free_finished=%llu deferred=%llu "
++      "free_total_us=%llu free_max_us=%llu swap_requests=%llu present_requests=%llu",
++      (unsigned long long)(now / 1000000),
++      (unsigned long long)ipa_free_started.load(std::memory_order_relaxed),
++      (unsigned long long)ipa_free_finished.load(std::memory_order_acquire),
++      (unsigned long long)ipa_free_deferred.load(std::memory_order_relaxed),
++      (unsigned long long)(ipa_free_ns.load(std::memory_order_relaxed) / 1000),
++      (unsigned long long)(ipa_free_max_ns.load(std::memory_order_relaxed) / 1000),
++      (unsigned long long)ipa_swaps.load(std::memory_order_relaxed),
++      (unsigned long long)ipa_presents.load(std::memory_order_relaxed));
++}
++
+ constexpr uint64_t kProducer = offsetof(RgfxRingHeader, producer);
+ constexpr uint64_t kConsumer = offsetof(RgfxRingHeader, consumer);
+ constexpr uint64_t kConsumerIdle = offsetof(RgfxRingHeader, consumer_idle);
+@@ -515,7 +547,7 @@
+     perf_.init();
+     peers_.start([this](uint64_t watch_id) { on_peer_gone(watch_id); });
+     service_ = std::thread([this] { service_loop(); });
+-    if (surfaces_in_place_) block_worker_ = std::thread([this] { release_loop(); });
++    if (ipa_defer_blocks && surfaces_in_place_) block_worker_ = std::thread([this] { release_loop(); });
+     if (shared_pipelines_ && (taken_ & RGFX_FEATURE_PIPELINE_ANSWERS))
+       seed_shared_pipelines();
+     RgfxDeviceInfo info;
+@@ -646,6 +678,7 @@
+             rp.result = kIOReturnBadArgument;
+             break;
+           }
++          if (ipa_gpu_metrics) ipa_swaps.fetch_add(1, std::memory_order_relaxed);
+           // The display connection arrives after the startup thread scan.
+           // Place its worker once, like the service and display relay threads.
+           if (!display) {
+@@ -713,6 +746,7 @@
+           break;
+         }
+         case gpulink::kPresent: {
++          if (ipa_gpu_metrics) ipa_presents.fetch_add(1, std::memory_order_relaxed);
+           std::optional<FrameTrace> frame;
+           if (g_trace_frames) {
+             frame.emplace(say, record_now_ns, "present", static_cast<uint32_t>(rq.in[0]),
+@@ -1676,14 +1710,14 @@
+     }
+   }
+ 
+-  void return_block(Client& c, const RgfxBlockRelease& release, bool had_queue) {
++  bool return_block(Client& c, const RgfxBlockRelease& release, bool had_queue, bool defer = true) {
+     BlockReturn block{&c, 0, release.offset, release.size};
+     {
+       std::lock_guard<std::mutex> posting(post_lock_);
+       block.seqno = submit_control(bytes_of(release), RGFX_EVT_COMPLETE);
+     }
+     // Never hold the producer lock while taking the allocator lock or waiting.
+-    if (surfaces_in_place_ && !had_queue && block.bytes <= kDeferredBlock) {
++    if (defer && surfaces_in_place_ && !had_queue && block.bytes <= kDeferredBlock) {
+       std::lock_guard<std::mutex> blocks(blocks_lock_);
+       if (room_to_defer(block.offset)) {
+         std::lock_guard<std::mutex> hold(lock_);
+@@ -1692,11 +1726,12 @@
+           returns_[returns_count_] = block;
+           ++returns_count_;
+           returns_changed_.notify_one();
+-          return;
++          return true;
+         }
+       }
+     }
+     finish_return(block);
++    return false;
+   }
+ 
+   // A slow earlier release must not hold back an already answered one.
+@@ -2132,7 +2167,10 @@
+         release.context = c.context;
+         release.offset = in[0];
+         release.size = bytes;
+-        return_block(c, release, had_queue);
++        const uint64_t trial_start = ipa_gpu_metrics ? record_now_ns() : 0;
++        if (ipa_gpu_metrics) ipa_free_started.fetch_add(1, std::memory_order_relaxed);
++        const bool deferred = return_block(c, release, had_queue, ipa_defer_blocks);
++        if (ipa_gpu_metrics) ipa_free_done(trial_start, deferred);
+         return kIOReturnSuccess;
+       }
+       case kRgfxAccelMethodQueueCreate: {
+@@ -4386,6 +4424,11 @@
+   pthread_sigmask(SIG_BLOCK, &dump_set, nullptr);
+   threads::install();
+   start_binder_pool();
++  const char* defer = getenv("IPA_GPU_DEFER");
++  const char* metrics = getenv("IPA_GPU_METRICS");
++  ipa_defer_blocks = defer && !strcmp(defer, "1");
++  ipa_gpu_metrics = metrics && !strcmp(metrics, "1");
++  say("ipa-gpu-trial v0.3.4 defer_requested=%d metrics=%d", ipa_defer_blocks, ipa_gpu_metrics);
+   static Host host;
+   static DisplayOut display(say);
+   host.set_present_drawn_ms(present_wait_ms);
+@@ -4403,11 +4446,12 @@
+   // A missing eventfd leaves the original startup and QueueCreate scans in place.
+   pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}};
+   for (;;) {
+-    if (poll(wake, 2, -1) < 0) {
++    if (poll(wake, 2, ipa_gpu_metrics ? 5000 : -1) < 0) {
+       if (errno == EINTR) continue;
+       say("poll: %s", strerror(errno));
+       return 1;
+     }
++    if (ipa_gpu_metrics) ipa_gpu_sample();
+     if (wake[1].revents & POLLIN) host.refresh_placement();
+     if (wake[1].revents & (POLLERR | POLLHUP | POLLNVAL)) wake[1].fd = -1;
+     if (!wake[0].revents) continue;
+--- a/tests/host/test_gpu_block_return.py
++++ b/tests/host/test_gpu_block_return.py
+@@ -71,6 +71,15 @@
+ 
+ constexpr uint64_t block = 4 << 20;
+ 
++void synchronous_control() {
++  Host h;
++  Client c;
++  h.free_[26 * block] = 15 * block;
++  assert(!h.return_block(c, {25 * block, block}, false, false));
++  assert(h.answered == h.posted && h.cleared == 25 * block);
++  assert(h.returns_count_ == 0 && c.calls == 0);
++}
++
+ void delayed_coalescing() {
+   Host h;
+   Client c, other;
+@@ -157,6 +166,7 @@
+ }
+ 
+ int main() {
++  synchronous_control();
+   delayed_coalescing();
+   first_fit_order();
+   closing_client();
