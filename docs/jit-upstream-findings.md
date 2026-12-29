@@ -1,8 +1,24 @@
-# WebKit split-JIT maximum protections and PAuth trap reduction
+# WebKit JIT on Android: memory-protection handling and PAuth trap findings
 
-**Upstream contribution notes — 2026-12-28.** Evidence from the IPAEngine fork's **v0.3.13** experimental, opt-in implementation on one Samsung Galaxy S20. This is a source- and device-grounded proposal, **not** a claim of general iDroid performance improvement, universal XNU VM correctness, or a released upstream fix.
+**Technical findings — December 28, 2026.** An experimental improvement from an [IPAEngine fork](https://github.com/wenli767/IpaEngine) based on iDroid. This is a report of one device investigation, **not** an official iDroid release or a proven performance fix for other devices.
 
-## Summary and existing upstream work
+## Overview: what we found and why it matters
+
+We have been trying to make iOS apps run more smoothly on a **Samsung Galaxy S20 (Snapdragon 865, Android 13)** using IPAEngine, which builds on iDroid. One possible performance cost on processors without hardware **pointer authentication (PAuth)** support is that certain iOS instructions have to be handled in software, repeatedly. iDroid already reduces that overhead in much of the normal application code, but code generated at runtime by **WebKit's JavaScript engine (JIT)** needs different handling.
+
+While investigating, we found that iDroid's Mach VM code **reports success for certain requests to restrict a memory mapping's maximum permissions without remembering or enforcing those limits**. For our experimental JIT optimization, we needed to establish that WebKit's separate executable and writable memory views were genuinely restricted before safely rewriting eligible instructions. We implemented a narrow, **opt-in** mechanism to track and verify these views, then patch eligible authenticated branches through the existing shared writable mapping. This is **not** a general-purpose change to executable-memory permissions.
+
+**What the phone's diagnostic logs showed:**
+
+- In an **earlier experiment**, none of the JIT branch rewrites activated. With the **new experimental handling**, at least **32,768 instructions were patched**.
+- The **estimated rate of PAuth trap attempts** dropped from about **471,000 to 7,600 per second** in sampling-based measurements, roughly **98.4% lower**. These were **different, unmatched runs**, not a controlled performance test.
+- Gameplay was reported to feel smoother, but substantial loading, frame stutters and audio interruptions remained. **We have not proved that the patch caused a specific frame-rate improvement.**
+
+**Why share it?** The memory-protection discrepancy is visible in upstream source, and this experiment suggests a useful path for JIT instruction rewriting on devices lacking hardware PAuth. The two contributions should be reviewed separately. We have **not** reproduced an independent user-visible failure on unmodified current iDroid, or tested this patch against its latest source.
+
+**About version numbers:** Later sections refer to our fork's **v0.3.12 (earlier experiment)** and **v0.3.13 (experimental maximum-protection change)**. These are **IPAEngine fork versions, not iDroid releases**. The exact source revision, device observations, method and limitations appear below for anyone who wants to inspect or reproduce the work.
+
+## Technical background and existing upstream work
 
 On ARM64 Android hosts without pointer authentication (PAuth), iDroid's `ikernel` handles certain guest ARM authenticated branch/return instructions through a signal/emulation path. iDroid already rewrites eligible instructions in **dyld cache and ordinary Mach-O executable pages**; dynamically generated WebKit JavaScriptCore (JSC) code in **shared JIT aliases** is a different case.
 
@@ -14,7 +30,7 @@ Upstream work already covers important prerequisites:
 
 **Verified upstream source discrepancy (iDroid commit [`cbbd0319d09d`](https://github.com/tiann/iDroid/commit/cbbd0319d09d1d1a7431fda25e5653d49c6e210e), checked 2026-12-28):** [`kernel/mach.cpp`](https://github.com/tiann/iDroid/blob/cbbd0319d09d1d1a7431fda25e5653d49c6e210e/kernel/mach.cpp) handles `M__kernelrpc_mach_vm_protect_trap` with `set_maximum=true` by immediately returning `KERN_SUCCESS`; [`kernel/mig.cpp`](https://github.com/tiann/iDroid/blob/cbbd0319d09d1d1a7431fda25e5653d49c6e210e/kernel/mig.cpp) does the same for `MIG_mach_vm_protect`. Neither handler records/enforces the new ceiling, and the basic-info region path supplies a hard-coded maximum of 7. This is a **source-verified guest VM semantics discrepancy**. Whether it causes a standalone user-visible failure on current stock iDroid has **not** been independently reproduced; the observed consequence described below is that our **fork's optional optimization** could not safely activate until the narrow path was implemented.
 
-## Mechanism: why split JIT aliases matter
+## Technical mechanism: why split JIT aliases matter
 
 **API and firmware-version qualification:** Public WebKit [`ExecutableAllocator.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/JavaScriptCore/jit/ExecutableAllocator.cpp) explicitly calls **`vm_protect(mach_task_self(), ..., true, RX/RW)`** for separated-JIT views; it does **not** directly show a call to `mach_vm_protect`. iDroid's current [generated Mach MIG names](https://github.com/tiann/iDroid/blob/cbbd0319d09d1d1a7431fda25e5653d49c6e210e/kernel/gen/mig_names.inc) include `MIG_mach_vm_protect` but not a separate `MIG_vm_protect` entry. We have **not independently traced** how the guest's `vm_protect` call is dispatched through the specific firmware/library interface into those handlers, nor confirmed that the public WebKit revision precisely matches the installed firmware. The device logs nevertheless show the fork receiving and successfully handling matched RX/RW maximum requests. These are separate observations, not proof of a specific guest symbol-to-handler path.
 
@@ -27,7 +43,7 @@ Public WebKit sources ([JSC `ExecutableAllocator.cpp`](https://github.com/WebKit
 
 Our v0.3.12 lifecycle correction handled the guard-page and initially-RWX-alias cases, but the Galaxy S20 run showed a tracked candidate that never became eligible: **zero activations/patch milestones**. Comparing that result to the source-verified upstream maximum-protection no-op and the public WebKit protection requests gave a testable hypothesis, **not a fully verified call-chain trace**. v0.3.13 then recorded successful maximum-protection handling and patch activation **on the device**. This demonstrates that our mechanism was exercised there; it does not prove every app uses the same path.
 
-## Experimental fork implementation (immutable tested revision)
+## Implementation details (exact tested revision)
 
 The tested source is [IPAEngine commit `29319ec0fc6c2c3ca11cc35fc87f47ebf8a6f14d`](https://github.com/wenli767/IpaEngine/commit/29319ec0fc6c2c3ca11cc35fc87f47ebf8a6f14d), from the [v0.3.13 experiment](https://github.com/wenli767/IpaEngine/tree/work/v0.3.13-jit-max-protection). The implementation is an **opt-in narrow compatibility path**, not complete XNU maximum-protection support:
 
@@ -37,11 +53,11 @@ The tested source is [IPAEngine commit `29319ec0fc6c2c3ca11cc35fc87f47ebf8a6f14d
 
 The patch gate requires same-process proven shared aliases, real RX/RW views and suitable host/guest CPU feature conditions. Unproven ranges and stale/concurrent/partial mutations fail closed. It does **not** grant new RWX permissions, patch private copies, rewrite all JIT code, emulate PACGA, or eliminate FJCVTZS traps. The guest still runs with correct fallback emulation when the opt-in patch is ineligible.
 
-## Device findings (private captures summarized; no raw logs shared)
+## Device measurements (private captures summarized; no raw logs shared)
 
-**Device:** Galaxy S20 SM-G981U1, Snapdragon 865, Android 13. **Guest workload:** WebKit-based Tiny You scene in Frenzy. **Fork baseline:** pinned iDroid v0.11; JIT toggle enabled; exact signed build `0.3.13-test.29319ec` (versionCode 103047). Captured **2026-12-28**.
+**Device:** Galaxy S20 SM-G981U1, Snapdragon 865, Android 13. **Guest workload:** WebKit-based Tiny You scene in Frenzy. **Fork baseline:** pinned iDroid v0.11; JIT toggle enabled; exact signed build `0.3.13-test.29319ec` (versionCode 103047). Captured **2026-12-28**. These are measurements from two **unmatched fork experiments**, not an upstream iDroid A/B test.
 
-| Observation | v0.3.12 (preceding experiment) | v0.3.13 (maximum-protection implementation) |
+| Observation | Earlier fork test (v0.3.12) | Modified fork test (v0.3.13) |
 | --- | ---: | ---: |
 | JIT eligible alias/patch milestones | 0 patches | ≥32,768 patches |
 | Device-verified RX/RW maximum-protection activation | No | Yes |
@@ -66,4 +82,4 @@ Release-safe upstream work would require ABI/host regression tests of guest curr
 1. **Mach VM maximum-protection correctness for validated shared JIT views**, including coherent query/enforcement and regression tests. Maintainers can decide whether to generalize beyond the narrow proven mappings.
 2. **Optional PAuth branch/return rewrite for eligible shared WebKit JIT aliases**, using the verified protection/readiness contract. No blanket executable-memory permission changes or changes to the private-copy rewrite used for Mach-O images.
 
-No Apple firmware, private IPA, raw diagnostic archive, personal account content, or proprietary assets are provided. The fork code carries `GPL-3.0-or-later`; a future upstream PR should conform to [iDroid's contribution rules](https://github.com/tiann/iDroid/blob/main/CONTRIBUTING.md), including clean-room requirements and DCO sign-off. This document and the existing fork are **evidence/reference material, not a submitted upstream patch**. No upstream issue was created by the integration (GitHub returned 403); a separately saved [concise issue draft](jit-upstream-issue.md) is intended for manual submission.
+No Apple firmware, private IPA, raw diagnostic archive, personal account content, or proprietary assets are provided. The fork code carries `GPL-3.0-or-later`; a future upstream PR should conform to [iDroid's contribution rules](https://github.com/tiann/iDroid/blob/main/CONTRIBUTING.md), including clean-room requirements and DCO sign-off. This document and the existing fork are **evidence/reference material, not a submitted upstream patch**.
