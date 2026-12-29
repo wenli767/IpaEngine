@@ -98,6 +98,20 @@ class AssessmentTest(unittest.TestCase):
         self.assertFalse(loading["transactions"][0]["proved_playable_dependency"])
         self.assertIn("inconclusive", human_assessment(result))
 
+    def test_host_frame_request_without_return_is_not_a_completed_chain(self):
+        wire, status = self.fixture()
+        items = [json.loads(line) for line in wire.decode().splitlines()]
+        # Remove the kPresent return while preserving the packet mapping and
+        # Android timing; proximity cannot compensate for the missing return.
+        items = [x for x in items
+                 if not (isinstance(x, list) and len(x) == 9 and x[2] == 75
+                         and x[7] >> 32 == 4)]
+        encoded = ("\\n".join(json.dumps(x) for x in items)).encode()
+        result = assess_session(read_session(io.BytesIO(encoded)), status)
+        self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 0)
+        self.assertIn("matched GPU host call entry and result",
+                      result["domains"]["gameplay"]["swaps"][0]["missing"])
+
     def test_reply_port_reuse_is_never_declared_a_join(self):
         wire, status = self.fixture(ambiguous_request=True)
         result = assess_session(read_session(io.BytesIO(wire)), status)
