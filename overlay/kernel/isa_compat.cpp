@@ -4,6 +4,7 @@
 #include "isa_compat.h"
 #include "jit_pauth.h"
 #include "jscvt_calc.h"
+#include "jscvt_stub.h"
 
 #include <asm/sigcontext.h>
 #include <fcntl.h>
