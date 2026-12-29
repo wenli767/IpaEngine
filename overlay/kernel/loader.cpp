@@ -2,6 +2,7 @@
 
 #include "loader.h"
 #include "identity.h"
+#include "ipa_perf_guest.h"
 #include "isa_compat.h"
 
 #include <dirent.h>
@@ -990,8 +991,12 @@ void patch_jscvt(uint64_t site, uint32_t insn) {
     r.used.store(used + bytes, std::memory_order_release);
     if (!vm::write_code(site, &branch, 4, true)) return;
     ++g_jscvt_sites;
-    if ((g_jscvt_sites & (g_jscvt_sites - 1)) == 0)
+    if ((g_jscvt_sites & (g_jscvt_sites - 1)) == 0) {
+      // One opt-in power-of-two milestone per successful publication; this
+      // distinguishes an actual native thunk from a mere requested switch.
+      performance::mark(127, site, insn, g_jscvt_sites);
       ILOG(kLoad, "jscvt: %llu fixed shared-cache sites replaced", (unsigned long long)g_jscvt_sites);
+    }
     return;
   }
 }
