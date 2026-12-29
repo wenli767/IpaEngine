@@ -1042,6 +1042,24 @@ void diagnostic_message(Msg* m, bool enqueue, bool discarded = false, uint32_t p
         g->tasks[port.recv_task].used ? &g->tasks[port.recv_task] : nullptr;
     const bool real_sender = g_task >= 0 && g_task < kMaxTasks &&
         g->tasks[g_task].used && g->tasks[g_task].pid == m->sender_pid;
+    // Bounded causal request/reply breadcrumbs. Port generation, never a name or message
+    // body, disambiguates recycled reply rights; incomplete pairs stay explicitly unknown.
+    const bool requester = real_sender && (performance::wait_role == 1 || performance::wait_role == 5);
+    if (requester && m->reply_port && m->reply_port != kDead &&
+        g->ports[m->reply_port].used &&
+        ipa_perf_admit(ring, 38, ipa_perf_now(), 64)) {
+      const Port& rp = g->ports[m->reply_port];
+      ipa_perf_mark(ring, IPA_GUEST, 133, performance::process,
+                    (uint64_t(rp.gen) << 32) | m->reply_port,
+                    (uint64_t(port.gen) << 32) | port_id,
+                    (uint64_t{1} << 32) | m->id);
+    }
+    if (receiver && (receiver->diagnostic_role == 1 || receiver->diagnostic_role == 5) &&
+        m->dest_right == R_SEND_ONCE &&
+        ipa_perf_admit(ring, 38, ipa_perf_now(), 64))
+      ipa_perf_mark(ring, IPA_GUEST, 133, performance::process,
+                    (uint64_t(port.gen) << 32) | port_id, receiver->diagnostic_owner,
+                    (uint64_t{2} << 32) | m->id);
     const bool compiler = (real_sender && performance::wait_role == 7) ||
         (receiver && receiver->diagnostic_role == 7);
     if ((!compiler && !performance::wait_role) ||
@@ -1060,6 +1078,12 @@ void diagnostic_message(Msg* m, bool enqueue, bool discarded = false, uint32_t p
           (uint64_t(port.gen) << 32) | port_id);
     } else performance::mark(107, slot.token, diagnostic::ipc_operation, 1);
   } else {
+    if (!discarded && port_id && m->dest_right == R_SEND_ONCE &&
+        (performance::wait_role == 1 || performance::wait_role == 5) &&
+        ipa_perf_admit(ring, 38, ipa_perf_now(), 64))
+      ipa_perf_mark(ring, IPA_GUEST, 133, performance::process,
+                    (uint64_t(g->ports[port_id].gen) << 32) | port_id,
+                    performance::thread_alias(), (uint64_t{3} << 32) | m->id);
     auto finish = [&](auto& slot, bool compiler) {
       if (slot.key != key) return;
       performance::mark(107, slot.token, diagnostic::ipc_operation, discarded ? 3 : 2);
@@ -2025,7 +2049,19 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
         return MACH_RCV_TIMED_OUT;
       }
     }
-    shm::wait(&waitp_ptr->seq, seq, left);
+    const bool trace_reply_wait = performance::ring &&
+        (performance::wait_role == 1 || performance::wait_role == 5);
+    const uint64_t wait_start = trace_reply_wait ? ipa_perf_now() : 0;
+    const bool awoke = shm::wait(&waitp_ptr->seq, seq, left);
+    if (wait_start) {
+      const uint64_t wait_end = ipa_perf_now();
+      if (wait_end >= wait_start + 20000000ull &&
+          ipa_perf_admit(performance::ring, 38, wait_end, 64))
+        ipa_perf_write(performance::ring, IPA_GUEST, 134, wait_start, wait_end,
+                       performance::process,
+                       (uint64_t(slept_gen) << 32) | slept_on,
+                       performance::thread_alias(), awoke ? 1 : 2);
+    }
     waitp_ptr->waiters.fetch_sub(1, std::memory_order_relaxed);
   }
 }
