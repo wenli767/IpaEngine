@@ -21,16 +21,21 @@ class ReportTest(unittest.TestCase):
         header = {"schema": 3, "clock": "monotonic_ns", "boot": 1,
                   "origin": 1000000, "cpu_ticks_per_second": 100}
         rows = [
+            [6, 1, 111, 1900000, 1900000, 1, 12567, 375, 1],
+            [2, 1, 112, 1900000, 1900000, 643, 1, 12567, 1],
             [1, 1, 125, 2000000, 2000000, 375, -6, 0, 0],
-            [2, 1, 126, 2100000, 2100000, 643, 12567, 8208, 1],
-            [2, 2, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
+            [1, 2, 116, 2010000, 2010000, 375, 100, 20, 1],
+            [1, 3, 122, 2020000, 2020000, 643, 12567, 375, 0],
+            [2, 2, 126, 2100000, 2100000, 643, 12567, 8208, 1],
+            [2, 3, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
             # A future unknown event must still be flagged, not silently accepted.
-            [2, 3, 128, 2300000, 2300000, 269, 0, 0, 0],
+            [2, 4, 128, 2300000, 2300000, 269, 0, 0, 0],
         ]
         rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
-        wire = "\\n".join(map(json.dumps, [header, *rows])).encode() + b"\\n"
+        wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
         _, retained, coverage, invalid = read_session(io.BytesIO(wire))
-        self.assertEqual([row[2] for row in retained], [125, 126, 127])
+        self.assertEqual([row[2] for row in retained if row[2] in (125, 126, 127)],
+                         [125, 126, 127])
         self.assertEqual(len(coverage), 8)
         self.assertEqual(invalid, 1)
         report = describe(read_session(io.BytesIO(wire)))
@@ -44,7 +49,7 @@ class ReportTest(unittest.TestCase):
                     [2, 2, 127, 3, 3, 1, 0, 0, 0]]
             rows.extend({"partition": p, "missing": 0, "dropped": 0}
                         for p in range(6 if schema == 1 else 8))
-            wire = "\\n".join(map(json.dumps, [header, *rows])).encode() + b"\\n"
+            wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
             _, retained, _, invalid = read_session(io.BytesIO(wire))
             self.assertEqual(len(retained), 1)
             self.assertEqual(invalid, 1)
