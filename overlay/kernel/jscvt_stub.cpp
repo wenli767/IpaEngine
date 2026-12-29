@@ -35,7 +35,7 @@ void put(uint8_t* out, size_t at, T value) {
   memcpy(out + at, &value, sizeof value);
 }
 size_t at(const uint8_t* symbol) {
-  return static_cast<size_t>(symbol - idroid_jscvt_template_begin);
+  return reinterpret_cast<uintptr_t>(symbol) - reinterpret_cast<uintptr_t>(idroid_jscvt_template_begin);
 }
 bool inside(size_t offset, size_t bytes, size_t size) {
   return offset <= size && bytes <= size - offset;
@@ -44,8 +44,8 @@ bool inside(size_t offset, size_t bytes, size_t size) {
 
 size_t emit(uint8_t* out, size_t capacity, uint64_t destination, uint64_t site, uint32_t insn) {
   if (!out || (insn & 0xfffffc00u) != 0x1e7e0000u ||
-      idroid_jscvt_template_end <= idroid_jscvt_template_begin) return 0;
-  const size_t length = static_cast<size_t>(idroid_jscvt_template_end - idroid_jscvt_template_begin);
+      reinterpret_cast<uintptr_t>(idroid_jscvt_template_end) <= reinterpret_cast<uintptr_t>(idroid_jscvt_template_begin)) return 0;
+  const size_t length = at(idroid_jscvt_template_end);
   if (length > capacity || length > 2048) return 0;
   const size_t fmov = at(idroid_jscvt_template_fmov);
   const size_t resume = at(idroid_jscvt_template_resume);
