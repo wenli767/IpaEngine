@@ -2,13 +2,13 @@
 
 ## v0.3.16 development plan · December 28, 2026
 
-**Planned, not implemented.** [Development plan](docs/v0.3.16-gameplay-performance-plan.md) carries forward all three v0.3.15 findings with a performance-fix-first scope; instrumentation is conditional, not a deliverable. Active source remains `work/v0.3.15-gameplay-performance`.
+**Scheduling fixes implemented; CI and device validation pending.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`. The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
 
 **Latest device-tested build:** `0.3.15-test.b535f02` (source `b535f0217077dc733f8c10243becc893ad4f2edf`, versionCode 103050). Experimental Actions #50 passed host and native/Android build and signing checks; [Download v0.3.15 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52427255054/artifacts/18104558990). Sign in to GitHub and extract the APK from the ZIP. Owner installed and exported logs on S20 SM-G981U1 / Android 13. No readily noticeable subjective difference reported.
 
 **Device findings:** active audio underproduction at or before guest writer (~42.3k frames/s vs ~47.5k playback head; retained writes accepted, final bridge and Android byte totals reconcile), MTLCompilerService positively identified (~36.7 CPU-seconds during marked 37.87 s load; readiness dependence unproven), and severe delivery gaps up to ~2.64 s aligned with missing board submissions upstream of Android application. Comparisons are unmatched. Reporter global loss handling and first-eight helper worker sampling impede attribution; no confirmed performance-policy fix. Full summarized evidence and limitations are in the development plan; no private traces committed.
 
-**Next action:** investigate accessible source paths for audio, Metal compilation and compositor delivery; reproduce and implement demonstrated performance corrections on the v0.3.16 work branch. Add a targeted probe only when it changes a specific fix decision. No diagnostic-only APK without owner agreement; no public release, upstream submission, or data reset.
+**Next action:** verify signed v0.3.16 CI artifact and perform one comparable S20 session; evaluate stalls, audio and loading separately. No diagnostic-only APK without owner agreement; no public release, upstream submission, or data reset.
 
 ## Historical v0.3.15 root-cause probe implementation
 
@@ -220,4 +220,3 @@ Thermal status reached Android SEVERE (3) at about 167 s and remained there; thi
 ## Historical v0.3.5 next action — superseded by v0.3.12
 
 Fix and regression-test the offline performance reporter’s compositor/board queue attribution and display-relay identity join, then re-run it against this existing capture. Use the resulting thread/process evidence to decide whether a narrowly targeted per-thread Mach IPC trace is needed. Do not rebuild the APK or change GPU behavior until that attribution is trustworthy.
-

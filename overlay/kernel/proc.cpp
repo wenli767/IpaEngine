@@ -1361,7 +1361,9 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
   // Publish the new thread port key after guest_signals_on_exec, which clears the old image's.
   __atomic_store_n(&th->thread_port_key, ipc::kobject_key(th->thread_port, mig::Kobj::kThread),
                    __ATOMIC_RELEASE);
-  threads::qos_nice_reset_self();
+  // libpthread learns this class at bsdthread_register and need never set it again.
+  // Initialize it only on exec so a later registration cannot replace an explicit policy.
+  threads::qos_nice_reset_self(qos_nice::main_class(spawned_as_app()));
 
   uint64_t lo, hi;
   auto stack = [&] { return loader::build_stack(exe, resolved, argc, argv, envp, &lo, &hi, th->thread_port); };

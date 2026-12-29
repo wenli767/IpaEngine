@@ -63,3 +63,7 @@ kernel/hostlink.cpp	dfbf0d37062822945cf381450441667e9f743ead
 gpu/host/display_out.hpp	a6d92daf2e037d8aa3fd9b7b961fcb379c436fcc
 app/src/dev/idroid/panel/AudioLink.java	94188c0302d982f448b303c679d62f1b570e6de1
 app/src/dev/idroid/panel/HostSocket.java	f651f0cd357b85d6b3033228de74888c777522c3
+kernel/qos_nice.h	9ddbbb807bad574df8c8bd7f0fc291c23bc49e82
+kernel/threads.cpp	f77d38be2a118c07b98717788a18127585b05cab
+kernel/threads.h	9717ac3d63e22cdd5a1b24b003b37602313ca238
+tests/host/qosnicetest.cpp	3b38badae8f51f9a14ed1220af29a66bb09cd448
