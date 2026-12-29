@@ -711,7 +711,8 @@ def causal_chain_findings(by_event):
     for kind in (128, 129):
         for r in by_event[kind]:
             relays[r[5]][kind] = r  # cumulative counters, last retained
-    owners = {r[6]: r[5] for r in by_event[130] if r[6]}
+    owners = {r[6]: r[7] for r in by_event[118] if r[6] and r[7]}
+    owners.update({r[6]: r[5] for r in by_event[130] if r[6]})
     if relays:
         total_received = total_sent = total_lost = 0
         for token, counters in sorted(relays.items()):
