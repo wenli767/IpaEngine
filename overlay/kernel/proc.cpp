@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ipa_perf_guest.h"
+#include "ipa_diagnostic.h"
 #include "proc.h"
 
 #include "battery.h"
@@ -1339,6 +1340,7 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
     if (trap::entitlement(resolved, key, value, sizeof value) && strcmp(value, "temporary-sandbox")) profile = true;
   if (trap::entitlement(resolved, "com.apple.private.security.container-required", value, sizeof value)) profile = true;
   if (profile) set_sandboxed();
+  diagnostic::pcm_reset_for_exec();
   performance::exec(resolved);
   ipc::diagnostic_exec_identity(performance::process, performance::image, performance::wait_role);
   sandbox::on_exec(resolved);
