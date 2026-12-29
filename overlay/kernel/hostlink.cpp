@@ -1121,6 +1121,7 @@ void* audio_main(void* arg) {
   const auto packed = reinterpret_cast<uintptr_t>(arg);
   const int in = static_cast<int>(static_cast<uint32_t>(packed));
   const uint64_t speaker = packed >> 32;
+  stats.generation = speaker;
   if (speaker) ipa_perf_mark(performance::ring, IPA_GUEST, 106, speaker, 0, 0, 1);
   const int ls_unix = g_audio_socket ? listen_unix(g_audio_socket, "audio") : -1;
   if (ls_unix >= 0) logf("ikernel: audio link on %s", g_audio_socket);
@@ -1135,11 +1136,16 @@ void* audio_main(void* arg) {
   uint32_t format[4] = {};      // the driver's first record; format[0] == 0: not seen yet
   size_t may_lag = 0;           // bytes a client may be behind before it loses cycles (200 ms)
   int client = -1;
+  size_t pending_header = 0;  // header bytes are excluded from PCM forwarding
   uint64_t connection = 0, connection_sent = 0;
   std::vector<uint8_t> out;     // what the client's socket has not taken yet
   std::vector<uint8_t> record(1 << 16);
   auto drop_client = [&] {
-    if (client >= 0) stats.event(7, out.size(), 0);
+    if (client >= 0) {
+      stats.event(7, out.size(), 0);
+      // Count unsent PCM abandoned at disconnect, never the 16-byte format header.
+      if (performance::ring) stats.drop_disconnected += out.size() - pending_header;
+    }
     if (connection) {
       ipa_perf_mark(performance::ring, IPA_GUEST, 119, connection, connection_sent, out.size(), speaker);
       connection = connection_sent = 0;
@@ -1147,6 +1153,7 @@ void* audio_main(void* arg) {
     if (client >= 0) close(client);
     client = -1;
     out.clear();
+    pending_header = stats.pending_pcm = 0;
   };
   // Queue the header as soon as both sides are ready. accept and a short
   // sound's only PCM record can arrive in the same poll result.
@@ -1154,12 +1161,20 @@ void* audio_main(void* arg) {
     if (client < 0 || !format[0]) return;
     const uint8_t* f = reinterpret_cast<const uint8_t*>(format);
     out.insert(out.end(), f, f + sizeof format);
+    pending_header += sizeof format;
   };
   while (true) {
     while (client >= 0 && !out.empty()) {
       ssize_t w = send(client, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
       if (w > 0) {
-        if (performance::ring) stats.sent += w;
+        const size_t n = static_cast<size_t>(w);
+        const size_t header = std::min(n, pending_header);
+        pending_header -= header;
+        if (performance::ring) {
+          stats.sent += n;
+          stats.sent_pcm += n - header;
+          stats.pending_pcm = out.size() - n - pending_header;
+        }
         if (connection) connection_sent += w;
         out.erase(out.begin(), out.begin() + w);
       } else if (w < 0 && errno == EINTR) {
@@ -1239,6 +1254,7 @@ void* audio_main(void* arg) {
       } else {
         const bool accepted = client >= 0 && out.size() <= may_lag;
         if (accepted) out.insert(out.end(), record.data(), record.data() + r);
+        if (performance::ring) stats.pending_pcm = out.size() - pending_header;
         stats.receive(r, out.size(), accepted, client >= 0);
         if (speaker && stats.last - stats.last_reported >= 1000000000ull) {
           ipa_perf_mark(performance::ring, IPA_GUEST, 106, speaker, stats.bytes, out.size(), 2);
