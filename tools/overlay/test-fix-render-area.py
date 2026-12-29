@@ -26,7 +26,8 @@ class SourcePatchTest(unittest.TestCase):
             for relative, (before, after) in fix.PATCHES.items():
                 data = (root / relative).read_text(encoding="utf-8")
                 self.assertIn(after, data)
-                self.assertNotIn(before + "suffix\n", data)
+                self.assertEqual(data.count(after), 1)
+                self.assertTrue(data.endswith("suffix\n"))
             cmdbuf = (root / "crates/reims-vgpu/src/graphics/decode/cmdbuf.rs").read_text()
             self.assertLess(cmdbuf.index("pass.clear_render_area_hint();"),
                             cmdbuf.index("pass.set_render_area_hint(hint);"))
