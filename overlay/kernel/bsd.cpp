@@ -2850,6 +2850,12 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         diagnostic::speaker_write(fd, speaker, speaker_epoch, len, r, saved, true);
         errno = saved;
       }
+      // Required scheduling behavior must not depend on opt-in Share logs.
+      {
+        const int saved = errno;
+        diagnostic::pcm_written(fd, len, r);
+        errno = saved;
+      }
       if (!guarded && r < 0 && errno == EBADF && (fd == 1 || fd == 2)) {
         // stdout/stderr closed by the guest's setup: keep the text in the kernel log.
         logf("[pid %d fd %d] %.*s", proc::self_pid(), fd,
@@ -2941,7 +2947,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
       // Bounded metadata only; vector length is unknown if it cannot be read safely.
       uint64_t length = 0;
-      bool known = speaker && count <= 8;
+      bool known = (speaker || diagnostic::pcm_marked(fd)) && count <= 8;
       if (known) for (int i = 0; i < count; ++i) {
         iovec part;
         if (!copy_in(&part, args[0] + i * sizeof part, sizeof part) ||
@@ -2952,6 +2958,11 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       if (speaker) {
         const int saved = errno;
         diagnostic::speaker_write(fd, speaker, speaker_epoch, length, r, saved, known);
+        errno = saved;
+      }
+      {
+        const int saved = errno;
+        diagnostic::pcm_written(fd, known ? length : 0, r);
         errno = saved;
       }
       return transfer(fd, true, host(r));
