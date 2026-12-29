@@ -106,7 +106,7 @@ class AssessmentTest(unittest.TestCase):
         items = [x for x in items
                  if not (isinstance(x, list) and len(x) == 9 and x[2] == 75
                          and x[7] >> 32 == 4)]
-        encoded = ("\\n".join(json.dumps(x) for x in items)).encode()
+        encoded = ("\n".join(json.dumps(x) for x in items)).encode()
         result = assess_session(read_session(io.BytesIO(encoded)), status)
         self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 0)
         self.assertIn("matched GPU host call entry and result",
