@@ -255,13 +255,17 @@ boundaries; a timestamp coinciding with frame delivery is not a causal dependenc
 | 126 guest | Speaker generation | Active writer alias / packed requested guest QoS state / bounded repair result (0 no boost requested, 1 already sufficient, 2 repaired, 3 permission denied, 4 unavailable or busy, 5 other rejection) |
 | 127 guest | Guest process | Fixed shared-cache FJCVTZS source PC / original instruction word / cumulative *successfully published* native-thunk count (powers of two only) |
 
-**v0.4.1 audio policy correction:** On an enrolled PCM writer only, at most once per
-10 seconds, compare Linux nice with the *already requested*, capped guest QoS.
-If the writer is demoted and the host permits it, restore only that policy;
-never elevate above the mapped guest request, never demote a higher-priority
-thread, and stop retrying after EPERM/EACCES on the same writer. Missing policy
-or inaccessible /proc remains unknown; source/consumer and scheduling can
-still contribute to underruns. It does not assert that the user heard a fix.
+**v0.4.1 audio policy correction:** Active even when Performance logging is
+**off**. Only the audio-opened PCM endpoint, after its successful 16-byte format
+header and an actual PCM write, may trigger the repair; endpoint duplication,
+close, guest exec, reused descriptors and process-fork identity fail closed.
+At most once per 10 seconds on an enrolled PCM writer, compare effective Linux
+nice with its *already requested*, capped guest QoS. If it was demoted and
+permissions allow, restore only that policy. Never boost above the guest
+request or demote an already higher-priority thread; stop retrying after
+EPERM/EACCES on the same writer. Events 125–126 are optional readback, **not
+prerequisites** for the correction. Missing policy, /proc coverage or actual
+PCM delivery leaves audio causation unresolved; no audible success is claimed.
 
 Guest exec roles 7 (MTLCompilerService), 8 (AudioConverterHighCapacityService), and 9
 (audiomxd) supplement existing role values. Android truncated comm is a sampling hint,
