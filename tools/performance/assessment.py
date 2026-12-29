@@ -221,6 +221,9 @@ def _graphics(by, coverage, origin, playable):
                       and begin <= r[3] <= begin + 5 * SECONDS]
         host_id_rows = {r[8] for r in host_calls if r[8]}
         hostid = next(iter(host_id_rows)) if len(host_id_rows) == 1 else None
+        host_phases = {r[7] >> 32 for r in host_calls}
+        host_completed = bool((1 in host_phases and 2 in host_phases) or
+                              (3 in host_phases and 4 in host_phases))
         maps = [r for r in by[76] if hostid is not None and r[5] == hostid and
                 r[6] == swap and begin <= r[3] <= begin + 10 * SECONDS]
         mapping = _one(maps)
@@ -242,6 +245,7 @@ def _graphics(by, coverage, origin, playable):
         if 4 not in stages and 8 not in stages and 9 not in stages: missing.append("worker dequeue or drop")
         if not worker and 8 not in stages and 9 not in stages: missing.append("worker outcome")
         if hostid is None: missing.append("unique GPU-host client identity")
+        if not host_completed: missing.append("matched GPU host call entry and result")
         if mapping is None: missing.append("GPU host swap-to-display-sequence mapping")
         if not sure: missing.append("confirmed mapping to actual displayed swap (not merely nearby frame)")
         if not sent: missing.append("host frame send confirmation")
@@ -253,6 +257,7 @@ def _graphics(by, coverage, origin, playable):
             "android_generation": recv[5] if recv else None,
             "post_playable": begin >= playable if playable else None,
             "stages_seen": sorted(stages),
+            "gpu_host_call_phases": sorted(host_phases),
             "queue_delay_ms": _round_ns(_one([r for r in rows if (r[7] >> 32) == 3])[3],
                                         _one([r for r in rows if (r[7] >> 32) == 4])[3])
                                    if 3 in stages and 4 in stages and
