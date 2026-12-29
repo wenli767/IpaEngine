@@ -75,6 +75,12 @@ CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1
 (cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/libidroidpanel.so lib/arm64-v8a/libidroidrelay.so)
 # Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md): the GPU's
 # host, its library and the library's compile helper, programs named as libraries like
+# Embed the staging revision alongside app assets, for exact offline log provenance.
+if [ -s app/ipa-source-revision.txt ]; then
+  mkdir -p "$O/assets"
+  cp app/ipa-source-revision.txt "$O/assets/ipa-source-revision.txt"
+  (cd "$O" && zip -q base.apk assets/ipa-source-revision.txt)
+fi
 # ikernel, without their debug information; and iOS's side, the Metal bundle, as assets
 # the app puts into the root (app/src/.../Gpu.java).
 if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.bundle ] || [ -d build/gpu/bundle-mac/reims-graphics.bundle ]; }; then
