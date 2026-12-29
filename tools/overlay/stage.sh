@@ -23,6 +23,8 @@ mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
+# Embed the exact source revision in the APK and Share logs.
+git rev-parse HEAD > "$T/app/ipa-source-revision.txt"
 # Apply only the reviewed host-side v0.11 backport and its focused tests.
 # The original blob is pinned in overlay.lock; fail rather than fuzz a new base.
 for gpu_patch in idroid-3891 ipa-gpu-trial ipa-performance ipa-logging ipa-diagnostics ipa-gpu-memory ipa-experiment-status ipa-frame-chain; do
