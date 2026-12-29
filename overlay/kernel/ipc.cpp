@@ -1756,11 +1756,14 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
   if (sender == Sender::kKernel) {
     m->from_kernel = true;
   } else {
+    // The IPC send records one credential snapshot, not four repeated
+    // thread-local assumed-identity lookups under the process-shared lock.
+    const auto& sender_cred = proc::cred();
     m->sender_pid = g->tasks[g_task].pid;
-    m->sender_uid = proc::cred().euid;
-    m->sender_gid = proc::cred().egid;
-    m->sender_ruid = proc::cred().ruid;
-    m->sender_rgid = proc::cred().rgid;
+    m->sender_uid = sender_cred.euid;
+    m->sender_gid = sender_cred.egid;
+    m->sender_ruid = sender_cred.ruid;
+    m->sender_rgid = sender_cred.rgid;
     m->sender_asid = proc::asid();
     m->sender_auid = trap::audit_auid_of(m->sender_asid);
   }
