@@ -3,7 +3,7 @@ import io
 import json
 import unittest
 
-from report import MS, describe, read_session
+from report import MS, describe, read_session, valid_event
 
 
 class ReportTest(unittest.TestCase):
@@ -41,6 +41,13 @@ class ReportTest(unittest.TestCase):
         report = describe(read_session(io.BytesIO(wire)))
         self.assertIn("effective nice=-6", report)
         self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
+
+    def test_schema_three_event_partition_contract(self):
+        for partition, event in ((1, 125), (2, 126), (2, 127), (6, 111), (7, 93)):
+            self.assertTrue(valid_event(3, partition, event))
+        for partition, event in ((2, 125), (1, 126), (1, 127), (3, 126),
+                                 (0, 127), (7, 125), (2, 128)):
+            self.assertFalse(valid_event(3, partition, event))
 
     def test_old_schemas_still_reject_new_events(self):
         for schema, allowed in ((1, 99), (2, 121)):
