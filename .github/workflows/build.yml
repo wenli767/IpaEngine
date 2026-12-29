@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' || github.ref == 'refs/heads/work/v0.4-idroid-migration' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' || github.ref == 'refs/heads/work/v0.4-idroid-migration' || github.ref == 'refs/heads/work/v0.4.1-graphics-performance' }}
 
 permissions:
   contents: read
@@ -50,6 +50,10 @@ jobs:
           "$RUNNER_TEMP/read-ahead"
       - name: Verify scissor-hint patch is fail-closed
         run: python3 tools/overlay/test-fix-render-area.py
+      - name: Verify patched source from the pinned v0.13 GPU patch series
+        run: |
+          (cd out/tree && bash scripts/gpu-sources.sh reims-vgpu)
+          python3 tools/overlay/fix-render-area.py out/tree/work/src/reims-vgpu
       - name: Check bounded performance ring and report attribution
         run: |
           set -euo pipefail
