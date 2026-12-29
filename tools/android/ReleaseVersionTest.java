@@ -4,7 +4,7 @@ import java.io.IOException;
 public final class ReleaseVersionTest {
     static final String ASSET = "IpaEngine-v0.3.18.apk";
     static String line(long code) { return "IPAEngine-Release: versionCode=" + code + " asset=" + ASSET
-        + " sha256=" + "a".repeat(64); }
+        + " sha256=" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; }
     static void expectRejected(String s) throws Exception {
         try { ReleaseVersion.read(s, ASSET); throw new AssertionError(s); }
         catch (IOException expected) {}
