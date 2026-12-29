@@ -36,6 +36,7 @@ namespace idroid::isa_compat {
 namespace {
 
 bool g_fast_convert = false;
+bool g_native_jscvt = true;
 bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_sha3;
 std::atomic<bool> g_cntpct{false};
 bool g_pacga_stubs = true;
@@ -351,6 +352,10 @@ void init() {
   g_address_pac = !(hwcap & HWCAP_PACA);
   const char* fast = getenv("IPA_FAST_CONVERT");
   g_fast_convert = g_jscvt && fast && strcmp(fast, "1") == 0;
+  // The experimental full-speed shared-cache correction is enabled in
+  // normal boots but explicitly disabled by the established Safe Boot path.
+  const char* native = getenv("IPA_JSCVT_NATIVE");
+  g_native_jscvt = g_jscvt && (!native || strcmp(native, "0") != 0);
   const char* jit = getenv("IPA_JIT_PAUTH");
   g_jit_requested = jit && strcmp(jit, "1") == 0;
   g_jit_enabled = g_address_pac && g_jit_requested;
@@ -573,7 +578,7 @@ bool emulate(ucontext_t* uc) {
     if (isa_sample.started) performance::mark(98, m.pc, insn, 1);
     const uint64_t site = m.pc;
     const bool converted = jscvt(m, insn);
-    if (converted) loader::patch_jscvt(site, insn);
+    if (converted && g_native_jscvt) loader::patch_jscvt(site, insn);
     return converted;
   }
   // Before the feature flags: a host that has all of JSCVT, PAuth and RCpc still traps these.
@@ -609,7 +614,7 @@ bool emulate(ucontext_t* uc) {
   if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u) {
     const uint64_t site = m.pc;
     const bool converted = jscvt(m, insn);
-    if (converted) loader::patch_jscvt(site, insn);
+    if (converted && g_native_jscvt) loader::patch_jscvt(site, insn);
     return converted;
   }
   if (g_sha3 && (insn & 0xff000000u) == 0xce000000u)
