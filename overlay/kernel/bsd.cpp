@@ -70,6 +70,7 @@
 #include "lock.h"
 #include "memobj.h"
 #include "path.h"
+#include "pthread_reg_wire.h"
 #include "prealloc.h"
 #include "rlimit.h"
 #include "sandbox.h"
@@ -3989,10 +3990,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         // The previous 40/48 offsets made every default mutex fair-share
         // and sent thread stacks far from the main thread (upstream #4779).
         // XNU's default policy 0 is psynch first-fit, not ulock 0x100.
-        memcpy(data + 16, &main_qos, 8);
-        memcpy(data + 36, &hint, 8);   // packed stack_addr_hint
-        uint32_t policy = 0;          // XNU mutex first-fit
-        memcpy(data + 44, &policy, 4);
+        pthread_reg_wire::fill(data, main_qos, hint); // XNU mutex default is zero
         // An app's main thread draws its frames: the GPU's host gives it the frame's
         // performance hint (gpu.h).
         if (app) gpu::frame_thread();
