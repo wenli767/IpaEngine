@@ -20,8 +20,8 @@ REQUIRED = {
         "stats.begin_connection(connection)", "stats.finish_connection()",
         "stats.connection_sent +=", "stats.connection_disconnect +="],
     "overlay/kernel/iokit.cpp": [
-        "diagnostic_swap(swap, 1)", "diagnostic_swap(swap, 3)",
-        "diagnostic_swap(swap, 4)", "diagnostic_swap(swap, 6)",
+        "diagnostic_swap(swap, 1)", "diagnostic_swap(swap, 3,",
+        "diagnostic_swap(swap, 4,", "diagnostic_swap(swap, 6,",
         "diagnostic_swap_span(*swap, 11", "diagnostic_swap_span(*swap, 12",
         "diagnostic_swap_span(*swap, 13", "diagnostic_swap_span(*swap, 14"],
     "tools/overlay/frame-chain.py": [
