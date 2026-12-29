@@ -6,7 +6,7 @@ import json
 import unittest
 import zipfile
 
-from assessment import assess_session, human_assessment, read_export
+from assessment import assess_session, diagnose_observed_boundaries, human_assessment, read_export
 from report import read_session
 
 SEC = 1_000_000_000
@@ -121,6 +121,43 @@ class AssessmentTest(unittest.TestCase):
         result = assess_session(read_session(io.BytesIO(wire)), status)
         self.assertFalse(result["recorder"]["source"]["boot_join_verified"])
         self.assertIsNone(result["recorder"]["source"]["experiments"]["JIT PAuth optimization"]["activated"])
+
+    def test_most_delayed_joined_post_playable_stage_is_exposed_as_observation(self):
+        # A speed difference among matched post-playable frames is an observable
+        # stage comparison, not automatically a cause of scene-motion stutter.
+        frame = lambda key, total, queue: {
+            "swap_key": key, "joined": True, "post_playable": True,
+            "total_swapend_to_android_apply_ms": total,
+            "queue_delay_ms": queue, "host_round_trip_ms": 3.0,
+            "host_to_android_receive_ms": 2.0,
+            "android_receive_to_apply_ms": 3.0,
+        }
+        report = {"domains": {
+            "audio": {"connections": [], "first_late_stage": "unresolved"},
+            "gameplay": {"swaps": [frame(1, 12, 2), frame(2, 15, 4),
+                                  frame(3, 73, 62)], "first_late_stage": "unresolved"},
+            "loading": {"transactions": [], "loading_attempts": [],
+                        "first_late_stage": "unresolved"},
+        }}
+        diagnose_observed_boundaries(report)
+        actual = report["domains"]["gameplay"]["same_window_comparison"]
+        self.assertEqual(actual["largest_observed_stage_excess"], "guest swap queue")
+        self.assertEqual(actual["stage_excess_ms"], 60.0)
+        self.assertFalse(actual["same_game_scene_verified"])
+
+    def test_audio_observed_relay_loss_is_distinguished_from_opaque_upstream(self):
+        report = {"domains": {
+            "audio": {"connections": [{"identities_joined": True,
+                                        "relay_discard_verified_bytes": 6400}],
+                      "first_late_stage": "unresolved"},
+            "gameplay": {"swaps": [], "first_late_stage": "unresolved"},
+            "loading": {"transactions": [], "loading_attempts": [],
+                        "first_late_stage": "unresolved"},
+        }}
+        diagnose_observed_boundaries(report)
+        msg = report["domains"]["audio"]["first_late_stage"]
+        self.assertIn("6400 PCM bytes", msg)
+        self.assertIn("not proof of its initial cause", msg)
 
     def test_one_zip_yields_json_and_human_report(self):
         wire, status = self.fixture()
