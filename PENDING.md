@@ -6,6 +6,8 @@
 
 **Keyboard finding:** owner used **Standard** iOS keyboard successfully; comparison of original v0.3.0 and v0.3.1 shows no distinct active standard-keyboard repair when number-pad/speech/trace options are off. Do not misidentify the HID number pad as the fix or invent a keyboard toggle. Preserve/test default keyboard behavior while removing unused alternatives; only offer a switch if a real independently testable standard-keyboard behavior change is found. Plan includes separate gate to fix missing exported diagnostics 126/127 and retain event 125.
 
+**Plan refined (December 29):** Ordinary recovery is manual: turn a failed performance experiment OFF in Settings, restart iOS, retest. ON means use that optimization or report/stop explicitly on failure; never silently run the original path after an attempted failed optimization. Unexercised paths show Not activated. Original IPAEngine v0.3.0 already provided Safe Boot; **preserve it unchanged**, without any new Safe Boot UI, auto-retry or recovery architecture. No runtime implementation or APK.
+
 **Next action:** Owner to review/authorize implementation. No release/tag/forced reinstall.
 
 ## v0.4.1 integrated candidate — December 29, 2026
