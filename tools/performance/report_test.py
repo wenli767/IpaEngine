@@ -28,8 +28,8 @@ class ReportTest(unittest.TestCase):
             [1, 3, 122, 2020000, 2020000, 643, 12567, 375, 0],
             [2, 2, 126, 2100000, 2100000, 643, 12567, 8208, 1],
             [2, 3, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
-            # A future unknown event must still be flagged, not silently accepted.
-            [2, 4, 135, 2300000, 2300000, 269, 0, 0, 0],
+             # A future unknown event must still be flagged, not silently accepted.
+            [2, 4, 137, 2300000, 2300000, 269, 0, 0, 0],
         ]
         rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
         wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
@@ -46,11 +46,11 @@ class ReportTest(unittest.TestCase):
         for partition, event in ((1, 125), (2, 126), (2, 127), (6, 111), (7, 93)):
             self.assertTrue(valid_event(3, partition, event))
         for partition, event in ((2, 125), (1, 126), (1, 127), (3, 126),
-                                 (0, 127), (7, 125), (2, 135)):
+                                 (0, 127), (7, 125), (2, 137), (3, 77)):
             self.assertFalse(valid_event(3, partition, event))
 
     def test_schema_three_causal_chain_events(self):
-        for kind in range(128, 135):
+        for kind in range(128, 137):
             self.assertTrue(valid_event(3, 2, kind))
             self.assertFalse(valid_event(3, 1, kind))
         report = self.summarize([
@@ -72,6 +72,13 @@ class ReportTest(unittest.TestCase):
         self.assertIn("1 reached enqueue/dequeue/worker-end", report)
         self.assertIn("1 have request, service reply enqueue and selected-client receive", report)
         self.assertIn("2.00 ms on port-generation", report)
+
+    def test_gpu_swap_to_android_mapping_schema(self):
+        self.assertTrue(valid_event(3, 3, 75))
+        self.assertTrue(valid_event(3, 3, 76))
+        self.assertFalse(valid_event(3, 3, 77))
+        self.assertTrue(valid_event(3, 2, 135))
+        self.assertTrue(valid_event(3, 2, 136))
 
     def test_old_schemas_still_reject_new_events(self):
         for schema, allowed in ((1, 99), (2, 121)):
