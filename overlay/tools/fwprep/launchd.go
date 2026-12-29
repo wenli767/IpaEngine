@@ -617,6 +617,24 @@ func pruneLaunchdCache(root string) error {
 	if os.IsNotExist(cacheErr) && os.IsNotExist(origErr) {
 		return nil
 	}
+	if cacheErr == nil && !isWatch(root) {
+		live, err := os.ReadFile(cachePath)
+		if err != nil {
+			return err
+		}
+		var liveDoc map[string]any
+		if _, err := plist.Unmarshal(live, &liveDoc); err == nil {
+			if jobs, ok := liveDoc["LaunchDaemons"].(map[string]any); ok {
+				// Validate without writing; actual retirement is performed in the final cache.
+				if _, err := retireUnifiedJob(jobs); err != nil {
+					return err
+				}
+			}
+		}
+		// A damaged live table remains subject to the upstream recovery checks below:
+		// only a validated original may replace it. Do not block that recovery path.
+
+	}
 	var raw []byte
 	var doc map[string]any
 	stamp, stampErr := os.ReadFile(stampPath)
@@ -683,6 +701,9 @@ func pruneLaunchdCache(root string) error {
 	// iDroid's own jobs go into the same write: a cache made again from .orig never stands
 	// without them, whatever happens after this. (They are built for the phone's system.)
 	if lds, ok := doc["LaunchDaemons"].(map[string]any); ok && !watch {
+		if _, err := retireUnifiedJob(lds); err != nil {
+			return err
+		}
 		ownJobs(root, lds)
 	}
 
@@ -693,11 +714,7 @@ func pruneLaunchdCache(root string) error {
 	if err := writeLaunchdCache(cachePath, out); err != nil {
 		return err
 	}
-	if !watch {
-		if st, err := os.Stat(cachePath); err == nil {
-			_ = writeFileAtomic(filepath.Join(xpcDir, ".launchd.own"), []byte(ownJobsStamp(root, st)))
-		}
-	}
+	// ensureOwnJobs verifies the final cache before writing the own-jobs stamp.
 	return writeFileAtomic(stampPath, []byte(wantStamp))
 }
 
@@ -918,11 +935,43 @@ func pruneLaunchdDocWith(doc map[string]any, watch, appCryptex bool) {
 }
 
 // GuestFiles installs the bundled daemons in /usr/libexec before launchd starts.
+const unifiedJobKey = "/System/Library/LaunchDaemons/dev.idroid.daemon.plist"
 const installerJobKey = "/System/Library/LaunchDaemons/dev.idroid.installd.plist"
 const dnsJobKey = "/System/Library/LaunchDaemons/dev.idroid.dns.plist"
 const locationJobKey = "/System/Library/LaunchDaemons/dev.idroid.location.plist"
 const appLaunchJobKey = "/System/Library/LaunchDaemons/dev.ipa.launch.plist"
 const mdnsJobKey = "/System/Library/LaunchDaemons/com.apple.mDNSResponder.plist"
+
+// retireUnifiedJob reconciles a root previously started with the v0.13
+// consolidated daemon. The old v0.11 installer/DNS jobs are added by
+// ownJobs immediately afterward. Reject any unexpected occupant of this
+// reserved key rather than deleting a foreign launchd definition.
+func retireUnifiedJob(lds map[string]any) (bool, error) {
+	for key, raw := range lds {
+		if key == unifiedJobKey {
+			continue
+		}
+		job, ok := raw.(map[string]any)
+		if ok && job["Label"] == "dev.idroid.daemon" {
+			return false, fmt.Errorf("conflicting unified idroid daemon job at %s", key)
+		}
+	}
+	entry, exists := lds[unifiedJobKey]
+	if !exists {
+		return false, nil
+	}
+	job, ok := entry.(map[string]any)
+	if !ok {
+		return false, fmt.Errorf("unrecognized unified idroid daemon job at %s", unifiedJobKey)
+	}
+	label, _ := job["Label"].(string)
+	args, ok := job["ProgramArguments"].([]any)
+	if !ok || len(args) != 1 || args[0] != "/usr/libexec/idroid-daemon" || label != "dev.idroid.daemon" {
+		return false, fmt.Errorf("unrecognized unified idroid daemon job at %s", unifiedJobKey)
+	}
+	delete(lds, unifiedJobKey)
+	return true, nil
+}
 
 func installerJob() map[string]any {
 	return map[string]any{
@@ -960,7 +1009,7 @@ func appLaunchJob() map[string]any {
 }
 
 // Bump whenever installerJob, locationJob, appLaunchJob, or the DNS job definition changes.
-const ownJobsStampVersion = "own-v1"
+const ownJobsStampVersion = "own-v3-v013-reverse"
 
 func ownJobsStamp(root string, st os.FileInfo) string {
 	_, dnsErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
@@ -1008,7 +1057,12 @@ func ensureOwnJobs(root string) error {
 	if !ok {
 		return fmt.Errorf("launchd.plist has no LaunchDaemons")
 	}
-	if ownJobs(root, lds) {
+	retired, err := retireUnifiedJob(lds)
+	if err != nil {
+		return err
+	}
+	updated := ownJobs(root, lds)
+	if retired || updated {
 		out, err := plist.Marshal(doc, plist.BinaryFormat)
 		if err != nil {
 			return fmt.Errorf("marshal launchd.plist: %w", err)
@@ -1020,8 +1074,20 @@ func ensureOwnJobs(root string) error {
 			wantStamp = ownJobsStamp(root, st)
 		}
 	}
-	_ = writeFileAtomic(ownStampPath, []byte(wantStamp))
-	return nil
+	jobs, ok := binaryLaunchdJobs(cachePath)
+	if !ok {
+		return fmt.Errorf("cannot verify migrated launchd cache")
+	}
+	if changed, err := retireUnifiedJob(jobs); err != nil || changed {
+		return fmt.Errorf("unified daemon remains after migration: %v", err)
+	}
+	if !reflect.DeepEqual(jobs[installerJobKey], installerJob()) {
+		return fmt.Errorf("legacy installer job missing after migration")
+	}
+	if ownJobs(root, jobs) {
+		return fmt.Errorf("legacy daemon jobs not reconciled after migration")
+	}
+	return writeFileAtomic(ownStampPath, []byte(wantStamp))
 }
 
 // ownJobs puts iDroid's jobs into a cache's LaunchDaemons: the installer always, the DNS

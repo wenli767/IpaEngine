@@ -1,0 +1,5 @@
+# IPAEngine v0.3.18 implementation handoff
+
+**Development checkpoint only — not installable / not released.** Clean source branch `work/v0.3.18-clean` starts at original upstream `70960304e824a29070440e5e31af3fe80ae77698`; iDroid stays pinned to `4dd8a9ade0fcb81839612122e55c1730877cf5cc`. Follow [approved plan](docs/v0.3.18-experiment-controls-plan.md) and current charter. This checkpoint implements the first checked guest-preparation and versionCode updater work; no feature ports or finished experiment settings yet. Pinned overlay staging, firmware tests excluding Sileo and environment-blocked TestFirmwareFD, and pure JVM release metadata/order tests passed locally. Android runtime/build and migration of an actual S20 root remain unverified. Do not build a signed testing APK or publish a release from this incomplete checkpoint.
+
+**Next:** finish migration fixtures and verify preparation paths, then selectively port approved features, implement boot-scoped status and controls, remove abandoned input alternatives, and satisfy all gates A–D before release. Actual S20 validation remains Gate E.

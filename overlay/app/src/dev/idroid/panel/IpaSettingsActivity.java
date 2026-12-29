@@ -98,6 +98,7 @@ public final class IpaSettingsActivity extends Activity {
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
+        if (GuestPrepOutcome.failed(this)) ui.text(body, GuestPrepOutcome.summary(this), 13, ui.error, ui.dp(12));
         ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 
         g = ui.card(body, getString(R.string.ipa_settings_about));

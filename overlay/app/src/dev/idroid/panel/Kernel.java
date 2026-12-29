@@ -209,10 +209,15 @@ final class Kernel {
         }
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
+        java.util.concurrent.atomic.AtomicReference<Exception> prepFailure = new java.util.concurrent.atomic.AtomicReference<>();
         Runnable guestPrep = () -> {
-            GuestFiles.install(c, root, camera, sileoSetting, islandFill);
-            syncAppliedSerial(home, bootSerial);
-            if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
+            try {
+                GuestFiles.install(c, root, camera, sileoSetting, islandFill);
+                syncAppliedSerial(home, bootSerial);
+                if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
+            } catch (IOException | RuntimeException e) {
+                prepFailure.set(e);
+            }
         };
         java.util.List<String> gpu;
         if (safe) {
@@ -228,6 +233,15 @@ final class Kernel {
                 awaitPrep.run();
             }
         }
+        if (prepFailure.get() != null) {
+            synchronized (boot) { boot.failed = true; }
+            // No guest was launched. Stop only this app's startup helpers and preserve the root.
+            GuestPrepOutcome.record(c, false);
+            Log.e(TAG, "Required guest preparation failed; guest boot blocked", prepFailure.get());
+            shutdown();
+            return State.FAILED;
+        }
+        GuestPrepOutcome.record(c, true);
         boolean sileo = sileoSetting && SileoBootstrap.isInstalled(root);
         boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + device.model, false);
         if (sileo && !extra.contains("--sileo")) cmd.add("--sileo");

@@ -27,7 +27,7 @@ import java.util.Locale;
 
 /**
  * New versions of the app: the project's latest release on GitHub (drafts and pre-releases
- * are not "latest"), compared with this one's version name. At a start (onLaunch) a newer one
+ * are not "latest"), compared with this one's Android versionCode. At a start (onLaunch) a newer one
  * is offered in a dialog, unless the user put it off (a day) or skipped it; the settings'
  * check (SettingsActivity) offers it always. The download is the release's APK, in the
  * browser: Android installs it over this one (same signing key).
@@ -62,14 +62,16 @@ final class UpdateCheck {
     static final class Release {
         final String version, name, notes, download, page;
         final boolean beta;
+        final long versionCode;
 
-        Release(String version, String name, String notes, String download, String page, boolean beta) {
+        Release(String version, String name, String notes, String download, String page, boolean beta, long versionCode) {
             this.version = version;
             this.name = name;
             this.notes = notes;
             this.download = download;
             this.page = page;
             this.beta = beta;
+            this.versionCode = versionCode;
         }
     }
 
@@ -92,9 +94,9 @@ final class UpdateCheck {
         check(app, (newer, error) -> {
             if (newer == null) return;
             SharedPreferences p = prefs(app);
-            if (newer.version.equals(p.getString(SKIPPED, null))) return;
+            if (Long.toString(newer.versionCode).equals(p.getString(SKIPPED, null))) return;
             // "Later" puts off that version, and a beta build any beta build: there is a new one at every change.
-            boolean putOff = newer.beta || newer.version.equals(p.getString(LATER, null));
+            boolean putOff = newer.beta || Long.toString(newer.versionCode).equals(p.getString(LATER, null));
             if (putOff && System.currentTimeMillis() < p.getLong(LATER_UNTIL, 0)) return;
             pending = newer;
             showPending();
@@ -119,6 +121,7 @@ final class UpdateCheck {
     /** Asks GitHub on a thread of its own; the answer comes on the main thread. */
     static void check(Context c, Result result) {
         final String current = currentVersion(c);
+        final long currentCode = installedVersionCode(c);
         final boolean chinese = AppLanguage.locale(c).getLanguage().equals("zh");
         final boolean beta = beta(c);
         Handler main = new Handler(Looper.getMainLooper());
@@ -127,13 +130,13 @@ final class UpdateCheck {
             String error = null;
             boolean ofApi = false;
             try {
-                newer = site(c, current, chinese, beta);
+                newer = site(c, current, currentCode, chinese, beta);
             } catch (IOException | RuntimeException e) {
                 // Not read, or not there: the API then, where the count of answers to an address may be used up.
                 ofApi = true;
                 android.util.Log.w("iDroid", "update check: the site's answer is not read (" + e + "); the API is asked");
                 try {
-                    newer = api(current, chinese, beta);
+                    newer = api(current, currentCode, chinese, beta);
                 } catch (Limited x) {
                     error = c.getString(R.string.update_rate_limited);
                 } catch (Exception x) {
@@ -157,55 +160,34 @@ final class UpdateCheck {
      * for it changes with every build, and a 304 says it is the one read before, of which what
      * was kept serves.
      */
-    private static Release site(Context c, String current, boolean chinese, boolean beta) throws IOException {
+    private static Release site(Context c, String current, long currentCode, boolean chinese, boolean beta) throws IOException {
         String tag = UpdateSite.tagOf(redirect(UpdateSite.latest(), current));
-        String version = UpdateSite.versionOfTag(tag);
-        if (version == null || version.isEmpty()) throw new IOException("the latest release is not named");
-        Release newer = null;
-        if (compare(version, current) > 0) {
-            Cached cached = kept(c, tag);
-            UpdateFeed.Entry e = cached == null ? null : cached.entry;
-            if (e == null) {  // a new release: what the feed says of it is read once
-                FeedAnswer answer = feed(c, null, current);
-                e = answer == null ? null : answer.feed.of(tag);
-                if (e != null) keep(c, tag, e, answer.etag);
-            }
-            newer = release(version, e == null ? "" : UpdateFeed.notes(e.html, chinese), tag, false, current);
-        }
+        if (tag == null || tag.isEmpty()) throw new IOException("the latest release is not named");
+        FeedAnswer answer = feed(c, null, current);
+        if (answer == null) throw new IOException("release metadata unavailable");
+        UpdateFeed.Entry normal = answer.feed.of(tag);
+        if (normal == null) throw new IOException("release metadata unavailable");
+        Release candidate = feedRelease(tag, normal, chinese, false);
+        Release newer = ReleaseVersion.isNewer(candidate.versionCode, currentCode) ? candidate : null;
         if (beta) {
-            // The ETag is read from the file before the request, not from preferences after it:
-            // what the request asks about is the entry that file holds.
-            Cached before = kept(c, BETA_TAG);
-            FeedAnswer answer = feed(c, before == null ? null : before.etag, current);  // again: a new build is a changed feed
-            UpdateFeed.Entry e = answer != null ? answer.feed.of(BETA_TAG) : before == null ? null : before.entry;
-            if (answer == null && e == null) {  // said to be as read before, of which nothing was kept
-                answer = feed(c, null, current);
-                e = answer == null ? null : answer.feed.of(BETA_TAG);
+            UpdateFeed.Entry e = answer.feed.of(BETA_TAG);
+            if (e != null) {
+                Release build = feedRelease(BETA_TAG, e, chinese, true);
+                if (ReleaseVersion.isNewer(build.versionCode, currentCode)
+                        && (newer == null || build.versionCode > newer.versionCode)) newer = build;
             }
-            if (answer != null && e != null) keep(c, BETA_TAG, e, answer.etag);
-            Release build = e == null ? null : build(e, current, chinese);
-            if (build != null && compareBuild(build.version, current) > 0
-                    && (newer == null || compareBuild(build.version, newer.version) > 0)) newer = build;
         }
-        // Only for the one offered: a HEAD of its APK, or its page where the file is not there.
-        if (newer != null) {
-            String apk = newer.download;
-            if (apk.endsWith(".apk") && !exists(apk, current)) newer = new Release(newer.version, newer.name, newer.notes, newer.page, newer.page, newer.beta);
-        }
+        if (newer != null && !exists(newer.download, current))
+            throw new IOException("verified release APK unavailable");
         return newer;
     }
 
-    /** A pre-release build as the feed's entry of it says: its version is the last word of its title. */
-    private static Release build(UpdateFeed.Entry e, String current, boolean chinese) throws IOException {
-        String version = UpdateSite.versionOfTitle(e.title);
-        if (version.isEmpty() || !Character.isDigit(version.charAt(0)))
-            throw new IOException("beta without a version: " + e.title);
-        return release(version, UpdateFeed.notes(e.html, chinese), BETA_TAG, true, current);
-    }
-
-    /** A release of a tag as the site gives it: the APK by the name the workflow gives it, in the browser as before. */
-    private static Release release(String version, String notes, String tag, boolean beta, String current) {
-        return new Release(version, "iDroid " + version, notes, UpdateSite.asset(tag), UpdateSite.page(tag), beta);
+    private static Release feedRelease(String tag, UpdateFeed.Entry e, boolean chinese, boolean beta) throws IOException {
+        String version = beta ? UpdateSite.versionOfTitle(e.title) : UpdateSite.versionOfTag(tag);
+        String asset = ReleaseVersion.assetName(tag);
+        long versionCode = ReleaseVersion.read(UpdateFeed.notes(e.html, false), asset);
+        return new Release(version, "IPAEngine " + version, UpdateFeed.notes(e.html, chinese),
+                UpdateSite.asset(tag), UpdateSite.page(tag), beta, versionCode);
     }
 
     /** Whether the address has the file (a HEAD, not the file). */
@@ -323,27 +305,18 @@ final class UpdateCheck {
     }
 
     /** What the API says of the releases asked for, where the site's answer was not read: the newer, or null where this is the latest. */
-    private static Release api(String current, boolean chinese, boolean beta) throws Exception {
-        if (!beta) {
-            Release latest = fetch("latest", false, current, chinese);
-            return compare(latest.version, current) > 0 ? latest : null;
-        }
-        // Either one is enough to answer: the beta may not be there, or the release may not be
-        // yet. Where both are newer, the beta build only if it is the later.
-        Release newer = null;
-        Exception failure = null;
-        int answered = 0;
-        for (boolean b : new boolean[] {false, true}) {
+    private static Release api(String current, long currentCode, boolean chinese, boolean beta) throws Exception {
+        Release latest = fetch("latest", false, current, chinese);
+        Release newer = ReleaseVersion.isNewer(latest.versionCode, currentCode) ? latest : null;
+        if (beta) {
             try {
-                Release r = fetch(b ? "tags/" + BETA_TAG : "latest", b, current, chinese);
-                answered++;
-                if (compareBuild(r.version, current) > 0 && (newer == null || compareBuild(r.version, newer.version) > 0))
-                    newer = r;
-            } catch (Exception e) {
-                if (failure == null) failure = e;
+                Release build = fetch("tags/" + BETA_TAG, true, current, chinese);
+                if (ReleaseVersion.isNewer(build.versionCode, currentCode)
+                        && (newer == null || build.versionCode > newer.versionCode)) newer = build;
+            } catch (IOException ignored) {
+                // A missing or unverified beta cannot hide a verified normal release.
             }
         }
-        if (answered == 0 && failure != null) throw failure;
         return newer;
     }
 
@@ -382,7 +355,7 @@ final class UpdateCheck {
             b.setOnCancelListener(d -> pending = null);
             b.setNegativeButton(R.string.update_later, (d, w) -> {
                 pending = null;
-                prefs(a).edit().putString(LATER, r.version).putLong(LATER_UNTIL, System.currentTimeMillis() + LATER_FOR).apply();
+                prefs(a).edit().putString(LATER, Long.toString(r.versionCode)).putLong(LATER_UNTIL, System.currentTimeMillis() + LATER_FOR).apply();
             });
             if (r.beta) {
                 b.setNeutralButton(R.string.update_page, (d, w) -> {
@@ -392,7 +365,7 @@ final class UpdateCheck {
             } else {
                 b.setNeutralButton(R.string.update_skip, (d, w) -> {
                     pending = null;
-                    prefs(a).edit().putString(SKIPPED, r.version).apply();
+                    prefs(a).edit().putString(SKIPPED, Long.toString(r.versionCode)).apply();
                 });
             }
         } else {
@@ -401,6 +374,16 @@ final class UpdateCheck {
             b.setNeutralButton(R.string.update_page, (d, w) -> open(a, r.page));
         }
         b.show();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long installedVersionCode(Context c) {
+        try {
+            android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            return android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return -1;
+        }
     }
 
     static String currentVersion(Context c) {
@@ -441,21 +424,24 @@ final class UpdateCheck {
             JSONObject j = new JSONObject(read(h.getInputStream()));
             String tag = j.getString("tag_name");
             String page = j.optString("html_url", "https://github.com/" + REPO + "/releases/latest");
-            String download = page;
+            String expected = ReleaseVersion.assetName(tag);
+            String download = null;
+            long versionCode = ReleaseVersion.read(j.optString("body", ""), expected);
             JSONArray assets = j.optJSONArray("assets");
             for (int i = 0; assets != null && i < assets.length(); i++) {
                 JSONObject asset = assets.getJSONObject(i);
-                if (asset.optString("name").toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                    download = asset.optString("browser_download_url", page);
-                    break;
+                if (expected.equals(asset.optString("name"))) {
+                    if (download != null) throw new IOException("duplicate release APK");
+                    download = asset.optString("browser_download_url");
                 }
             }
+            if (!UpdateSite.asset(tag).equals(download)) throw new IOException("release APK does not match metadata");
             String name = j.optString("name", tag);
             String version = beta ? lastWord(name) : tag;
             if (version.startsWith("v") || version.startsWith("V")) version = version.substring(1);
             if (beta && (version.isEmpty() || !Character.isDigit(version.charAt(0))))
                 throw new java.io.IOException("beta without a version: " + name);
-            return new Release(version, name, notes(j.optString("body", ""), chinese), download, page, beta);
+            return new Release(version, name, notes(j.optString("body", ""), chinese), download, page, beta, versionCode);
         } finally {
             h.disconnect();
         }
