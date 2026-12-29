@@ -99,6 +99,61 @@ void qos_nice_init() {
          static_cast<long>(rl.rlim_cur), base);
 }
 
+// The only automatic policy repair caller is the exact enrolled PCM writer.
+// It may restore a requested QoS boost that Android later dropped, but never
+// grant more priority than the existing capped guest policy permits. The
+// optional diagnostic samples policy at most once every ten seconds.
+uint32_t current_qos_state() {
+  ThreadHost* th = self_thread();
+  if (!th) return t_qos_state;
+  if (__atomic_exchange_n(&th->nice_lock, 1, __ATOMIC_ACQUIRE)) return UINT32_MAX;
+  const uint32_t state = th->qos_policy_state;
+  __atomic_store_n(&th->nice_lock, 0, __ATOMIC_RELEASE);
+  return state;
+}
+
+// Status: 0 no guest boost requested, 1 matches or better, 2 corrected,
+// 3 permission denied, 4 unavailable/unknown, 5 other host rejection.
+// Never retries on a thread that has already received EPERM or EACCES.
+int reconcile_pcm_writer_nice() {
+  static thread_local bool forbidden = false;
+  if (!g_nice_usable) return 4;
+  ThreadHost* th = self_thread();
+  if (!th) return 4;
+  if (__atomic_exchange_n(&th->nice_lock, 1, __ATOMIC_ACQUIRE)) return 4;
+  const uint32_t state = th->qos_policy_state;
+  const int desired = qos_nice::target_nice(
+      g_base_nice, g_min_nice, qos_nice::effective_nice_delta(state));
+  if (desired >= g_base_nice) {
+    __atomic_store_n(&th->nice_lock, 0, __ATOMIC_RELEASE);
+    return 0;
+  }
+  const int saved = errno;
+  errno = 0;
+  const int actual = getpriority(PRIO_PROCESS, 0);
+  const int read_error = errno;
+  int outcome = 4;
+  if (actual == -1 && read_error) {
+    outcome = 4;
+  } else if (actual <= desired) {
+    // Never demote a thread which already has the required priority.
+    outcome = 1;
+  } else if (forbidden) {
+    outcome = 3;
+  } else if (setpriority(PRIO_PROCESS, static_cast<id_t>(self_tid()), desired) == 0) {
+    __atomic_store_n(&th->nice_delta, desired - g_base_nice, __ATOMIC_RELAXED);
+    outcome = 2;
+  } else if (errno == EACCES || errno == EPERM) {
+    forbidden = true;
+    outcome = 3;
+  } else {
+    outcome = 5;
+  }
+  errno = saved;
+  __atomic_store_n(&th->nice_lock, 0, __ATOMIC_RELEASE);
+  return outcome;
+}
+
 void qos_nice_reset_self(uint32_t initial_qos) {
   t_nice = INT32_MIN;
   t_qos_state = qos_nice::pack_state(initial_qos, false, false);
