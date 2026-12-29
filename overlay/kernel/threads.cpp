@@ -158,7 +158,8 @@ int reconcile_pcm_writer_nice() {
   errno = saved;
   __atomic_store_n(&th->nice_lock, 0, __ATOMIC_RELEASE);
   if (outcome == 2) ipa_experiment::mark(4,3);
-  else if (outcome == 3 || outcome == 5) ipa_experiment::mark(4,5);
+  else if (outcome == 3) ipa_experiment::mark(4,5|ipa_experiment::kPriorityDenied);
+  else if(outcome == 5) ipa_experiment::mark(4,5|ipa_experiment::kPriorityOther);
   return outcome;
 }
 

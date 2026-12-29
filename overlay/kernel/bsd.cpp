@@ -89,6 +89,12 @@
 
 namespace idroid { extern char g_exe_path[1024]; }
 namespace idroid::trap {
+static uint64_t advice_status(int error) {
+  if (!error) return 3;
+  if (error == ENOSYS || error == EOPNOTSUPP || error == EINVAL || error == ENOMEM) return 8;
+  return 5 | ipa_experiment::kAdviceRejected;
+}
+
 
 Sys sysctl(Ctx& c, const uint64_t* a);
 Sys sysctlbyname(Ctx& c, const uint64_t* a);
@@ -1494,17 +1500,17 @@ Sys do_fcntl(const uint64_t* a) {
           if (copy_in(&hint, arg, sizeof hint) && hint.offset >= 0 && hint.count > 0) {
             const off_t count = static_cast<off_t>(std::min<uint64_t>(
                 static_cast<uint64_t>(hint.count), io_advice::kMaxReadAhead));
-            ipa_experiment::mark(7, posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED)==0 ? 3 : 5);
+            ipa_experiment::mark(7, advice_status(posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED)));
           }
         } else if (cmd == 101 && arg) { // Darwin F_SPECULATIVE_READ
           struct { uint32_t flags, reserved; int64_t offset, length; } hint{};
           if (copy_in(&hint, arg, sizeof hint) && hint.offset >= 0 && hint.length > 0) {
             const off_t count = static_cast<off_t>(std::min<uint64_t>(
                 static_cast<uint64_t>(hint.length), io_advice::kMaxReadAhead));
-            ipa_experiment::mark(7, posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED)==0 ? 3 : 5);
+            ipa_experiment::mark(7, advice_status(posix_fadvise(fd, static_cast<off_t>(hint.offset), count, POSIX_FADV_WILLNEED)));
           }
         } else if (cmd == 45) { // Darwin F_RDAHEAD
-          ipa_experiment::mark(7, posix_fadvise(fd, 0, 0, arg ? POSIX_FADV_NORMAL : POSIX_FADV_RANDOM)==0 ? 3 : 5);
+          ipa_experiment::mark(7, advice_status(posix_fadvise(fd, 0, 0, arg ? POSIX_FADV_NORMAL : POSIX_FADV_RANDOM)));
         }
       }
       return Sys::ok();
@@ -3552,10 +3558,12 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
                                vm::guest_hi(), &begin, &bytes)) {
           if (advice == MADV_WILLNEED) {
             io_advice::willneed(begin, bytes, [](uint64_t ptr, uint64_t size) {
-              ipa_experiment::mark(7, madvise(reinterpret_cast<void*>(ptr), size, MADV_WILLNEED)==0 ? 3 : (errno==ENOMEM ? 8 : 5));
+              int result=madvise(reinterpret_cast<void*>(ptr), size, MADV_WILLNEED);
+              ipa_experiment::mark(7, advice_status(result==0?0:errno));
             });
           } else {
-            (void)madvise(reinterpret_cast<void*>(begin), bytes, advice);
+            int result=madvise(reinterpret_cast<void*>(begin), bytes, advice);
+            ipa_experiment::mark(7,advice_status(result==0?0:errno));
           }
         }
       }

@@ -989,9 +989,9 @@ void patch_jscvt(uint64_t site, uint32_t insn) {
       continue;
     // Publish a complete instruction stream before rewriting the original
     // instruction. The release counter also bounds valid fallback metadata.
-    if (!vm::write_code(at, stub, bytes, true)) { ipa_experiment::mark(3,4); return; }
+    if (!vm::write_code(at, stub, bytes, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteStub); return; }
     r.used.store(used + bytes, std::memory_order_release);
-    if (!vm::write_code(site, &branch, 4, true)) { ipa_experiment::mark(3,4); return; }
+    if (!vm::write_code(site, &branch, 4, true)) { ipa_experiment::mark(3,4|ipa_experiment::kWriteSite); return; }
     ++g_jscvt_sites;
     ipa_experiment::mark(3,3);
     if ((g_jscvt_sites & (g_jscvt_sites - 1)) == 0) {
@@ -1002,7 +1002,7 @@ void patch_jscvt(uint64_t site, uint32_t insn) {
     }
     return;
   }
-  ipa_experiment::mark(3,4);
+  ipa_experiment::mark(3,4|ipa_experiment::kNoIsland);
 }
 
 // A native stub returns here only for unsupported FPCR modes or trapping

@@ -215,11 +215,15 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
+          NAME=IpaEngine-v0.3.18
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
           (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
           cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
+          CODE=$((103115 + GITHUB_RUN_NUMBER))
+          SHA=$(sha256sum "dist/$NAME.apk" | cut -d' ' -f1)
+          printf 'Experimental / for testing; S20 runtime behavior not yet verified\n\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" > dist/release-notes.txt
+          unzip -tq "dist/$NAME.apk"
           printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7

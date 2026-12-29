@@ -18,6 +18,9 @@ inline void init() {
     if(m!=MAP_FAILED) status=static_cast<uint64_t*>(m);
 }
 inline bool enabled(const char* name) {const char* v=getenv(name);return v && !strcmp(v,"1");}
+// Bit flags are monotonic; upper bits record stable failure categories.
+inline constexpr uint64_t kNoIsland=1ull<<8, kWriteStub=1ull<<9, kWriteSite=1ull<<10,
+ kPriorityDenied=1ull<<11, kPriorityOther=1ull<<12, kAdviceRejected=1ull<<13;
 inline void mark(unsigned id,uint64_t bits) {
     if(status && id<8) __atomic_fetch_or(status+id,bits,__ATOMIC_RELAXED);
 }

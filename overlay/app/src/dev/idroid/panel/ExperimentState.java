@@ -23,6 +23,15 @@ final class ExperimentState {
             "Native FJCVTZS replacement", "PCM writer QoS repair", "Empty IPC batch fast path",
             "IPC sender credential snapshot", "Bounded readahead"};
     static final String[] VERSIONS = {"v0.3.4", "v0.3.11–13", "v0.3.14", "v0.4.1", "v0.4.1", "v0.4.1", "v0.4.1", "v0.4.1"};
+    static synchronized boolean migrate(Context c) {
+        SharedPreferences controls=c.getSharedPreferences("experiment_controls",0);
+        if (controls.getInt("schema",0)==1) return true;
+        // No persisted build marker reliably identifies old automatic v0.4.1 behavior.
+        // Preserve explicit settings; ambiguous automatic features remain off.
+        if (!c.getSharedPreferences("keyboard_options",0).edit().putInt("mode",0).remove("trace").commit()) return false;
+        if (!c.getSharedPreferences("runtime_logging",0).edit().remove("enabled").commit()) return false;
+        return controls.edit().putInt("schema",1).putString("default_reason","No verified legacy build marker; unproven automatic optimizations default off").commit();
+    }
     static boolean selected(Context c, int i) {
         switch (i) {
             case 0: return Gpu.trialEnabled(c);
@@ -44,13 +53,15 @@ final class ExperimentState {
     static boolean pending(Context c) {
         if (boot(c).isEmpty()) return false;
         if (preloadApplied(c)!=LazyStore.preload(c)) return true;
+        if (prefs(c).getBoolean("recorder.applied",false)!=PerformanceCapture.selected(c)) return true;
         for(int i=0;i<KEYS.length;i++) if(applied(c,i)!=selected(c,i)) return true;
         return false;
     }
     static synchronized boolean begin(Context c) {
+        if (!migrate(c)) return false;
         boolean on = LazyStore.preload(c);
         SharedPreferences.Editor editor = prefs(c).edit().clear().putString("boot", UUID.randomUUID().toString())
-                .putBoolean("preload.applied", on)
+                .putBoolean("preload.applied", on).putBoolean("recorder.applied",PerformanceCapture.selected(c))
                 .putString("preload.outcome", on ? "Not exercised" : "Off");
         for (int i=0;i<KEYS.length;i++) editor.putBoolean(KEYS[i]+".applied",selected(c,i));
         if (!editor.commit()) return false;
@@ -70,14 +81,25 @@ final class ExperimentState {
             file.seek(8L*i); return Long.reverseBytes(file.readLong());
         } catch(IOException e) { return 0; }
     }
+    static String reason(long status) {
+        if ((status & (1L<<8))!=0) return "no reachable executable island";
+        if ((status & (1L<<9))!=0) return "stub write rejected";
+        if ((status & (1L<<10))!=0) return "site publication rejected";
+        if ((status & (1L<<11))!=0) return "priority permission denied";
+        if ((status & (1L<<12))!=0) return "priority host rejection";
+        if ((status & (1L<<13))!=0) return "host advice rejected";
+        return "native operation rejected";
+    }
     static String featureSummary(Context c,int i) {
         if(boot(c).isEmpty()) return "No boot observed";
         long st=nativeStatus(c,i);
-        String result=!applied(c,i)?"Off":(st&4)!=0?"Failed: native operation rejected":(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
+        String startup=prefs(c).getString("startup.failure","");
+        if (!startup.isEmpty()) return "Boot blocked: "+startup;
+        String result=!applied(c,i)?"Off":(st&4)!=0?"Failed: "+reason(st):(st&2)!=0?"Activated":(st&1)!=0?"Attempted":(st&8)!=0?"Not eligible":"Not exercised";
         return "Last boot: "+result+(selected(c,i)!=applied(c,i)?"; restart iOS to apply":"");
     }
     static String summary(Context c) {
-        StringBuilder b=new StringBuilder("Boot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
+        StringBuilder b=new StringBuilder("Build: "+UpdateCheck.currentVersion(c)+"; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nBoot: "+boot(c)+"\n"+preloadSummary(c)+"\n"+prefs(c).getString("startup.failure",""));
         for(int i=0;i<KEYS.length;i++) b.append("\n").append(LABELS[i]).append(": requested ").append(selected(c,i)).append("; ").append(featureSummary(c,i));
         return b.toString();
     }

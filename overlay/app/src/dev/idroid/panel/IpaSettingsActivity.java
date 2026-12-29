@@ -118,6 +118,20 @@ public final class IpaSettingsActivity extends Activity {
         ui.text(body, getString(R.string.about_firmware), 13, ui.textSecondary, ui.dp(8));
     }
 
+    private final java.util.Set<String> collapsedVersions=new java.util.HashSet<>();
+    private LinearLayout experimentSection(String version) {
+        LinearLayout card=ui.card(body,null);
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        boolean collapsed=collapsedVersions.contains(version);
+        ui.row(card,version,collapsed?"Expand":"Collapse",v->{
+            if(!collapsedVersions.add(version)) collapsedVersions.remove(version);
+            render();
+        });
+        card.addView(content,new LinearLayout.LayoutParams(-1,-2));
+        content.setVisibility(collapsed?View.GONE:View.VISIBLE);
+        return content;
+    }
     private void renderExperiments() {
         ui.row(body, getString(R.string.settings_title), "", v -> {
             experimentPage = false;
@@ -125,25 +139,39 @@ public final class IpaSettingsActivity extends Activity {
         });
         TextView title = ui.label(body, "Version History & Experiments", 24, ui.textPrimary);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout g = ui.card(body, "v0.3.2");
+        ExperimentState.migrate(this);
+        LinearLayout keyboard=experimentSection("v0.3.1");
+        ui.text(keyboard,"Standard keyboard (built-in; original fix not isolated).",13,ui.textSecondary,ui.dp(12));
+        LinearLayout g = experimentSection("v0.3.2");
         ui.switchRow(g, "Preload iOS files", "Experimental; no speedup established. Restarts iOS to apply.",
                 LazyStore.preload(this), (button, checked) -> {
                     LazyStore.setPreload(this, checked);
                     render();
                 });
         ui.text(g, ExperimentState.preloadSummary(this), 13, ui.textSecondary, ui.dp(12));
+        java.util.Map<String,LinearLayout> sections=new java.util.LinkedHashMap<>();
         for(int i=0;i<ExperimentState.KEYS.length;i++) {
             final int feature=i;
-            LinearLayout section=ui.card(body,ExperimentState.VERSIONS[i]);
-            ui.switchRow(section,ExperimentState.LABELS[i], "Experimental; restarts iOS to apply.",
+            if(i==1) {
+                LinearLayout logs=experimentSection("v0.3.5–17");
+                ui.switchRow(logs,getString(R.string.ipa_performance_logging),getString(R.string.ipa_performance_logging_detail),
+                    PerformanceCapture.selected(this),(button,checked)->{PerformanceCapture.select(this,checked);render();});
+            }
+            if(i==3) {
+                LinearLayout fixed=experimentSection("v0.3.16");
+                ui.text(fixed,"Thread precedence and initial app QoS remain fixed compatibility behavior.",13,ui.textSecondary,ui.dp(12));
+                LinearLayout retired=experimentSection("v0.4.0");
+                ui.text(retired,"iDroid v0.13 graphics reverted; not shipped.",13,ui.textSecondary,ui.dp(12));
+            }
+            String version=ExperimentState.VERSIONS[i];
+            LinearLayout section=sections.get(version);
+            if(section==null){section=experimentSection(version);sections.put(version,section);}
+            ui.switchRow(section,ExperimentState.LABELS[i], i==1?"Previously activated on S20; restarts iOS to apply.":"Experimental; no isolated speedup established. Restarts iOS to apply.",
                 ExperimentState.selected(this,i),(button,checked)->{ExperimentState.select(this,feature,checked);render();});
             ui.text(section,ExperimentState.featureSummary(this,i),13,ui.textSecondary,ui.dp(12));
         }
-        LinearLayout logs=ui.card(body,"v0.3.5");
-        ui.switchRow(logs,getString(R.string.ipa_performance_logging),getString(R.string.ipa_performance_logging_detail),
-            PerformanceCapture.selected(this),(button,checked)->PerformanceCapture.select(this,checked));
-        LinearLayout fixed=ui.card(body,"Compatibility history");
-        ui.text(fixed,"Standard keyboard (built-in; fix not isolated). v0.3.16 thread precedence and initial QoS; v0.4.1 ABI and job migration remain enabled. v0.13 graphics reverted.",13,ui.textSecondary,ui.dp(12));
+        ui.text(sections.get("v0.4.1"),"ABI and launch-job migration remain enabled. Unverified legacy automatic optimizations default off.",13,ui.textSecondary,ui.dp(12));
+        g=ui.card(body,null);
         if (ExperimentState.pending(this)) {
             ui.row(g, "Restart iOS to apply", "Stops the current session; reopen your app to start iOS.",
                 v -> new AlertDialog.Builder(this).setTitle("Restart iOS to apply")
@@ -159,6 +187,7 @@ public final class IpaSettingsActivity extends Activity {
         }
         ui.row(g, "Reset experiments", "Restore experimental defaults without deleting data.", v -> {
             LazyStore.setPreload(this, false);
+            PerformanceCapture.select(this,false);
             for(int i=0;i<ExperimentState.KEYS.length;i++) ExperimentState.select(this,i,false);
             render();
         });
