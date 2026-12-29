@@ -58,6 +58,10 @@ jobs:
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
             tools/performance/jit-pauth-test.cpp -o "$RUNNER_TEMP/jit-pauth"
           "$RUNNER_TEMP/jit-pauth"
+      - name: Verify bounded iOS readahead hints
+        run: |
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/io-advice-test.cpp -o "$RUNNER_TEMP/io-advice-test"
+          "$RUNNER_TEMP/io-advice-test"
       - name: Check exact FJCVTZS integer conversion semantics
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/jscvt-calc-test.cpp -o "$RUNNER_TEMP/jscvt-calc"
