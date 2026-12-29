@@ -38,7 +38,7 @@ class SourcePatchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.make_fixture(root)
-            bad = root / "crates/reims-vgpu-vulkan/src/rt_platform/descriptor.rs"
+            bad = root / next(iter(fix.PATCHES))
             bad.write_text("different upstream\n", encoding="utf-8")
             before = {path: (root / path).read_bytes() for path in fix.PATCHES}
             with self.assertRaises(ValueError):
