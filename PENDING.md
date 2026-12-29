@@ -2,13 +2,15 @@
 
 ## v0.3.16 development plan · December 28, 2026
 
-**Scheduling fixes implemented; CI tests passed, APK build and device validation pending.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
+**Scheduling fixes implemented; CI and signed APK verified; device validation pending.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
+
+**Latest signed build:** `0.3.16-test.593f3df` (versionCode 103051; package `dev.wenli767.ipaengine.experimental`). [Download v0.3.16 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52435336003/artifacts/18108646936). Both CI jobs passed, including updater and signing continuity checks. Downloaded ZIP digest `818ee550a267ac5265d096dfe002393100fe747d79421985df46c355a4812688` matches GitHub; extracted APK SHA-256 `a447b445405ecd14a267405f029506798d1b6d526040b9621a25e4fd99ed80d3` matches its manifest; signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. Install over v0.3.15, not by uninstalling; no device performance claim yet.
 
 **Latest device-tested build:** `0.3.15-test.b535f02` (source `b535f0217077dc733f8c10243becc893ad4f2edf`, versionCode 103050). Experimental Actions #50 passed host and native/Android build and signing checks; [Download v0.3.15 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52427255054/artifacts/18104558990). Sign in to GitHub and extract the APK from the ZIP. Owner installed and exported logs on S20 SM-G981U1 / Android 13. No readily noticeable subjective difference reported.
 
 **Device findings:** active audio underproduction at or before guest writer (~42.3k frames/s vs ~47.5k playback head; retained writes accepted, final bridge and Android byte totals reconcile), MTLCompilerService positively identified (~36.7 CPU-seconds during marked 37.87 s load; readiness dependence unproven), and severe delivery gaps up to ~2.64 s aligned with missing board submissions upstream of Android application. Comparisons are unmatched. Reporter global loss handling and first-eight helper worker sampling impede attribution; no confirmed performance-policy fix. Full summarized evidence and limitations are in the development plan; no private traces committed.
 
-**Next action:** verify signed v0.3.16 CI artifact and perform one comparable S20 session; evaluate stalls, audio and loading separately. No diagnostic-only APK without owner agreement; no public release, upstream submission, or data reset.
+**Next action:** install verified v0.3.16 over the existing experimental package and perform one comparable S20 session; evaluate stalls, audio and loading separately. No diagnostic-only APK without owner agreement; no public release, upstream submission, or data reset.
 
 ## Historical v0.3.15 root-cause probe implementation
 
