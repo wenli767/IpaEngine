@@ -1,4 +1,12 @@
-# IPAEngine v0.3.18 implementation handoff
+# IPAEngine v0.3.19 — planning handoff (December 29, 2026)
+
+**Plan only; not implemented, built, or released.** [Single-run evidence and root-cause closure plan](docs/v0.3.19-single-run-evidence-plan.md) was created from the tested v0.3.18 work branch. Target: one normal S20 gameplay session with all owner-selected toggles ON, one Share logs ZIP, and accurate per-domain gameplay/audio/loading analysis. Fix the schema-3 reporter rejection of events 125–127, retain the exact applied feature state, and preserve explicit missing-evidence/causality gates. No new speculative performance optimization, mandatory paired run, or testing wizard.
+
+**Next action:** technical review against the pinned v0.3.18 source, then implement the narrowly approved reporting/workflow corrections. The owner's December 29 v0.3.18 S20 feedback is that lag, audio interruptions and slow loading remain unresolved; activated optimizations must not be called effective without evidence. Do not publish a release from this plan alone.
+
+---
+
+## Prior v0.3.18 handoff (reference)
 
 **Partial development checkpoint — not installable / not released.** Clean source branch `work/v0.3.18-clean` starts at original upstream `70960304e824a29070440e5e31af3fe80ae77698`; iDroid stays pinned to `4dd8a9ade0fcb81839612122e55c1730877cf5cc`. Follow [approved plan](docs/v0.3.18-experiment-controls-plan.md) and current charter.
 
