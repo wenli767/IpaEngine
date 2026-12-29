@@ -4,7 +4,9 @@
 
 [Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). Documentation only. v0.3.14-test.e7d2f9b is the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
 
-**One next action.** When implementation is authorized, follow the linked plan to compare all three captures by phase and isolate the correctable dependencies before building the coordinated v0.3.15 trial.
+**Offline investigation complete for the available captures.** See [the evidence and source analysis](docs/v0.3.15-gameplay-performance-plan.md#2-offline-investigation-completed-december-28). All forwarded PCM bytes reconcile, with repeated silence injection during recovery. The repeatable CPU-heavy loading interval points to a guest helper, provisionally the Metal compiler. Severe frame pauses are present before Android receives frames. The exact producer and wait dependencies remain open. Performance measurements are observations, not numerical release gates.
+
+**One next action.** When authorized, implement the offline regression cases and supported corrections in the plan, carrying the remaining discriminators in the same successor. No separate device run is needed before that work.
 
 ## v0.3.14 experimental gameplay trial
 
