@@ -38,6 +38,7 @@ public final class IpaSettingsActivity extends Activity {
     private LinearLayout body;
     private TextView updateDetail;  // under the version: what the check for updates found
     private boolean checking;
+    private boolean experimentPage;
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -65,6 +66,7 @@ public final class IpaSettingsActivity extends Activity {
 
     private void render() {
         body.removeAllViews();
+        if (experimentPage) { renderExperiments(); return; }
         TextView title = ui.label(body, getString(R.string.settings_title), 28, ui.textPrimary);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(ui.dp(8), ui.dp(8), 0, ui.dp(4));
@@ -94,6 +96,12 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        ui.switchRow(g, getString(R.string.settings_performance), getString(R.string.settings_performance_detail),
+                PerformanceOverlay.enabled(this), (button, checked) -> PerformanceOverlay.setEnabled(this, checked));
+        ui.row(g, "Version History & Experiments", "Reversible boot-scoped performance settings", v -> {
+            experimentPage = true;
+            render();
+        });
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
@@ -108,6 +116,39 @@ public final class IpaSettingsActivity extends Activity {
         ui.row(g, getString(R.string.settings_licenses), "GPL-3.0-or-later", v -> showLicenses());
         ui.text(body, getString(R.string.licenses_body), 13, ui.textSecondary, ui.dp(12));
         ui.text(body, getString(R.string.about_firmware), 13, ui.textSecondary, ui.dp(8));
+    }
+
+    private void renderExperiments() {
+        ui.row(body, getString(R.string.settings_title), "", v -> {
+            experimentPage = false;
+            render();
+        });
+        TextView title = ui.label(body, "Version History & Experiments", 24, ui.textPrimary);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout g = ui.card(body, "v0.3.2");
+        ui.switchRow(g, "Preload iOS files", "Experimental; no speedup established. Restarts iOS to apply.",
+                LazyStore.preload(this), (button, checked) -> {
+                    LazyStore.setPreload(this, checked);
+                    render();
+                });
+        ui.text(g, ExperimentState.preloadSummary(this), 13, ui.textSecondary, ui.dp(12));
+        if (ExperimentState.preloadApplied(this) != LazyStore.preload(this)) {
+            ui.row(g, "Restart iOS to apply", "Stops the current session; reopen your app to start iOS.",
+                v -> new AlertDialog.Builder(this).setTitle("Restart iOS to apply")
+                    .setMessage("Stop iOS? Unsaved in-app work may be lost.")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.running_stop, (d,w) ->
+                        StopRuntime.engine(this, () -> {
+                            new Thread(() -> {
+                                Kernel.boot(getApplicationContext());
+                                runOnUiThread(this::render);
+                            }, "experiment-restart").start();
+                        })).show());
+        }
+        ui.row(g, "Reset experiments", "Restore experimental defaults without deleting data.", v -> {
+            LazyStore.setPreload(this, false);
+            render();
+        });
     }
 
     /** The version, a small button that checks for updates beside it, and the check's result under it. */

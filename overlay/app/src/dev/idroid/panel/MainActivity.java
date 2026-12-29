@@ -343,7 +343,6 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
-        fetchProgress = FetchProgress.attach(this);  // the lazy store's progress, over iOS
         asks = new AskDialog(this, this::showHome);
         displayManager = getSystemService(DisplayManager.class);
         powerManager = getSystemService(android.os.PowerManager.class);
@@ -436,6 +435,7 @@ public final class MainActivity extends Activity {
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
         overlayParams.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
         root.addView(performance, overlayParams);
+        fetchProgress = FetchProgress.attach(this, performance);
         setContentView(root);
         if (device == Device.PHONE && hasPip(this)) panel.onLayout(this::updatePip);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();

@@ -120,6 +120,7 @@ final class Kernel {
             killAll();  // what is left of a boot that no longer serves the panel
             ++generation;  // a watcher of the last boot's end belongs to that one, not this
         }
+        ExperimentState.begin(c);
         BootStats boot = new BootStats(android.os.SystemClock.elapsedRealtime(), DisplayLink.frames());
         stats = boot;
         File home = home(c);
@@ -239,6 +240,7 @@ final class Kernel {
             GuestPrepOutcome.record(c, false);
             Log.e(TAG, "Required guest preparation failed; guest boot blocked", prepFailure.get());
             shutdown();
+            LazyStore.stop();
             return State.FAILED;
         }
         GuestPrepOutcome.record(c, true);

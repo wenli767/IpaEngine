@@ -69,15 +69,25 @@ final class GuestFiles {
         if (device == Device.PHONE) {
             File daemons = new File(root, "usr/libexec");
             File stamp = BundleAssets.stampFile(new File(c.getFilesDir(), "bundle-stamps"), "assets/daemons/", daemons);
-            BundleAssets.install(new File(c.getApplicationInfo().sourceDir), "assets/daemons/", daemons,
-                    true, GuestFiles::chmod, stamp);
-            for (String name : new String[]{"idroid-installd", "idroid-dns", "ipa-register.dylib"}) {
+            File apk = new File(c.getApplicationInfo().sourceDir);
+            String[] required = {"idroid-installd", "idroid-dns", "ipa-register.dylib"};
+            try (ZipFile zip = new ZipFile(apk)) {
+                for (String name : required) {
+                    ZipEntry entry = zip.getEntry("assets/daemons/" + name);
+                    if (entry == null || entry.isDirectory() || entry.getSize() <= 0)
+                        throw new IOException("Required legacy daemon missing from APK: " + name);
+                }
+            }
+            // BundleAssets checks bytes on a changed package and validates its file stamp on
+            // recurring boots. Do not read each binary a second time on every startup.
+            if (BundleAssets.install(apk, "assets/daemons/", daemons,
+                    true, GuestFiles::chmod, stamp) < required.length)
+                throw new IOException("Legacy daemon preparation incomplete");
+            for (String name : required) {
                 File file = new File(daemons, name);
                 if (!file.isFile() || file.length() == 0)
                     throw new IOException("Required legacy daemon missing: " + name);
             }
-            if (differs(c, "assets/daemons/", daemons))
-                throw new IOException("Legacy daemon preparation could not be verified");
         } else copyCached(c, "assets/daemons/", new File(root, "usr/libexec"));
         // App mode's system app (IPABoard.app): fwprep job runs it in SpringBoard's place.
         if (device == Device.PHONE) copyCached(c, "assets/board/", new File(root, "System/Library/CoreServices"));

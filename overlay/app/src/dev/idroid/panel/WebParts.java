@@ -10,6 +10,7 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 
@@ -46,14 +47,17 @@ final class WebParts {
         }, "web-parts").start();
     }
 
-    private static void ask(File store, String profile) throws IOException {
+    static boolean ask(File store, String profile) throws IOException {
         try (LocalSocket s = new LocalSocket()) {
             s.connect(new LocalSocketAddress(store.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
             s.setSoTimeout(5000);
             s.getOutputStream().write(("soon " + profile + "\n").getBytes(StandardCharsets.US_ASCII));
-            byte[] b = new byte[32];
-            int n = s.getInputStream().read(b);
-            if (n < 2 || b[0] != 'o') Log.w(TAG, "the store does not fetch " + profile);
+            InputStream reply = s.getInputStream();
+            if (reply.read() != 'o' || reply.read() != 'k' || reply.read() != '\n') {
+                Log.w(TAG, "the store does not fetch " + profile);
+                return false;
+            }
+            return true;
         }
     }
 

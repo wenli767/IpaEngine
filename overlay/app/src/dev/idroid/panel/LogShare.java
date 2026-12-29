@@ -46,6 +46,7 @@ final class LogShare {
         return archive(LogProvider.dir(c), out -> {
             File home = Kernel.home(c);
             text(out, "guest-preparation.txt", GuestPrepOutcome.summary(c));
+            text(out, "experiment-status.txt", ExperimentState.preloadSummary(c));
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))

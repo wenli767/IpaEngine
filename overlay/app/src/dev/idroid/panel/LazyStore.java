@@ -30,11 +30,27 @@ final class LazyStore {
 
     private LazyStore() { }
 
+    static boolean preload(Context c) {
+        return c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).getBoolean("preload", false);
+    }
+
+    static void setPreload(Context c, boolean on) {
+        c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).edit().putBoolean("preload", on).apply();
+    }
+
     static synchronized void start(Context c, File root) {
         File files = root.getParentFile();
         File sourceFile = new File(files, "store.source");
-        if (!sourceFile.exists()) return;
-        if (running != null && running.isAlive()) return;
+        String boot = ExperimentState.boot(c);
+        boolean preload = ExperimentState.preloadApplied(c);
+        if (!sourceFile.exists()) {
+            if (preload) ExperimentState.preloadOutcome(c, boot, "Not eligible: no lazy store");
+            return;
+        }
+        if (running != null && running.isAlive()) {
+            if (preload) ExperimentState.preloadOutcome(c, boot, "Not exercised: store already running");
+            return;
+        }
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         File sock = new File(files, "store.sock");
         try {
@@ -50,25 +66,62 @@ final class LazyStore {
                     .start();
             // ikernel looks for the socket when it maps the cache.
             for (int i = 0; i < 50 && !sock.exists() && running.isAlive(); i++) Thread.sleep(100);
-            if (!sock.exists()) Log.w(TAG, "the lazy store did not start (files/store.log)");
+            if (!sock.exists()) {
+                Log.w(TAG, "the lazy store did not start (files/store.log)");
+                if (preload) ExperimentState.preloadOutcome(c, boot, "Failed: store not available");
+            } else if (preload && (!source.equals("ipsw") || Device.current(c) != Device.PHONE)) {
+                ExperimentState.preloadOutcome(c, boot, "Not eligible: requires Apple lazy store on iPhone");
+            } else if (preload) {
+                Context app = c.getApplicationContext();
+                new Thread(() -> {
+                    try {
+                        if (files.getUsableSpace() < (256L << 20)) {
+                            ExperimentState.preloadOutcome(app, boot, "Not eligible: low storage");
+                            return;
+                        }
+                        android.net.ConnectivityManager cm = app.getSystemService(android.net.ConnectivityManager.class);
+                        if (cm == null || cm.getActiveNetwork() == null || cm.isActiveNetworkMetered()) {
+                            ExperimentState.preloadOutcome(app, boot, "Not eligible: no unmetered network");
+                            return;
+                        }
+                        if (!profile(app, files, "interaction.profile")) {
+                            ExperimentState.preloadOutcome(app, boot, "Failed: preload profile unavailable");
+                            return;
+                        }
+                        if (!ExperimentState.isCurrent(app, boot)) return;
+                        ExperimentState.preloadOutcome(app, boot, "Attempted");
+                        boolean accepted = WebParts.ask(sock, "interaction");
+                        ExperimentState.preloadOutcome(app, boot, accepted
+                            ? "Activated: preload request accepted (completion not measured)"
+                            : "Failed: preload request rejected");
+                    } catch (IOException | SecurityException e) {
+                        ExperimentState.preloadOutcome(app, boot, "Failed: preload request unavailable");
+                        Log.w(TAG, "Cannot request optional iOS preload", e);
+                    }
+                }, "ios-preload").start();
+            }
         } catch (IOException e) {
             Log.w(TAG, "cannot start the lazy store", e);
+            if (preload) ExperimentState.preloadOutcome(c, boot, "Failed: store launch");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            if (preload) ExperimentState.preloadOutcome(c, boot, "Failed: store launch interrupted");
         }
     }
 
     /** Puts this APK's list of that name in the app's files, unless it is there. */
-    private static void profile(Context c, File files, String name) {
+    private static boolean profile(Context c, File files, String name) {
         File file = new File(files, name);
         try (InputStream in = c.getAssets().open("ios/" + name)) {
             ByteArrayOutputStream list = new ByteArrayOutputStream();
             byte[] b = new byte[1 << 16];
             for (int n; (n = in.read(b)) > 0; ) list.write(b, 0, n);
-            if (file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), list.toByteArray())) return;
+            if (file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), list.toByteArray())) return true;
             Files.write(file.toPath(), list.toByteArray());
+            return true;
         } catch (IOException e) {
             Log.w(TAG, "no " + name, e);
+            return false;
         }
     }
 
