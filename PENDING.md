@@ -27,3 +27,6 @@ Remaining: final compilation/CI signature, full paired experiment tests,
 preflight/terminal failure coverage and record migration/reattach review,
 verified signed APK and normal release. S20 runtime acceptance follows delivery.
 This is not a release or complete implementation.
+
+### Signed v0.3.18 testing APK verified
+Final source `4e9f9dbd9de69b921d15e163d8c1a10414535d21`, Actions run `52580824083`, artifact `18170631220`. Both test and build jobs successful; independently downloaded archive SHA-256 and APK SHA-256 verified, APK ZIP integrity passed, certificate SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`, package `dev.wenli767.ipaengine.experimental`, versionName `0.3.18`, versionCode `103232`, APK SHA-256 `d7f9298540ac4c3a412b25ab928c89146744928d933ef6079340d3df5449ea2f`. Artifact: https://github.com/wenli767/IpaEngine/actions/runs/52580824083/artifacts/18170631220. Final build includes grouped history, legacy preference cleanup, native failure categories and exact release metadata. The signed artifact is available for testing; exhaustive paired flag/failure-path and install-in-place runtime coverage has not been established, so do not mark Gates A–D fully complete or publish a normal release until the outstanding checks pass. S20 runtime testing remains pending. The previous artifact from run 52580367097 is superseded.
