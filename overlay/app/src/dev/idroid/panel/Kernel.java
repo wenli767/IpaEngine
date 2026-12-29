@@ -350,6 +350,7 @@ final class Kernel {
             // remains available so a broken optimization cannot trap the
             // owner in an unbootable installation.
             launcher.environment().put("IPA_JSCVT_NATIVE", safe ? "0" : "1");
+            launcher.environment().put("IPA_PCM_QOS_REPAIR", safe ? "0" : "1");
             PerformanceCapture.enrollGuest(c, launcher);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
                     cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
