@@ -1,6 +1,6 @@
-# Experimental APK builds only. No tag trigger or release publication.
-# PRs compile for verification only. Trusted branch push/manual builds use one
-# persistent TEST_SIGNING_BUNDLE; mismatched or missing signing stops artifact upload.
+# Verified v0.3.19 replacement. Accepted code must pass explicit plan tests
+# before APK compilation; public asset/tag mutation only after signed validation.
+# PRs compile for verification only and cannot publish.
 name: Experimental APK
 
 on:
@@ -55,6 +55,11 @@ jobs:
           python3 tools/performance/report_test.py
           g++ -O2 -std=c++20 tools/performance/experiment-status-test.cpp -o "$RUNNER_TEMP/experiment-status"
           "$RUNNER_TEMP/experiment-status"
+      - name: Gate — approved v0.3.19 plan, real ZIP container and identity joins
+        run: |
+          set -euo pipefail
+          python3 tools/performance/assessment_test.py
+          python3 tools/performance/plan_acceptance_test.py
       - name: Verify JIT alias provenance and atomic branch replacement
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
@@ -157,8 +162,8 @@ jobs:
           fi
           export VERSION_NAME="$MILESTONE"
           export VERSION_CODE=$((103115 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103232 ]; then
-            echo "::error::Version code must exceed the previous v0.4.1 test"
+          if [ "$VERSION_CODE" -le 103240 ]; then
+            echo "::error::Replacement must have a versionCode greater than installed v0.3.19 (103240)"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -174,6 +179,8 @@ jobs:
             $BT/apksigner verify --print-certs /o/ipa-engine.apk
             $BT/aapt2 dump badging /o/ipa-engine.apk | head -1' > "$RUNNER_TEMP/apk.txt"
           unzip -p out/ipa-engine.apk assets/ios/interaction.profile | cmp - overlay/app/ios/interaction.profile
+          # No source/telemetry version mismatch: audit the exact APK commit.
+          test "$(unzip -p out/ipa-engine.apk assets/ipa-source-revision.txt)" = "$GITHUB_SHA"
           # Check the rebuilt host actually made it into the APK. The builder
           # repacks/strips the original library; compare it to the same stripped
           # pinned binary, never to a 0.12 artifact.
@@ -247,22 +254,47 @@ jobs:
         with:
           name: IpaEngine-v0.3.19
           path: dist
-      - name: Verify artifact and publish v0.3.19 testing release
+      - name: Verify signed artifact and authorized release replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED_OLD_TAG: a543200263ee81b6ea753042534a4e7eff139c0e
+        run: |
+          set -euo pipefail
+          test -s dist/IpaEngine-v0.3.19.apk
+          test -s dist/build-info.txt
+          grep -Fxq "commit=$GITHUB_SHA" dist/build-info.txt
+          grep -Fxq 'package=dev.wenli767.ipaengine.experimental' dist/build-info.txt
+          grep -Fxq 'signing=persistent' dist/build-info.txt
+          (cd dist && sha256sum -c apk.sha256)
+          TAG_SHA=$(gh api "repos/$GH_REPO/git/ref/tags/v0.3.19" --jq '.object.sha')
+          test "$TAG_SHA" = "$EXPECTED_OLD_TAG" || {
+            echo "::error::The release tag has changed unexpectedly; refusing overwrite"
+            exit 1
+          }
+          gh release view v0.3.19 --json isDraft --jq .isDraft | grep -Fxq false
+          echo "Source, signer, APK hash and authorized old release ref verified."
+      - name: Overwrite existing v0.3.19 APK, tag and release notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          test -s dist/IpaEngine-v0.3.19.apk
-          test -s dist/build-info.txt
-          grep -Fq 'signing=persistent' dist/build-info.txt
-          (cd dist && sha256sum -c apk.sha256)
-          if gh release view v0.3.19 >/dev/null 2>&1; then
-            gh release upload v0.3.19 dist/IpaEngine-v0.3.19.apk --clobber
-          else
-            gh release create v0.3.19 dist/IpaEngine-v0.3.19.apk \
-              --target "$GITHUB_SHA" --latest --title 'IPAEngine v0.3.19 (diagnostic)' \
-              --notes-file dist/release-notes.txt
-          fi
-          gh release view v0.3.19 --json assets --jq '.assets[].name' | grep -Fxq 'IpaEngine-v0.3.19.apk'
+          APK_SHA=$(cut -d' ' -f1 dist/apk.sha256)
+          gh release upload v0.3.19 dist/IpaEngine-v0.3.19.apk --clobber
+          ACTUAL=$(gh api "repos/$GH_REPO/releases/tags/v0.3.19" --jq '.assets[] | select(.name=="IpaEngine-v0.3.19.apk") | .digest')
+          [ "$ACTUAL" = "sha256:$APK_SHA" ] || {
+            echo "::error::Replacement asset digest does not match verified APK"
+            exit 1
+          }
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/v0.3.19" \
+            -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit v0.3.19 \
+            --target "$GITHUB_SHA" \
+            --title 'IPAEngine v0.3.19 (corrected diagnostic build)' \
+            --notes-file dist/release-notes.txt --latest
+          [ "$(gh api "repos/$GH_REPO/git/ref/tags/v0.3.19" --jq '.object.sha')" = "$GITHUB_SHA" ]
+          [ "$(gh api "repos/$GH_REPO/releases/tags/v0.3.19" --jq '.assets[] | select(.name=="IpaEngine-v0.3.19.apk") | .digest')" = "sha256:$APK_SHA" ]
+          [ "$(gh release view v0.3.19 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA" ]
           gh release view v0.3.19 --json url --jq .url
+
