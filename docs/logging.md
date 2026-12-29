@@ -253,6 +253,7 @@ boundaries; a timestamp coinciding with frame delivery is not a causal dependenc
 | 117 guest | Speaker generation | Suppressed detail / format status (1 accounted, 2 unknown) / last writer alias |
 | 125 Android | Identity-checked active PCM writer alias | Effective signed Linux nice (two's complement) / Linux scheduler policy / 0; obtained from the already-read /proc task stat (fields 19 and 41), no extra file read |
 | 126 guest | Speaker generation | Active writer alias / packed requested guest QoS state / bounded repair result (0 no boost requested, 1 already sufficient, 2 repaired, 3 permission denied, 4 unavailable or busy, 5 other rejection) |
+| 127 guest | Guest process | Fixed shared-cache FJCVTZS source PC / original instruction word / cumulative *successfully published* native-thunk count (powers of two only) |
 
 **v0.4.1 audio policy correction:** On an enrolled PCM writer only, at most once per
 10 seconds, compare Linux nice with the *already requested*, capped guest QoS.
