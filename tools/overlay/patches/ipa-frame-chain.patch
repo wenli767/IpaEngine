@@ -21,19 +21,25 @@
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
 +                         uint64_t{1} << 32, ipa_perf_host);
            // The display connection arrives after the startup thread scan.
-@@ -704,1 +718,5 @@
+@@ -737,4 +751,8 @@
+           if (result == gpulink::SwapResult::Panel && unwaited) result = gpulink::SwapResult::WaitFailed;
            rp.out[0] = static_cast<uint64_t>(result);
+           perf.finish(rp.out[0]);
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
 +                         (uint64_t{2} << 32) | static_cast<uint32_t>(result),
 +                         ipa_perf_host);
-@@ -713,1 +731,6 @@
+           // Read -v's end before any log write and finish the frame trace before the -v
+@@ -746,4 +764,9 @@
+         }
          case gpulink::kPresent: {
+           if (ipa_gpu_metrics) ipa_presents.fetch_add(1, std::memory_order_relaxed);
 +          const uint32_t diagnostic_id = rq.scalars_in > 3 ?
 +              static_cast<uint32_t>(rq.in[3]) : 0;
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
 +                         uint64_t{3} << 32, ipa_perf_host);
+           std::optional<FrameTrace> frame;
 @@ -722,4 +745,8 @@
                                rq.scalars_in > 3 ? static_cast<uint32_t>(rq.in[3]) : 0,
                                rq.scalars_in > 4 ? rq.in[4] : 0, frame ? &*frame : nullptr);
@@ -45,6 +51,11 @@
              frame->mark(FrameTrace::Returned);
 --- a/gpu/host/display_out.hpp
 +++ b/gpu/host/display_out.hpp
-@@ -403,1 +403,2 @@
+@@ -402,6 +402,7 @@
+       }
+       if (awaited && sure && (feedback_ & idroid::gpulink::kTransit)) sent_ns = mono_ns();
+       ok = sendmsg(link_, &msg, MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof p);
        ipa_gpu_mark(69, ipa_perf_host, seq, ok ? 1 : 0, sure ? 1 : 0);
 +      if (swap) ipa_gpu_mark(76, ipa_perf_host, swap, seq, (uint64_t(ok) << 32) | sure);
+     }
+     if (!ok) {
