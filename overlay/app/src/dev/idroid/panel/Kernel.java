@@ -345,6 +345,11 @@ final class Kernel {
             else launcher.environment().remove("IPA_JIT_PAUTH");
             if (!safe && JitPauth.fastConvert(c)) launcher.environment().put("IPA_FAST_CONVERT", "1");
             else launcher.environment().remove("IPA_FAST_CONVERT");
+            // The same Safe Boot mode that bypasses risky GPU/JIT options
+            // also disables the native JSCVT thunk; the software emulator
+            // remains available so a broken optimization cannot trap the
+            // owner in an unbootable installation.
+            launcher.environment().put("IPA_JSCVT_NATIVE", safe ? "0" : "1");
             PerformanceCapture.enrollGuest(c, launcher);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
                     cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
