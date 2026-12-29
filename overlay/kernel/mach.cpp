@@ -15,6 +15,7 @@
 #include "mig.h"
 #include "iokit.h"
 #include "ipc.h"
+#include "ipa_diagnostic.h"
 #include "proc.h"
 #include "log.h"
 #include "signals.h"
@@ -86,14 +87,14 @@ uint64_t mach_msg2(Ctx& c, const uint64_t* a) {
       m.id = static_cast<uint32_t>(a[4] >> 32);
       m.timeout_ms = a[7];
       if (options & 1) {
-        uint64_t r = ipc::mach_msg(c, m);
+        uint64_t r = diagnostic::ipc_phase(m.options, [&] { return ipc::mach_msg(c, m); });
         if (r) return r;
       }
       m.options = options & ~1ull;
       m.buf = v0[1];
       m.rcv_name = static_cast<uint32_t>(a[5] >> 32);
       if (aux_rcv) memset(reinterpret_cast<void*>(aux_rcv), 0, 8);
-      return (options & 2) ? ipc::mach_msg(c, m) : 0;
+      return (options & 2) ? diagnostic::ipc_phase(m.options, [&] { return ipc::mach_msg(c, m); }) : 0;
     }
   } else {
     m.buf = a[0];
@@ -109,7 +110,7 @@ uint64_t mach_msg2(Ctx& c, const uint64_t* a) {
   m.rcv_name = static_cast<uint32_t>(a[5] >> 32);
   m.timeout_ms = a[7];
   if (aux_rcv) memset(reinterpret_cast<void*>(aux_rcv), 0, 8);  // no auxiliary data
-  return ipc::mach_msg(c, m);
+  return diagnostic::ipc_phase(m.options, [&] { return ipc::mach_msg(c, m); });
 }
 
 // For a port trap served only in the caller's own space: 0 when `task` stands for it, else
@@ -274,7 +275,7 @@ uint64_t mach(Ctx& c, int n, const uint64_t* a) {
       m.rcv_size = static_cast<uint32_t>(a[3]);
       m.rcv_name = static_cast<uint32_t>(a[4]);
       m.timeout_ms = static_cast<uint32_t>(a[5]);
-      return ipc::mach_msg(c, m);
+      return diagnostic::ipc_phase(m.options, [&] { return ipc::mach_msg(c, m); });
     }
 
     case M_mach_timebase_info_trap: {

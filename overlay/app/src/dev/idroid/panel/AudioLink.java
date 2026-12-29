@@ -150,7 +150,7 @@ final class AudioLink {
     // One connection per probe. Only numeric metadata enters the existing ring.
     private static final class Probe {
         final long token = PerformanceCapture.token(), id = System.nanoTime();
-        long next, lastRead, received, written, skipped, suppressed, primes;
+        long next, lastTimestamp, lastRead, received, written, skipped, suppressed, primes;
         int budget = 20, previous = -1;
         void emit(int kind, long a, long b) {
             PerformanceCapture.duration(token, 97, System.nanoTime(), id, kind, a, b);
@@ -181,6 +181,10 @@ final class AudioLink {
                 if (now >= next) {
                     totals();
                     emit(6, ahead, latency);
+                    try {
+                        PerformanceCapture.duration(token, 110, now, id, 1,
+                                Integer.toUnsignedLong(track.getPlaybackHeadPosition()), track.getPlaybackRate());
+                    } catch (RuntimeException unavailable) { /* optional clock observation */ }
                     budget = 20;
                     next = now + 1000000000L;
                 }
@@ -246,6 +250,12 @@ final class AudioLink {
                 if (PerformanceCapture.effective()) {
                     probe = new Probe();
                     probe.emit(1, rate, channels * 100 + bits);
+                    long peer = 0;
+                    try { peer = PerformanceCapture.processAlias(probe.token, s.peerPid()); }
+                    catch (IOException | RuntimeException unavailable) { /* no join */ }
+                    PerformanceCapture.sampled(probe.token, 120, probe.id, peer,
+                            PerformanceCapture.processAlias(probe.token, Process.myPid()),
+                            ((long)rate << 32) | frame);
                     int capacity = -1;
                     try {
                         if (Build.VERSION.SDK_INT >= 24) capacity = track.getBufferCapacityInFrames();
@@ -415,7 +425,9 @@ final class AudioLink {
                             float off = Math.max(-1f, Math.min(1f, (level - target) / target));
                             int now = rate + Math.round(off * 10) * rate / 2000;
                             if (now != playing) {
-                                if (track.setPlaybackRate(now) == AudioTrack.SUCCESS) {
+                                int result = track.setPlaybackRate(now);
+                                if (probe != null) probe.event(17, now, result);
+                                if (result == AudioTrack.SUCCESS) {
                                     playing = now;
                                 } else {
                                     rateAdjustable = false;
@@ -428,6 +440,14 @@ final class AudioLink {
                         long queuedFrames = Math.max(0L, written - played);
                         int queuedMs = (int) (queuedFrames * 1000L / rate);
                         int measured = measureLatencyMs(track, ts, written, rate, queuedMs);
+                        if (probe != null && measured >= 0 && System.nanoTime() >= probe.next - 990000000L) {
+                            // At most one timestamp sample per periodic read interval.
+                            if (ts.nanoTime > probe.lastTimestamp + 1000000000L) {
+                                probe.lastTimestamp = ts.nanoTime;
+                                PerformanceCapture.duration(probe.token, 110, System.nanoTime(), probe.id,
+                                        2, ts.framePosition, ts.nanoTime);
+                            }
+                        }
                         if (measured >= 0) {
                             halLatencyMs = Math.max(0, Math.min(MAX_SYNC_MS, measured - queuedMs));
                             latencyMs = clampSyncMs(measured);

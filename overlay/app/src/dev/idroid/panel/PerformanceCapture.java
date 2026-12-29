@@ -236,6 +236,7 @@ final class PerformanceCapture {
                         int owned = 0, measured = 0, errors = 0;
                         boolean detailed = (sample++ & 3) == 0;
                         int threadBudget = detailed ? 8 : 0;
+                        int helperBudget = detailed ? 4 : 0;
                         int leaderCount = 0, schedCount = 0, ioCount = 0;
                         for (String entry : entries) {
                             if (entry.isEmpty() || entry.charAt(0) < '0' || entry.charAt(0) > '9') continue;
@@ -256,8 +257,11 @@ final class PerformanceCapture {
                                         if (sampleLeader(token, dir, id, stat)) ++schedCount;
                                         if (detailed && sampleIo(token, dir, id)) ++ioCount;
                                     }
-                                    if (role == 2 && threadBudget > 0) {
-                                        threads(token, dir, id);
+                                    if ((role == 7 || role == 8 || role == 9) && helperBudget > 0) {
+                                        --helperBudget;
+                                        threads(token, dir, id, true);
+                                    } else if (role == 2 && threadBudget > 0) {
+                                        threads(token, dir, id, false);
                                         --threadBudget;
                                     }
                                 }
@@ -297,6 +301,16 @@ final class PerformanceCapture {
         }
     }
 
+    static long processAlias(long token, int pid) {
+        if (token == 0 || token != boot || pid <= 0) return 0;
+        try {
+            ProcStat stat = new ProcStat("/proc/" + pid);
+            return process(token, pid, stat.start);
+        } catch (IOException | RuntimeException unavailable) {
+            return 0;
+        }
+    }
+
     private static int role(String dir) {
         final String exe;
         try {
@@ -309,6 +323,9 @@ final class PerformanceCapture {
         if (!exe.endsWith("/libikernel.so")) return 0;
         try {
             String name = procLine(dir + "/comm");
+            if (name.equals("MTLCompilerServ")) return 7;
+            if (name.equals("AudioConverterH")) return 8;
+            if (name.equals("audiomxd")) return 9;
             if (name.startsWith("WebKit") || name.startsWith("com.apple.WebK")) return 5;
             if (name.equals("backboardd") || name.equals("SpringBoard") || name.equals("IPABoard")) return 6;
         } catch (IOException ignored) {
@@ -317,20 +334,34 @@ final class PerformanceCapture {
         return 2;
     }
 
-    private static void threads(long token, String dir, long owner) {
+    private static void threads(long token, String dir, long owner, boolean helper) {
         String[] entries = new File(dir, "task").list();
-        if (entries == null) return;
-        int count = 0;
+        if (entries == null) {
+            if (helper) sampled(token, 109, owner, 0, 0, 1);
+            return;
+        }
+        int count = 0, measured = 0;
         for (String entry : entries) {
             if (++count > 8) break;
             try {
                 ProcStat stat = new ProcStat(dir + "/task/" + entry);
                 long id = process(token, Integer.parseInt(entry), stat.start);
-                if (id != 0) sampled(token, THREAD_CPU, owner, id, stat.ticks, stat.faults);
+                if (id != 0) {
+                    ++measured;
+                    sampled(token, THREAD_CPU, owner, id, stat.ticks, stat.faults);
+                    if (helper) {
+                        sampled(token, 115, id, stat.userTicks, stat.systemTicks, stat.state);
+                        String[] sched = procLine(dir + "/task/" + entry + "/schedstat").trim().split("\\s+");
+                        if (sched.length >= 3)
+                            sampled(token, 116, id, Long.parseLong(sched[0]), Long.parseLong(sched[1]),
+                                    Long.parseLong(sched[2]));
+                    }
+                }
             } catch (IOException | RuntimeException ignored) {
                 // An exiting thread has no sample for this interval.
             }
         }
+        if (helper) sampled(token, 109, owner, entries.length, measured, 0);
     }
 
     private static boolean sampleLeader(long token, String dir, long owner, ProcStat processStat) {
@@ -467,14 +498,14 @@ final class PerformanceCapture {
     private static boolean validEvent(int partition, long event) {
         switch (partition) {
             case 0: return event >= 1 && event <= 13;
-            case 1: return (event >= 20 && event <= 31) || event == 97;
-            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98 || event == 99;
+            case 1: return (event >= 20 && event <= 31) || event == 97 || event == 109 || event == 110 || event == 115 || event == 116 || event == 120;
+            case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98 || event == 99 || (event >= 100 && event <= 107) || (event >= 112 && event <= 114) || event == 117 || event == 118 || event == 119 || event == 121;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
             case 5: return event == 27 || event == 42 || event == 44 || event == 46
                     || event == 51 || event == 53 || event == 64 || event == 68;
             case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
-                    || event == 62 || event == 70 || event == 85;
+                    || event == 62 || event == 70 || event == 85 || event == 108 || event == 111;
             case 7: return (event >= 87 && event <= 91) || event == 93 || (event >= 32 && event <= 39);
             default: return false;
         }

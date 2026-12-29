@@ -2,15 +2,33 @@
 
 ## v0.3.15 root-cause investigation · December 28, 2026
 
-[Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). GitHub baseline remains documentation only; local implementation checkpoint below. v0.3.14-test.e7d2f9b is the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
+**Active development branch:** `work/v0.3.15-gameplay-performance` (based on
+`6c7b93ada13e86795f1d5ebe0335eb14588e1edb`). Initial probe implementation and
+host regression tests are present: writer descriptor generation and byte totals, speaker
+bridge snapshots, playback head/timestamp and rate observations, guest helper roles,
+bounded worker samples, sampled parent IPC/phase and queue message tokens. The existing
+Performance logging switch enables these observations. No performance policy change.
+
+**Verification:** local locked staging, native ring/diagnostic host tests and Python
+reporter tests pass; full Android/native APK build and S20 device capture remain unverified.
+A unique complete peer/format lifecycle can now match Android playback and bridge in a
+single-connection capture; reconnect ambiguity, untracked descriptor transfers, unique
+reply/frame critical-path attribution, original private replay and
+real-device instrumentation overhead remain open. Do not claim a complete root-cause
+investigation or distribute an unverified APK. See [event contract](docs/logging.md#v0315-root-cause-probes-additive-schema-2).
+
+**Next action:** verify CI and complete the remaining evidence/negative-test gaps before
+requesting the single coordinated S20 capture. No release or data reset.
+
+### Previous planning handoff
+
+[Implementation plan for audio continuity, loading and frame stalls](docs/v0.3.15-gameplay-performance-plan.md). Original planning baseline. v0.3.14-test.e7d2f9b is the latest S20-tested build. The owner installed it successfully and reports unchanged audio skipping. The 195.09 s export confirms JIT activation, at least 32,768 patches and 458 sampled fast conversion entries. Loading took 39.87 s. The first two 20-second windows had 4 and 8 severe gaps, reaching 322 and 503 ms. The track reported 277 underruns and 148 re-primes. The bridge received about 46,353 frames/s over active playback against 48,000 nominal. The exact cause of the deficit and any controlled performance gain remain unresolved.
 
 **Offline investigation complete for the available captures.** See [the evidence and source analysis](docs/v0.3.15-gameplay-performance-plan.md#2-offline-investigation-completed-december-28). All forwarded PCM bytes reconcile, with repeated silence injection during recovery. The repeatable CPU-heavy loading interval points to a guest helper, provisionally the Metal compiler. Severe frame pauses are present before Android receives frames. The exact producer and wait dependencies remain open. Performance measurements are observations, not numerical release gates.
 
 **Scope.** One diagnostic APK to identify the first missing audio frames, the work delaying readiness and the dependency behind each frame stall. Maintain v0.3.14 behavior and defer all performance changes. Report each cause as demonstrated, narrowed or unresolved under section 8 of the plan.
 
-**Implementation checkpoint (Dec 28; reported by the Implement IPAEngine Plan chat, not independently verified).** Initial v0.3.15 probes were implemented locally: audio writer/transport/playback accounting, guest compiler/worker identification and matching IPC sender/receiver tracing. The chat reported all 18 reporter, native diagnostic, JIT regression and overlay tests passing. Lifecycle attribution, missing-evidence handling and causal-attribution coverage remain incomplete. No v0.3.15 branch was found on GitHub; local source changes and test output have not been recovered or verified here. No signed v0.3.15 APK or S20 result is established.
-
-**One next action.** Recover and preserve the original implementation workspace/diff on a reviewable work branch, checking against the approved plan and existing v0.3.14 baseline before reconstructing anything. Then complete attribution coverage and negative tests, verify CI and signed update-compatible APK, and perform the planned S20 capture. Keep runtime behavior unchanged and defer performance fixes. No further v0.3.14 capture is required.
+**Historical next action (superseded above).** Define the shared event contract and negative tests, then implement the three probe sets together. No further v0.3.14 capture is required before that work.
 
 ## v0.3.14 experimental gameplay trial
 

@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "avc.h"
+#include "ipa_diagnostic.h"
 #include "bluetooth.h"
 #include "video_surface.h"
 #include "bsd_aio.h"
@@ -1301,6 +1302,7 @@ Sys duplicated(int from, int to, bool clofork = false) {
     necp_duplicated(from, to, clofork);
     fsevents::fd_duplicated(from, to);
     dev_synth_duplicated(from, to);
+    diagnostic::speaker_dup(from, to);
   }
   return host(to);
 }
@@ -2557,6 +2559,7 @@ int close_guest_slot(int fd) {
 int replace_guest_slot(int from, int to, int flags) {
   if (gpu::is_host_pidfd(from) || gpu::is_host_pidfd(to)) { errno = EBADF; return -1; }
   Hold guard(fd_slot(to));
+  if (from != to) diagnostic::speaker_forget(to);
   return change_fd(to, [&] { return flags ? dup3(from, to, flags) : dup2(from, to); });
 }
 
@@ -2814,8 +2817,15 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         iovec iov{buf, len};
         return net_dgram_write(fd, &iov, 1);
       }
+      const uint64_t speaker = diagnostic::speaker_generation(fd);
+      const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
       long r = pipe_write(fd, [&] { return write(fd, buf, len); },
                           [len](size_t written) { return written < len; });
+      if (speaker) {
+        const int saved = errno;
+        diagnostic::speaker_write(fd, speaker, speaker_epoch, len, r, saved, true);
+        errno = saved;
+      }
       if (!guarded && r < 0 && errno == EBADF && (fd == 1 || fd == 2)) {
         // stdout/stderr closed by the guest's setup: keep the text in the kernel log.
         logf("[pid %d fd %d] %.*s", proc::self_pid(), fd,
@@ -2903,7 +2913,24 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         }
         return false;
       };
-      return transfer(fd, true, host(pipe_write(fd, [&] { return writev(fd, v, count); }, short_write)));
+      const uint64_t speaker = diagnostic::speaker_generation(fd);
+      const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
+      // Bounded metadata only; vector length is unknown if it cannot be read safely.
+      uint64_t length = 0;
+      bool known = speaker && count <= 8;
+      if (known) for (int i = 0; i < count; ++i) {
+        iovec part;
+        if (!copy_in(&part, args[0] + i * sizeof part, sizeof part) ||
+            part.iov_len > UINT64_MAX - length) { known = false; break; }
+        length += part.iov_len;
+      }
+      const ssize_t r = pipe_write(fd, [&] { return writev(fd, v, count); }, short_write);
+      if (speaker) {
+        const int saved = errno;
+        diagnostic::speaker_write(fd, speaker, speaker_epoch, length, r, saved, known);
+        errno = saved;
+      }
+      return transfer(fd, true, host(r));
     }
     case B_guarded_close_np:
     case B_close: case B_close_nocancel: {
@@ -2916,6 +2943,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         dev_synth_drop(fd);
       }
       int lo = fd >= 0 ? net_lo_closing(fd) : -1;
+      diagnostic::speaker_forget(fd);
       Sys r = host(close_guest_slot(fd));
       net_lo_closed(lo);
       return r;

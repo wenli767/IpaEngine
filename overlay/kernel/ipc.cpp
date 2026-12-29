@@ -2,6 +2,7 @@
 
 #include "signals.h"
 #include "ipc.h"
+#include "ipa_diagnostic.h"
 
 #include <cstdlib>
 #include <pthread.h>
@@ -1014,8 +1015,29 @@ void release_right(uint32_t id, uint8_t right) {
   else if (right == R_SEND_ONCE) notify_send_once(id);
 }
 
+// All accesses under the existing shared IPC lock. A collision evicts the
+// sample, not the message. Never infer a join from a recycled pointer.
+void diagnostic_message(Msg* m, bool enqueue, bool discarded = false) {
+  auto* ring = performance::ring;
+  if (!ring) return;
+  const auto key = reinterpret_cast<uintptr_t>(m);
+  auto& slot = ring->diagnostic_ipc[(key >> 7) % 64];
+  if (enqueue) {
+    if (slot.key == key) { slot.key = slot.token = 0; }
+    if (!performance::wait_role || !ipa_perf_admit(ring, 35, ipa_perf_now(), 16)) return;
+    if (slot.key) __atomic_add_fetch(&ring->lost[IPA_GUEST], 1, __ATOMIC_RELAXED);
+    slot.key = key;
+    slot.token = ipa_perf_producer(ring);
+    performance::mark(107, slot.token, diagnostic::ipc_operation, 1);
+  } else if (slot.key == key) {
+    performance::mark(107, slot.token, diagnostic::ipc_operation, discarded ? 3 : 2);
+    slot.key = slot.token = 0;
+  }
+}
+
 void destroy_msg(Msg* m) {
   if (!m) return;
+  diagnostic_message(m, false, true);
   if (m->io_notifier) {
     // An unread callback gone: the next change sends another.
     if (const uint32_t id = port_for_key(m->io_notifier)) g->ports[id].interest_queued = false;
@@ -1090,6 +1112,7 @@ void enqueue(uint32_t id, Msg* m) {
       if ((m->descs[i].type == 0 || m->descs[i].type == 4) && m->descs[i].right == R_RECEIVE &&
           m->descs[i].port && m->descs[i].port != kDead)
         g->ports[m->descs[i].port].from_launchd = true;
+  diagnostic_message(m, true);
   const bool was_empty = p.head == nullptr;
   m->next = nullptr;
   if (p.tail) p.tail->next = m;
@@ -1917,6 +1940,7 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
         --p.count;
         if (!p.head) port_clear_ready(p);
         if (p.count < p.qlimit) on_queue_space(id);
+        diagnostic_message(m, false);
         meta = prepare_copyout_msg(m, id);
         meta.size = msg_bytes;
         *out_size = meta.size;

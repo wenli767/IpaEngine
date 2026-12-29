@@ -2,6 +2,7 @@
 
 #include "ipa_perf_guest.h"
 #include "ipa_audio_stats.h"
+#include "ipa_diagnostic.h"
 #include "signals.h"
 #include "hostlink.h"
 
@@ -1117,7 +1118,10 @@ void* audio_main(void* arg) {
   AudioStats stats;
   pthread_setname_np(pthread_self(), "audio-link");
   setpriority(PRIO_PROCESS, 0, -8);
-  const int in = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+  const auto packed = reinterpret_cast<uintptr_t>(arg);
+  const int in = static_cast<int>(static_cast<uint32_t>(packed));
+  const uint64_t speaker = packed >> 32;
+  if (speaker) ipa_perf_mark(performance::ring, IPA_GUEST, 106, speaker, 0, 0, 1);
   const int ls_unix = g_audio_socket ? listen_unix(g_audio_socket, "audio") : -1;
   if (ls_unix >= 0) logf("ikernel: audio link on %s", g_audio_socket);
   // A previous speaker may still own the optional TCP port when its replacement opens.
@@ -1131,10 +1135,15 @@ void* audio_main(void* arg) {
   uint32_t format[4] = {};      // the driver's first record; format[0] == 0: not seen yet
   size_t may_lag = 0;           // bytes a client may be behind before it loses cycles (200 ms)
   int client = -1;
+  uint64_t connection = 0, connection_sent = 0;
   std::vector<uint8_t> out;     // what the client's socket has not taken yet
   std::vector<uint8_t> record(1 << 16);
   auto drop_client = [&] {
     if (client >= 0) stats.event(7, out.size(), 0);
+    if (connection) {
+      ipa_perf_mark(performance::ring, IPA_GUEST, 119, connection, connection_sent, out.size(), speaker);
+      connection = connection_sent = 0;
+    }
     if (client >= 0) close(client);
     client = -1;
     out.clear();
@@ -1151,6 +1160,7 @@ void* audio_main(void* arg) {
       ssize_t w = send(client, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
       if (w > 0) {
         if (performance::ring) stats.sent += w;
+        if (connection) connection_sent += w;
         out.erase(out.begin(), out.begin() + w);
       } else if (w < 0 && errno == EINTR) {
         continue;
@@ -1194,6 +1204,16 @@ void* audio_main(void* arg) {
         drop_client();
         client = fd;
         stats.event(10, 0, 0);
+        if (speaker) {
+          connection = ipa_perf_producer(performance::ring);
+          ucred peer{};
+          socklen_t length = sizeof peer;
+          const uint64_t client_alias = i == 1 &&
+              getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &length) == 0 ?
+              ipa_perf_process(performance::ring, peer.pid) : 0;
+          ipa_perf_mark(performance::ring, IPA_GUEST, 118, connection, speaker,
+                        performance::process, client_alias);
+        }
         queue_format();
       }
     }
@@ -1212,6 +1232,7 @@ void* audio_main(void* arg) {
           break;
         }
         memcpy(format, f, sizeof f);
+        if (speaker) ipa_perf_mark(performance::ring, IPA_GUEST, 121, speaker, f[1], f[2], f[3]);
         queue_format();
         may_lag = static_cast<size_t>(f[1]) * f[2] * (f[3] / 8) / 5;
         logf("ikernel: speaker: %u Hz, %u channels, %u bits", f[1], f[2], f[3]);
@@ -1219,11 +1240,16 @@ void* audio_main(void* arg) {
         const bool accepted = client >= 0 && out.size() <= may_lag;
         if (accepted) out.insert(out.end(), record.data(), record.data() + r);
         stats.receive(r, out.size(), accepted, client >= 0);
+        if (speaker && stats.last - stats.last_reported >= 1000000000ull) {
+          ipa_perf_mark(performance::ring, IPA_GUEST, 106, speaker, stats.bytes, out.size(), 2);
+          stats.last_reported = stats.last;
+        }
       }
     }
   }
   drop_client();
   if (performance::ring) stats.totals();
+  if (speaker) ipa_perf_mark(performance::ring, IPA_GUEST, 106, speaker, stats.bytes, 0, 3);
   if (ls_unix >= 0) close(ls_unix);
   if (ls_tcp >= 0) close(ls_tcp);
   close(in);
@@ -1243,9 +1269,12 @@ int audio_open(bool cloexec) {
   pthread_attr_t attr;
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-  int e = create_host_thread(&t, &attr, audio_main, reinterpret_cast<void*>(static_cast<intptr_t>(pair[0])));
+  const uint64_t generation = diagnostic::speaker_open(pair[1]);
+  uintptr_t packed = static_cast<uint32_t>(pair[0]) | ((generation <= UINT32_MAX ? generation : 0) << 32);
+  int e = create_host_thread(&t, &attr, audio_main, reinterpret_cast<void*>(packed));
   pthread_attr_destroy(&attr);
   if (e != 0) {
+    diagnostic::speaker_forget(pair[1]);
     close(pair[0]);
     close(pair[1]);
     errno = e;

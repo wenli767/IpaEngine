@@ -14,7 +14,18 @@ inline thread_local uint32_t sample_count[16] = {};
 inline struct ipa_perf_aggregate summaries[16] = {};
 inline uint64_t selected = 0;
 inline uint64_t wait_role = 0;
-inline thread_local uint64_t wait_thread = 0;
+inline thread_local uint64_t wait_thread = 0, sampler_thread = 0;
+inline void register_thread() {
+  if (ring && wait_role) sampler_thread = ipa_perf_process(ring, gettid());
+}
+inline uint64_t thread_alias() {
+  if (!wait_thread) {
+    wait_thread = ipa_perf_producer(ring);
+    if (sampler_thread)
+      ipa_perf_mark(ring, IPA_IDENTITY, 111, process, wait_thread, sampler_thread, image);
+  }
+  return wait_thread;
+}
 // Sample only the selected app and WebKit children. Randomized per-thread spacing
 // avoids repeatedly sampling the same position in a periodic instruction loop.
 inline bool isa_enabled = false;
@@ -77,6 +88,7 @@ inline void forked() {
   for (auto& count : sample_count) count = 0;
   for (auto& stats : summaries) stats = {};
   selected = wait_role = wait_thread = 0;
+  sampler_thread = process;
   isa_enabled = false;
   isa_until = 4096;
   isa_rng = 0;
@@ -101,13 +113,17 @@ inline void exec(const char* path) {
   const char* name = strrchr(path, '/');
   name = name ? name + 1 : path;
   if (foreground && strcmp(path, foreground) == 0) role = 1;
+  else if (strcmp(name, "MTLCompilerService") == 0 && strstr(path, "/System/Library/")) role = 7;
+  else if (strcmp(name, "AudioConverterHighCapacityService") == 0 && strstr(path, "/System/Library/")) role = 8;
+  else if (strcmp(name, "audiomxd") == 0 && strcmp(path, "/usr/libexec/audiomxd") == 0) role = 9;
   else if (strstr(path, "/WebKit") || strncmp(name, "com.apple.WebKit.", 17) == 0) role = 5;
   else if (strcmp(name, "backboardd") == 0 || strcmp(name, "SpringBoard") == 0 ||
            strcmp(name, "IPABoard") == 0 || strcmp(name, "ipa-board") == 0) role = 6;
   else if (strstr(path, "/containers/Bundle/Application/")) role = 2;
   selected = role == 1;
-  wait_role = (role == 1 || role == 5 || role == 6) ? role : 0;
+  wait_role = (role == 1 || role == 5 || role == 6 || role == 7 || role == 8 || role == 9) ? role : 0;
   wait_thread = 0;
+  sampler_thread = gettid() == getpid() ? process : 0;
   isa_enabled = role == 1 || role == 5;
   isa_until = 4096;
   isa_rng = 0;
@@ -115,6 +131,12 @@ inline void exec(const char* path) {
   main_traps = 0;
   for (auto& bucket : main_cpu) bucket = {};
   mark(41, image, role);
+  if (role == 5) {
+    uint64_t subtype = strcmp(name, "com.apple.WebKit.WebContent") == 0 ? 1 :
+                       strcmp(name, "com.apple.WebKit.GPU") == 0 ? 2 :
+                       strcmp(name, "com.apple.WebKit.Networking") == 0 ? 3 : 0;
+    mark(108, image, subtype);
+  }
 }
 
 // One sampled compatibility attempt, mean interval 4096 traps per thread.
@@ -193,7 +215,7 @@ struct Wait {
       // Only already-admitted slow waits. No new clocks or thread lookups
       // on the normal path. Opaque aliases are scoped to the process image.
       if (kind == 50 && wait_role && category >= 1 && category <= 4) {
-        if (!wait_thread) wait_thread = ipa_perf_producer(ring);
+        thread_alias();
         const uint64_t flags = category | (wait_role << 8) | (gettid() == getpid() ? 65536u : 0u);
         ipa_perf_write(ring, IPA_GUEST, 99, started, ended, owner, operation, wait_thread, flags);
       }

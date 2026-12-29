@@ -15,6 +15,60 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_root_cause_evidence_and_missing_edges(self):
+        rows = [
+            (2, 100, 10, 10, 50, 7, 1, 1),
+            (2, 101, 20, 20, 50, 1000, 800, 10),
+            (2, 102, 20, 20, 50, 2, 0, 0),
+            (2, 117, 20, 20, 50, 0, 1, 0),
+            (2, 106, 21, 21, 50, 800, 0, 2),
+            (6, 41, 10, 10, 7, 1, 7, 0),
+            (2, 104, 30, 30, 7, 100, 1, 3),
+            (2, 105, 30, 80, 7, 100, 3, 0),
+            (2, 107, 35, 35, 7, 200, 100, 1),
+            (2, 107, 60, 60, 9, 200, 0, 2),
+        ]
+        report = self.summarize(rows, schema=2)
+        self.assertIn("rejected/short guest writes observed", report)
+        self.assertIn("1 unique enqueue/dequeue joins", report)
+        self.assertIn("MTLCompilerService #7", report)
+        self.assertIn("frame-release dependencies unresolved", report)
+        self.assertNotIn("rejected/short guest writes observed", self.summarize(
+            [r for r in rows if r[1] != 102], schema=2))
+        self.assertIn("0 unique enqueue/dequeue joins", self.summarize(rows[:-1], schema=2))
+        self.assertIn("0 unique enqueue/dequeue joins", self.summarize(rows + [rows[-1]], schema=2))
+        self.assertIn("no retained probe attachment", self.summarize([], schema=2))
+
+    def test_audio_peer_lifecycle_requires_unique_complete_match(self):
+        rate_frame = (48000 << 32) | 8
+        rows = [
+            (2, 118, 10, 10, 80, 50, 7, 8),
+            (2, 121, 11, 11, 50, 48000, 2, 32),
+            (1, 120, 15, 15, 90, 7, 8, rate_frame),
+            (2, 119, 100, 100, 80, 45526544, 0, 50),
+        ]
+        self.assertIn("1 unique complete peer lifecycles", self.summarize(rows, schema=2))
+        self.assertIn("0 unique complete peer lifecycles", self.summarize(rows[:-1], schema=2))
+        self.assertIn("0 unique complete peer lifecycles", self.summarize(
+            rows + [(1, 120, 20, 20, 91, 7, 8, rate_frame)], schema=2))
+        self.assertIn("0 unique complete peer lifecycles", self.summarize(
+            rows[:2] + [(1, 120, 15, 15, 90, 7, 8, rate_frame + 4)] + rows[-1:], schema=2))
+        self.assertIn("0 unique complete peer lifecycles", self.summarize(
+            rows[:2] + [(1, 120, 15, 15, 90, 7, 0, rate_frame)] + rows[-1:], schema=2))
+
+    def test_v014_sanitized_audio_accounting(self):
+        # Exact aggregate observations from the documented v0.3.14 capture.
+        sent, read, trim, written, pad_frame = 45526544, 45472000, 54528, 46902400, 8
+        self.assertEqual(sent - 16, read + trim)
+        self.assertEqual((written - read) // pad_frame, 149 * 1200)
+        report = self.summarize([
+            (2, 96, 100, 100, 7, 9, sent, 0),
+            (1, 97, 101, 101, 8, 2, read, written),
+            (1, 97, 101, 101, 8, 3, trim, 0),
+        ], schema=2)
+        self.assertIn("sent incl headers=45526544/0", report)
+        self.assertIn("no retained probe attachment", report)
+
     def test_overlapping_wait_attribution(self):
         report = self.summarize([
             (4, 81, 25, 25, 1, 1, 0, 0), (4, 81, 425, 425, 1, 2, 0, 0),

@@ -62,3 +62,4 @@ app/src/dev/idroid/panel/PanelOutput.java	a6043983d5d5d15e24f718d7dd5429f62e399c
 kernel/hostlink.cpp	dfbf0d37062822945cf381450441667e9f743ead
 gpu/host/display_out.hpp	a6d92daf2e037d8aa3fd9b7b961fcb379c436fcc
 app/src/dev/idroid/panel/AudioLink.java	94188c0302d982f448b303c679d62f1b570e6de1
+app/src/dev/idroid/panel/HostSocket.java	f651f0cd357b85d6b3033228de74888c777522c3

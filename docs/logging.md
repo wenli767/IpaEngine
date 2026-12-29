@@ -225,3 +225,55 @@ The same Performance logging switch, one-boot export and ring sizes apply. Expor
 Audio summaries update approximately once a second during activity and at teardown. Each probe allows 20 detailed incidents between summaries. Gap and slow-call threshold is 20 ms. Idle, deliberate silence and blocking in the consumer can all produce arrival gaps. The platform counter is polled periodically and around low queue depth, so a delta is observed at poll time. Neither the guest driver write time nor exact acoustic output time is available. Check suppression totals, recorder loss, discontinuities and recording alignment before interpreting an event.
 
 The report also shows the first and second complete 20-second windows after each playable marker, when covered by the capture. These windows use Android apply times and do not establish visual motion or cache state. Use the same actions for comparison. The wait section uses the twelve largest apply gaps over 100 ms in the selected window. A concurrent wait can be incidental, even on a process leader.
+
+### v0.3.15 root-cause probes (additive schema 2)
+
+All probes require the existing boot-scoped Performance logging switch. Existing events and
+ring layout remain unchanged. New numeric IDs do not include raw message or audio data.
+No performance policy changes are intended. Records retain their original observation
+boundaries; a timestamp coinciding with frame delivery is not a causal dependency.
+
+| ID / partition | Source | A / B / C |
+| --- | --- | --- |
+| 100 guest | Speaker generation | Process / image / attachment=1 |
+| 101 guest | Speaker generation | Attempted PCM bytes / accepted PCM bytes / calls (cumulative, header excluded) |
+| 102 guest | Speaker generation | Error count / short writes / unknown accounting |
+| 103 guest | Speaker generation | Attempt bytes / accepted bytes / error class (0 success, 1 would block, 2 interrupted, 3 other) |
+| 106 guest | Speaker generation | Received bytes / current pending bytes / 1 attach, 2 periodic, 3 close |
+| 104–105 guest | Guest process | Parent trap ID / image or operation kind / kind or result class. Kind=1 send, 2 receive, 3 combined; outcome=0 success, 1 timeout, 2 interrupted, 3 other. |
+| 107 guest | Guest process | Unique sampled queued message token / parent trap ID (0 unknown) / 1 enqueue, 2 dequeue, 3 discard |
+| 108 identity | Guest process | Image / WebKit subtype (1 content, 2 GPU, 3 networking, 0 unknown) / 0 |
+| 109 Android | Helper process | Threads enumerated / sampled / scan unavailable |
+| 110 Android | Track generation | 1 raw playback-head position and rate; 2 timestamp frame position and monotonic timestamp |
+| 111 identity | Guest process | Wait-thread alias / sampler thread alias / image |
+| 112 guest | Speaker generation | Process / writer thread alias / image |
+| 113 guest | Guest process | Parent trap / thread alias / image |
+| 114 guest | Guest process | Parent trap / child phase kind / outcome class |
+| 115–116 Android | Sampler thread | 115 user/system ticks and state; 116 schedstat CPU/runnable ns and slices |
+| 117 guest | Speaker generation | Suppressed detail / format status (1 accounted, 2 unknown) / last writer alias |
+
+Guest exec roles 7 (MTLCompilerService), 8 (AudioConverterHighCapacityService), and 9
+(audiomxd) supplement existing role values. Android truncated comm is a sampling hint,
+not proof of the guest executable. Track event 97 subtype 17 records rate adjustment request/result.
+
+The recorder uses 131,072 guest slots and 16,384 protected identity slots. New global detail
+quotas are 8/s for writer anomalies and alias changes, 20/s parent IPC operations (begin/end,
+thread and up to two phases), and 16/s sampled message enqueue plus matching dequeue/discard.
+Speaker counters emit three records each active second per tracked endpoint (8 local slots),
+plus a bridge summary per second. Worker sampling adds four helper groups of up to eight
+threads per four seconds. For a 195-second capture, the IPC quotas alone can add at most
+approximately 26,000 guest rows, before speaker and existing producers. Retention is not
+guaranteed; inspect actual partition loss. No new ring allocation, blocking lock, raw PCM,
+guest messages or path export; the optional helper thread enrollment reads proc stat at startup.
+
+The current implementation uses a bounded descriptor generation/epoch map and conservatively
+leaves untracked inherited/transferred descriptors unknown. The message side table is bounded
+to 64 slots, collisions drop matching evidence. Trap phases distinguish send/receive options;
+a combined call is not proof of a reply. Events 118–121 add connection enrollment/close/format: 118 guest source=connection,
+A=speaker, B=server process, C=client process; 119 guest source=connection, A=sent bytes
+including header, B=pending bytes, C=speaker; 120 Android source=track, A=server,
+B=client, C=rate<<32 | frame bytes; 121 guest source=speaker, A=rate, B=channels,
+C=bits. The reporter admits only unique fully retained peer lifecycles with a matching
+format; reconnects or incomplete peer identity remain unknown. Producer supply before the prebuilt guest HAL write remains
+opaque. Existing relay/frame joins remain separate from these IPC observations. Report missing
+and incomplete evidence as unresolved; do not use these observations as proof of a fix.

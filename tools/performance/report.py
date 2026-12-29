@@ -19,7 +19,8 @@ MS = 1_000_000
 SECONDS = 1_000_000_000
 MAX_ENTRY = 112 * 1024 * 1024
 MAX_RECORDS = 512000
-ROLES = {1: "selected guest executable", 2: "guest", 5: "WebKit", 6: "compositor or board"}
+ROLES = {1: "selected guest executable", 2: "guest", 5: "WebKit", 6: "compositor or board", 7: "MTLCompilerService",
+         8: "AudioConverterHighCapacityService", 9: "audio mixer"}
 GUEST_WAITS = {1: "Mach IPC", 2: "Mach semaphore", 3: "event/poll", 4: "thread synchronization",
                5: "file open/read", 6: "network syscall", 7: "read (file or socket)"}
 HOST_WAITS = {1: "GPU block release", 2: "pipeline create request", 3: "surface writer wait",
@@ -34,6 +35,7 @@ def read_session(stream):
         raise ValueError("unsupported performance schema or clock")
     partitions = 6 if schema == 1 else 8
     records, coverage, invalid = [], {}, 0
+    seen = set()
     for raw in stream:
         if len(raw) > 512:
             raise ValueError("performance record exceeds the schema bound")
@@ -45,8 +47,11 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not 1 <= event <= 99:
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= 121 and (schema == 2 or event <= 99)):
                 raise ValueError("invalid record bounds")
+            if (partition, seq) in seen:
+                raise ValueError("duplicate partition sequence")
+            seen.add((partition, seq))
             records.append(row)
             if len(records) > MAX_RECORDS:
                 raise OverflowError("too many performance records")
@@ -263,7 +268,7 @@ def audio_findings(by_event, origin):
              7: "trim bytes/lag bytes", 8: "stop/read result and queued frames", 9: "play target frames",
              10: "reprime ahead/target", 11: "release", 12: "write ns/result",
              13: "socket read ns/result", 16: "track performance mode",
-             14: "reprimes/underrun counter (-1 unknown)", 15: "buffer/capacity frames"}}
+             14: "reprimes/underrun counter (-1 unknown)", 15: "buffer/capacity frames", 17: "requested playback rate/result"}}
     out = []
     for event, name in ((96, "bridge"), (97, "Android")):
         rows = by_event[event]
@@ -284,6 +289,136 @@ def audio_findings(by_event, origin):
         out.extend(latest.values())
         out.append(f"Audio {name}: {len(incidents)} retained events, showing first 40. Gaps include idle time.")
         out.extend(incidents[:40])
+    return out
+
+
+def diagnostic_findings(by_event, coverage, invalid, origin):
+    """Do not infer causal edges from temporal proximity or incomplete sources."""
+    out = []
+    loss = invalid or len(coverage) != 8 or any(
+        any(v.get(k, 0) for k in ("missing", "dropped", "overwritten"))
+        for p, v in coverage.items() if p in (1, 2, 6))
+    out.append("Root-cause probes: " + ("retained loss or missing coverage; conclusions limited."
+                                        if loss else "no reported loss in probe partitions."))
+    starts = defaultdict(list)
+    for r in by_event[100]:
+        starts[r[5]].append(r)
+    for eid, rows in starts.items():
+        totals = [r for r in by_event[101] if r[5] == eid]
+        quality = [r for r in by_event[102] if r[5] == eid]
+        bridge = [r for r in by_event[106] if r[5] == eid and r[8] in (2, 3)]
+        if len(rows) != 1 or not totals or not quality or not bridge:
+            out.append(f"Speaker #{eid}: missing or ambiguous endpoint evidence; unresolved.")
+            continue
+        latest = totals[-1]
+        status = next((r for r in reversed(by_event[117]) if r[5] == eid and r[4] == latest[4]), None)
+        if not status or status[7] != 1:
+            out.append(f"Speaker #{eid}: format/coverage status unavailable; unresolved.")
+            continue
+        q = next((r for r in reversed(quality) if r[4] == latest[4]), None)
+        if not q or q[8] or loss or latest[7] > latest[6]:
+            out.append(f"Speaker #{eid}: incomplete writer accounting; unresolved.")
+            continue
+        attempted, accepted, calls = latest[6:]
+        out.append(f"Speaker #{eid}: attempted {attempted}, accepted {accepted} bytes "
+                   f"({calls} calls), errors={q[6]}, short={q[7]}. "
+                   f"Bridge received {bridge[-1][6]} bytes at its own observation boundary; "
+                   f"{status[6]} suppressed anomaly records.")
+        if attempted > accepted and (q[6] or q[7]):
+            out.append(f"Speaker #{eid}: rejected/short guest writes observed; "
+                       "narrowed to writer boundary, audible causation unresolved.")
+        else:
+            out.append(f"Speaker #{eid}: no rejected bytes in retained writer totals; "
+                       "production cadence, in-flight bytes and playback dependency unresolved.")
+    if not starts:
+        out.append("Speaker writer: no retained probe attachment; unresolved (older export or inactive source).")
+    frame_times = defaultdict(list)
+    for r in by_event[81]:
+        frame_times[r[5]].append(r[3])
+    stalls = sorted(((b-a, a, b) for times in frame_times.values()
+                     for a, b in zip(times, times[1:]) if b-a > 100*MS), reverse=True)[:12]
+    for duration, a, b in sorted(stalls, key=lambda x: x[1]):
+        overlapping = [r for r in by_event[114] if r[3] < b and r[4] > a]
+        out.append(f"Stall {(a-origin)/SECONDS:.3f}s, {duration/MS:.1f} ms: "
+                   f"{len(overlapping)} sampled IPC phases overlap; "
+                   "frame-producing dependency/release not established.")
+    # A one-to-one peer lifecycle only when both sides enrolled and all relevant
+    # records are retained. Never match reconnects solely by timestamp order.
+    server = defaultdict(list)
+    client = defaultdict(list)
+    for r in by_event[118]:
+        if r[7] and r[8]:
+            server[(r[7], r[8])].append(r)
+    for r in by_event[120]:
+        if r[6] and r[7]:
+            client[(r[6], r[7])].append(r)
+    joins = 0
+    for peers, links in server.items():
+        tracks = client[peers]
+        if loss or len(links) != 1 or len(tracks) != 1:
+            continue
+        link, track = links[0], tracks[0]
+        close = [r for r in by_event[119] if r[5] == link[5] and r[8] == link[6]]
+        if len(close) != 1 or not link[3] <= track[3] <= close[0][3]:
+            continue
+        format_rows = [r for r in by_event[121] if r[5] == link[6]]
+        if len(format_rows) != 1:
+            continue
+        rate, channels, bits = format_rows[0][6:]
+        if track[8] != ((rate << 32) | (channels * (bits // 8))):
+            continue
+        joins += 1
+        out.append(f"Audio unique peer lifecycle: speaker #{link[6]}, connection #{link[5]}, "
+                   f"track #{track[5]}, {rate} Hz, {channels * (bits // 8)} bytes/frame. "
+                   "Connection send bytes include the format header; actual consumption still needs interval accounting.")
+    out.append(f"Playback clock: {len(by_event[110])} retained observations; "
+               f"{joins} unique complete peer lifecycles; other connection joins unknown.")
+    helpers = [r for r in by_event[41] if r[7] in (7, 8, 9)]
+    if helpers:
+        for r in helpers:
+            out.append(f"Guest helper {ROLES[r[7]]} #{r[5]}, image {r[6]} identified at "
+                       f"{(r[3]-origin)/SECONDS:.3f}s; readiness dependency unresolved.")
+    else:
+        out.append("Guest helper identities: not retained; loading dependency unresolved.")
+    operations = defaultdict(list)
+    for r in by_event[104] + by_event[105]:
+        operations[r[6]].append(r)
+    messages = defaultdict(list)
+    for r in by_event[107]:
+        messages[r[6]].append(r)
+    matched = 0
+    for token, edges in messages.items():
+        enqueues = [r for r in edges if r[8] == 1]
+        dequeues = [r for r in edges if r[8] == 2]
+        if len(edges) != 2 or len(enqueues) != 1 or len(dequeues) != 1:
+            continue
+        send, recv = enqueues[0], dequeues[0]
+        if recv[3] < send[3] or loss:
+            continue
+        matched += 1
+        # A matched message is not by itself a matched reply or a frame dependency.
+        if matched <= 20:
+            out.append(f"IPC message #{token}: process #{send[5]} to #{recv[5]}, "
+                       f"queue residence {(recv[3]-send[3])/MS:.2f} ms; "
+                       f"parent operations {send[7] or 'unknown'}/{recv[7] or 'unknown'}.")
+    aliases = defaultdict(set)
+    for r in by_event[111]:
+        aliases[(r[5], r[6], r[8])].add(r[7])
+    out.append(f"Thread identities: {sum(len(v) == 1 for v in aliases.values())} unique guest/sampler joins; "
+               "missing joins remain unknown.")
+    out.append(f"Speaker thread observations: {len(by_event[112])}; "
+               f"helper worker coverage samples: {len(by_event[109])}; "
+               f"worker runnable samples: {len(by_event[116])}.")
+    complete = 0
+    for edges in operations.values():
+        if len(edges) != 2 or {r[2] for r in edges} != {104, 105}:
+            continue
+        start, end = sorted(edges, key=lambda r: r[2])
+        if start[5] == end[5] and start[3] == end[3] and start[8] == end[7]:
+            complete += 1
+    out.append(f"IPC: {matched} unique enqueue/dequeue joins, {complete} complete trap spans, "
+               f"{len(by_event[114])} observed send/receive phases; "
+               "unmatched/cancelled exchanges and frame-release dependencies unresolved.")
     return out
 
 
@@ -640,6 +775,7 @@ def describe(session, window=None):
     out.extend(describe_display_matches(by_event, direct, relayed))
     out.extend(wait_overlaps(by_event, origin))
     out.extend(audio_findings(by_event, origin))
+    out.extend(diagnostic_findings(by_event, coverage, invalid, origin))
     if by_event[98]:
         out.append(f"Fast conversion dispatch: {len(by_event[98])} sampled FJCVTZS entries.")
     out.extend(phase_findings(all_records, origin))

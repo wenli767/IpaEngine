@@ -39,6 +39,9 @@ struct ipa_perf_header {
   // reads a coherent snapshot without taking that lock.
   uint64_t surface_sequence, surface_capacity, surface_bytes, surface_peak;
   uint64_t surface_retiring, surface_count, surface_inconsistent;
+  uint64_t diagnostic_limits[3];
+  // Private IPC correlation slots (never exported). Protected by existing IPC lock.
+  struct { uint64_t key, token; } diagnostic_ipc[64];
 };
 
 static inline uint64_t ipa_perf_clock(clockid_t clock) {
@@ -123,7 +126,7 @@ static inline void ipa_perf_write(struct ipa_perf_header* h, enum ipa_perf_parti
   if (!h) return;
   // Lifecycle and attribution must survive even when the high-frequency tails wrap.
   switch (event) {
-    case 40: case 41: case 49: case 60: case 61: case 62: case 70: case 85:
+    case 40: case 41: case 49: case 60: case 61: case 62: case 70: case 85: case 108:
       p = IPA_IDENTITY;
       break;
   }
@@ -199,7 +202,7 @@ static inline void ipa_perf_mark(struct ipa_perf_header* h, enum ipa_perf_partit
 // processes. Fast events cannot consume another timing category's quota.
 static inline int ipa_perf_admit(struct ipa_perf_header* h, unsigned lane,
                                   uint64_t now, unsigned per_second) {
-  uint64_t* limit = &h->limits[lane];
+  uint64_t* limit = lane < 33 ? &h->limits[lane] : &h->diagnostic_limits[lane - 33];
   const uint64_t sec = (now / 1000000000ull) << 32;
   uint64_t old = __atomic_load_n(limit, __ATOMIC_RELAXED);
   for (int attempt = 0; attempt < 3; ++attempt) {

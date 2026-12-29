@@ -7,6 +7,7 @@ namespace idroid::hostlink {
 // Cumulative totals survive rate limiting of individual anomaly timestamps.
 struct AudioStats {
   uint64_t last = 0, next = 0, packets = 0, bytes = 0, dropped = 0;
+  uint64_t last_reported = 0;
   uint64_t peak = 0, blocked = 0, suppressed = 0, budget = 20, sent = 0;
   void event(uint64_t kind, uint64_t a, uint64_t b) {
     if (!performance::ring) return;

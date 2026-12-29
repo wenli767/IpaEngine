@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ipa_perf_guest.h"
+#include "ipa_diagnostic.h"
 #include "trap.h"
 
 #include <atomic>
@@ -104,7 +105,9 @@ static void call(ucontext_t* uc) {
       }
     }
     performance::Wait wait(50, category, 16);
+    diagnostic::IpcOperation operation(category == 1 ? a[1] : 0);
     uint64_t kr = mach(c, n, a);
+    operation.finish(kr);
     wait.finish();
     ILOG(kTrap, "[%d] mach %s(%#llx, %#llx, %#llx, %#llx) = %#llx", c.th ? c.th->host_tid : 0,
          mach_name(n), (unsigned long long)a[0], (unsigned long long)a[1],
