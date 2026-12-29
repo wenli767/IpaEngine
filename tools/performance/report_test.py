@@ -29,7 +29,7 @@ class ReportTest(unittest.TestCase):
             [2, 2, 126, 2100000, 2100000, 643, 12567, 8208, 1],
             [2, 3, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
             # A future unknown event must still be flagged, not silently accepted.
-            [2, 4, 128, 2300000, 2300000, 269, 0, 0, 0],
+            [2, 4, 135, 2300000, 2300000, 269, 0, 0, 0],
         ]
         rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
         wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
@@ -46,8 +46,32 @@ class ReportTest(unittest.TestCase):
         for partition, event in ((1, 125), (2, 126), (2, 127), (6, 111), (7, 93)):
             self.assertTrue(valid_event(3, partition, event))
         for partition, event in ((2, 125), (1, 126), (1, 127), (3, 126),
-                                 (0, 127), (7, 125), (2, 128)):
+                                 (0, 127), (7, 125), (2, 135)):
             self.assertFalse(valid_event(3, partition, event))
+
+    def test_schema_three_causal_chain_events(self):
+        for kind in range(128, 135):
+            self.assertTrue(valid_event(3, 2, kind))
+            self.assertFalse(valid_event(3, 1, kind))
+        report = self.summarize([
+            (2, 130, 1, 1, 33, 201, (1 << 32), 0),
+            (2, 128, 2, 2, 201, 800, 500, 100),
+            (2, 129, 2, 2, 201, 50, 100, 50),
+            (2, 131, 3, 3, 33, 77, (1 << 32) | 14, 0),
+            (2, 131, 4, 4, 33, 77, (3 << 32) | 14, 0),
+            (2, 131, 5, 5, 33, 77, (4 << 32) | 14, 0),
+            (2, 131, 6, 6, 33, 77, (6 << 32) | 14, 1),
+            (2, 132, 5, 6, 33, 77, (5 << 32) | 14, 1),
+            (2, 133, 7, 7, 10, (8 << 32) | 9, 2, (1 << 32) | 31),
+            (2, 133, 8, 8, 21, (8 << 32) | 9, 10, (2 << 32) | 32),
+            (2, 133, 9, 9, 10, (8 << 32) | 9, 51, (3 << 32) | 32),
+            (2, 134, 7, 9, 10, (8 << 32) | 9, 51, 1),
+        ], schema=3)
+        self.assertIn("Audio relay #201", report)
+        self.assertIn("received=800, forwarded=500, discarded=200 bytes", report)
+        self.assertIn("1 reached enqueue/dequeue/worker-end", report)
+        self.assertIn("1 have request, service reply enqueue and selected-client receive", report)
+        self.assertIn("2.00 ms on port-generation", report)
 
     def test_old_schemas_still_reject_new_events(self):
         for schema, allowed in ((1, 99), (2, 121)):
