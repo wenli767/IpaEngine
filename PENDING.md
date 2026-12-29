@@ -1,13 +1,19 @@
 # IPAEngine v0.3.18 implementation handoff
 
 
-## Corrective checkpoint — drift review (2026-12-29)
+## Current corrective checkpoint — drift review (2026-12-29)
+
+The [approved plan](docs/v0.3.18-experiment-controls-plan.md) was consolidated and verified at commit `793277f2610b9aa65c247467b631f0e28cfb22e5`: unchanged feature scope, explicit acceptance evidence, A–C before signing, D before release, E after release. Documentation only; no new build or runtime result.
 
 The previous two signed APKs are **superseded for acceptance**, not normal releases. This checkpoint corrects boot-specific outcome identity and monotonic counters, recorder reattachment/export versus selected preference, prerequisite failure blocking, named failure shutdown, migration program identity, native JSCVT concurrent publication classification, and PCM priority readback. The existing original iDroid pin, package, signer, controls and approved plan are unchanged.
 
 Verified locally: staged pinned overlay; full Android Java compilation (only existing Kotlin annotation/deprecation warnings); ARM64 ikernel compilation and link at Android API 33; host GPU return, JIT, conversion/ABI/QoS, advice and shared outcome tests; all 20 report tests; focused Go migration fixtures; JVM tests of actual preference snapshots/migration and checked fwprep process failure, timeout and interruption; pinned keyboard/Back/observer equivalence and panel wire tests. These are not S20 runtime results.
 
 The workflow now runs these regressions and mechanically refuses **a new signed build** while [known A–C acceptance blockers](tools/acceptance/v0.3.18-blockers.txt) remain. It has an exact-artifact in-place upgrade gate and normal-release publication job, both still unrun. The old signed APK is not the corrected source. **Next:** close each listed blocker with actual corresponding evidence, then let the gated workflow sign, verify upgrade and publish the normal release; verify the exact downloaded asset. Do not clear the gate because compilation passes. No new owner approval is needed for this approved work. Gate E remains S20 testing after verified delivery.
+
+## Historical checkpoints — superseded
+
+The following checkpoints are retained as evidence only; their earlier next actions are superseded by the current checkpoint above.
 
 **Partial development checkpoint — not installable / not released.** Clean source branch `work/v0.3.18-clean` starts at original upstream `70960304e824a29070440e5e31af3fe80ae77698`; iDroid stays pinned to `4dd8a9ade0fcb81839612122e55c1730877cf5cc`. Follow [approved plan](docs/v0.3.18-experiment-controls-plan.md) and current charter.
 
@@ -16,7 +22,7 @@ The workflow now runs these regressions and mechanically refuses **a new signed 
 - Selectively ported v0.3.2 preload and v0.3.3 live FPS overlay from their original feature commits. Initial Version History & Experiments settings and a bounded Java boot outcome record expose the real preload hook only; no fake toggles. Preserve the already-working upstream standard keyboard (optional historical keyboard modes were never imported on this clean branch).
 - Verified pinned overlay staging, firmware tests excluding Sileo and environment-blocked TestFirmwareFD, preload profile validation, JVM release metadata/order tests, and local JVM fake-preference tests for preload snapshot/pending restart/stale outcomes. No Android SDK/NDK build or S20 runtime verification.
 
-**Execution authorization:** Continue autonomously through approved Gates A–D, including CI fixes, signed build and verified normal GitHub Release delivery. Intermediate checkpoints are not stopping points. Pause only for a concrete blocker requiring the owner; complete independent work first. Gate E requires the owner's S20 testing after delivery. [Execution rule](docs/v0.3.18-experiment-controls-plan.md#6-execution-order-and-exclusions).
+**Execution authorization:** Continue autonomously through approved Gates A–D, including CI fixes, signed build and verified normal GitHub Release delivery. Intermediate checkpoints are not stopping points. Pause only for a concrete blocker requiring the owner; complete independent work first. Gate E requires the owner's S20 testing after delivery. [Execution rule](docs/v0.3.18-experiment-controls-plan.md#5-execution-order-and-exclusions).
 
 **Next:** port the opt-in recorder and GPU/JIT/CPU/native conversion/IPC/audio/readahead experiments with their required dependencies; complete concurrency-safe native status publication, flag eligibility/failure semantics, migration of legacy preferences, telemetry and UI acceptance, experimental signing/CI workflow and release metadata gates. Continue directly to build/sign/publish the completed implementation; do not release this incomplete checkpoint. Actual S20 validation remains Gate E.
 
