@@ -21,7 +21,7 @@
 +              static_cast<uint32_t>(rq.in[8]) : 0;
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
-+                         uint64_t{1} << 32, peer ? peer->id : 0);
++                         uint64_t{1} << 32, ipa_perf_host);
            // The display connection arrives after the startup thread scan.
            // Place its worker once, like the service and display relay threads.
 @@ -702,4 +716,8 @@
@@ -30,7 +30,7 @@
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
 +                         (uint64_t{2} << 32) | static_cast<uint32_t>(result),
-+                         peer ? peer->id : 0);
++                         ipa_perf_host);
            // Read -v's end before any log write and finish the frame trace before the -v
            // summary, so neither log's formatting is charged to a release interval.
 @@ -711,4 +729,9 @@
@@ -40,7 +40,7 @@
 +              static_cast<uint32_t>(rq.in[3]) : 0;
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
-+                         uint64_t{3} << 32, peer ? peer->id : 0);
++                         uint64_t{3} << 32, ipa_perf_host);
            std::optional<FrameTrace> frame;
            if (g_trace_frames) {
 @@ -722,4 +745,8 @@
@@ -49,7 +49,7 @@
 +          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
 +            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
 +                         (uint64_t{4} << 32) | static_cast<uint32_t>(rp.result),
-+                         peer ? peer->id : 0);
++                         ipa_perf_host);
            if (frame) {
              frame->mark(FrameTrace::Returned);
 --- a/gpu/host/display_out.hpp
