@@ -9,6 +9,8 @@ struct AudioStats {
   uint64_t last = 0, next = 0, packets = 0, bytes = 0, dropped = 0;
   uint64_t last_reported = 0;
   uint64_t peak = 0, blocked = 0, suppressed = 0, budget = 20, sent = 0;
+  uint64_t generation = 0, sent_pcm = 0, pending_pcm = 0;
+  uint64_t drop_no_client = 0, drop_backlog = 0, drop_disconnected = 0;
   void event(uint64_t kind, uint64_t a, uint64_t b) {
     if (!performance::ring) return;
     if (!budget) { ++suppressed; return; }
@@ -20,6 +22,11 @@ struct AudioStats {
     performance::mark(96, 2, dropped, peak);
     performance::mark(96, 3, blocked, suppressed);
     performance::mark(96, 9, sent, 0);
+    if (generation) {
+      ipa_perf_mark(performance::ring, IPA_GUEST, 128, generation, bytes, sent_pcm, pending_pcm);
+      ipa_perf_mark(performance::ring, IPA_GUEST, 129, generation,
+                    drop_no_client, drop_backlog, drop_disconnected);
+    }
   }
   void receive(uint64_t size, size_t pending, bool accepted, bool connected) {
     if (!performance::ring) return;
@@ -30,6 +37,8 @@ struct AudioStats {
     bytes += size;
     if (!accepted) {
       dropped += size;
+      if (connected) drop_backlog += size;
+      else drop_no_client += size;
       event(connected ? 5 : 6, size, pending);
     }
     if (pending > peak) peak = pending;
