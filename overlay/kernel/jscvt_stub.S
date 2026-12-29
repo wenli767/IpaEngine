@@ -6,7 +6,9 @@
 .balign 16
 .global idroid_jscvt_template_begin
 idroid_jscvt_template_begin:
-    sub sp, sp, #416
+    // 128-byte Darwin guest red zone [old SP-128, old SP) must remain untouched.
+    // 416 bytes of private frame plus 128 bytes of separation = 544 bytes.
+    sub sp, sp, #544
     stp x0, x1, [sp, #128]
     stp x2, x3, [sp, #144]
     stp x4, x5, [sp, #160]
@@ -62,7 +64,7 @@ idroid_jscvt_template_fmov:
     ldp x26, x27, [sp, #336]
     ldp x28, x29, [sp, #352]
     ldr x30, [sp, #368]
-    add sp, sp, #416
+    add sp, sp, #544
 .global idroid_jscvt_template_resume
 idroid_jscvt_template_resume:
     b .  // replaced with a direct branch to original site + 4
@@ -89,7 +91,7 @@ idroid_jscvt_template_resume:
     ldp x26, x27, [sp, #336]
     ldp x28, x29, [sp, #352]
     ldr x30, [sp, #368]
-    add sp, sp, #416
+    add sp, sp, #544
 .global idroid_jscvt_template_fault
 idroid_jscvt_template_fault:
     .inst 0x00000000  // UDF: SIGILL fallback if FPCR cannot be emulated in place
