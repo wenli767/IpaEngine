@@ -38,6 +38,7 @@ int g_fail_worker_create_count = 0;
 namespace {
 int g_base_nice = 0, g_min_nice = 0;  // startup niceness and RLIMIT_NICE floor
 bool g_nice_usable = false;
+bool g_pcm_repair = true;
 thread_local int32_t t_nice = INT32_MIN;  // fallback cache when running without ThreadHost
 thread_local uint32_t t_qos_state = 0;
 
@@ -83,6 +84,8 @@ void qos_nice_reset_worker(uint32_t qos) {
 }  // namespace
 
 void qos_nice_init() {
+  const char* repair = getenv("IPA_PCM_QOS_REPAIR");
+  g_pcm_repair = !repair || strcmp(repair, "0") != 0;
   errno = 0;
   const int base = getpriority(PRIO_PROCESS, 0);
   if (base == -1 && errno) return;
@@ -117,7 +120,7 @@ uint32_t current_qos_state() {
 // Never retries on a thread that has already received EPERM or EACCES.
 int reconcile_pcm_writer_nice() {
   static thread_local bool forbidden = false;
-  if (!g_nice_usable) return 4;
+  if (!g_nice_usable || !g_pcm_repair) return 4;
   ThreadHost* th = self_thread();
   if (!th) return 4;
   if (__atomic_exchange_n(&th->nice_lock, 1, __ATOMIC_ACQUIRE)) return 4;
