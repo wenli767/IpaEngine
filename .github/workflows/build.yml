@@ -58,6 +58,10 @@ jobs:
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
             tools/performance/jit-pauth-test.cpp -o "$RUNNER_TEMP/jit-pauth"
           "$RUNNER_TEMP/jit-pauth"
+      - name: Verify packed libpthread defaults for iOS 27
+        run: |
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/pthread-reg-test.cpp -o "$RUNNER_TEMP/pthread-reg-test"
+          "$RUNNER_TEMP/pthread-reg-test"
       - name: Verify bounded iOS readahead hints
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror tools/performance/io-advice-test.cpp -o "$RUNNER_TEMP/io-advice-test"
