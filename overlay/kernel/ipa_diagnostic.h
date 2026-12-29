@@ -31,6 +31,14 @@ inline void pcm_open(int fd) {
   __atomic_store_n(&pcm_fd_token[fd], token, __ATOMIC_RELEASE);
 }
 
+inline bool pcm_marked(int fd) {
+  if (fd < 0 || static_cast<unsigned>(fd) >= kAudioFds ||
+      __atomic_load_n(&pcm_fd_owner[fd], __ATOMIC_ACQUIRE) != static_cast<uint32_t>(getpid()))
+    return false;
+  const uint64_t token = __atomic_load_n(&pcm_fd_token[fd], __ATOMIC_ACQUIRE);
+  return token && token == __atomic_load_n(&pcm_active_token, __ATOMIC_ACQUIRE);
+}
+
 inline void pcm_forget(int fd) {
   if (fd < 0 || static_cast<unsigned>(fd) >= kAudioFds) return;
   __atomic_store_n(&pcm_fd_token[fd], 0, __ATOMIC_RELEASE);
