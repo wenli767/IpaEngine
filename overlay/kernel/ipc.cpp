@@ -343,6 +343,14 @@ struct IpcHold {
     g_gone_handles = &handles;
   }
   ~IpcHold() {
+    // A common IPC transaction has no deferred wake or callback. The
+    // cross-process lock itself already coordinates process quiescence.
+    if (batch.n == 0 && handles.n == 0 && handles.extra.empty()) {
+      g_wakes = nullptr;
+      g_gone_handles = nullptr;
+      g->lock.unlock();
+      return;
+    }
     shm::QuiesceGuard deferred;
     g_wakes = nullptr;
     g_gone_handles = nullptr;
@@ -1564,11 +1572,13 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
     m->sender_auid = -1;
     m->sender_asid = 100000;
   } else {
+    // One consistent thread credential snapshot per Mach send.
+    const auto& sender_cred = proc::cred();
     m->sender_pid = g->tasks[g_task].pid;
-    m->sender_uid = proc::cred().euid;
-    m->sender_gid = proc::cred().egid;
-    m->sender_ruid = proc::cred().ruid;
-    m->sender_rgid = proc::cred().rgid;
+    m->sender_uid = sender_cred.euid;
+    m->sender_gid = sender_cred.egid;
+    m->sender_ruid = sender_cred.ruid;
+    m->sender_rgid = sender_cred.rgid;
     m->sender_asid = proc::asid();
     m->sender_auid = trap::audit_auid_of(m->sender_asid);
   }
