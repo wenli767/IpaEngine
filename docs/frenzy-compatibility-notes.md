@@ -1,6 +1,6 @@
 # Frenzy compatibility investigation (IpaEngine and iDroid)
 
-**Recorded:** 2026-12-24. **Status:** Frenzy is not confirmed usable in IpaEngine; a later iDroid test reaches account verification but completion remains unverified.
+**Recorded:** 2026-12-24; **upstream resolution checked:** 2026-12-29. **Status:** Official IpaEngine v0.3.0 reports the Frenzy **Continue** blocker fixed by restoring media-file support. Full Frenzy sign-in/end-to-end function on the S20 remains unverified here.
 
 This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
 
@@ -56,6 +56,18 @@ There was evidence of successful network asset downloads as well. These messages
 
 The IpaEngine app-mode environment is deliberately smaller than full iDroid: [`docs/ipa-board.md`](ipa-board.md) documents the lack of an iOS Home Screen and notifications, and [`overlay/tools/fwprep/board.go`](../overlay/tools/fwprep/board.go) limits launched services. Its comments list `com.apple.usernotificationsd` among excluded services while `com.apple.cfprefsd.xpc.daemon` is retained. A `cfprefsd` connection error **does not by itself prove** the daemon was excluded. It is plausible that missing services or incompatible graphical/ML facilities matter to Frenzy, but no root cause has been isolated.
 
+## v0.3.0 upstream resolution: media parser dependency
+
+**Source-verified upstream change, not a controlled S20 test:** In official IpaEngine **v0.2.0**, the app-mode `ipaBoardJobs` allowlist included `com.apple.mediaplaybackd` and `com.apple.videocodecd` but **omitted `com.apple.mediaparserd`**. Official **v0.3.0** adds exactly this entry:
+
+```go
+"com.apple.mediaparserd": true, // video and sound files, for mediaplaybackd
+```
+
+The [official v0.3.0 release notes](https://github.com/Ma7moud3ly/IpaEngine/blob/v0.3.0/docs/releases/v0.3.0.md) explicitly state that video/sound files packaged inside apps now play and identify missing media playback as why Frenzy's **Continue** button failed. Compare the [v0.2.0 allowlist](https://github.com/Ma7moud3ly/IpaEngine/blob/v0.2.0/overlay/tools/fwprep/board.go) with [v0.3.0](https://github.com/Ma7moud3ly/IpaEngine/blob/v0.3.0/overlay/tools/fwprep/board.go). This is the upstream-supported explanation for the earlier blocked transition, **not** proof that all Frenzy features or authentication now work on the owner's device.
+
+**Investigation lesson:** The v0.2.1 experimental-service shortlist (notifications, PluginKit, network helper, system events, accounts) [missed `mediaparserd`](v0.2.1-implementation-plan.md). The earlier Core ML, IOSurface, notifications and DNS warnings were plausible leads but did not establish the blocking dependency. For future compatibility/performance investigations, identify the **specific operation unable to progress**, trace its producer/consumer or daemon dependency chain, and compare actual enabled services/source with a working reference before proposing or testing fixes. Do not treat visible log errors alone as causal proof. This media-service finding does **not** explain later game lag, audio glitches or slow loading.
+
 ## Obtaining detailed logs
 
 Ordinary **Share Logs** was insufficient for troubleshooting some early app startup events. During the investigation:
@@ -77,10 +89,10 @@ printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env
 
 ## Open questions / next checks
 
-1. **Frenzy under IpaEngine:** Why does the v0.2.0 introduction register a tap but fail to transition? Correlate its event with targeted logs; compare services and behavior to full iDroid. Do not assume any listed Core ML, notification, preferences, or graphics warning is causal.
+1. **Frenzy under IpaEngine:** The upstream v0.3.0 media parser fix explains the v0.2.0 Continue blocker. If further compatibility verification is needed, record the exact installed build, S20 behavior beyond Continue and any sign-in failure separately; do not re-open the original daemon hypotheses without new contrary evidence.
 2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
-3. **Evidence for upstream:** Add a concise v0.2.0 update and a redacted log bundle/screen recording to **existing [issue #1](https://github.com/Ma7moud3ly/IpaEngine/issues/1)**. A new issue is not needed for the same Frenzy failure. Detailed-logging UX may be suggested briefly in the comment.
-4. **Source synchronization:** Upstream **v0.2.0** is merged into this fork. No unsuccessful experimental code changes were added in this merge; this note remains historical testing evidence.
+3. **Evidence for upstream:** The original Continue failure is reported fixed upstream in v0.3.0. Report only a **reproduced residual issue**, with the exact build and redacted evidence, rather than opening another issue for the already addressed blocker.
+4. **Source synchronization:** The recorded merge of upstream **v0.2.0** into this fork is historical; the v0.3.0 fix above was verified in **upstream source**, not by this document's S20 runtime tests or by assuming the fork's current branch contains it.
 
 ## References
 
