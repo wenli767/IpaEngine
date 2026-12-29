@@ -45,7 +45,11 @@ def apply(root: Path) -> None:
         path = root / relative
         content = path.read_text(encoding="utf-8")
         if content.count(old) != 1 or new in content:
-            raise ValueError(f"{relative}: pinned source mismatch or already patched")
+            # Source-only context makes pinned-patch drift diagnosable in CI.
+            lines = content.splitlines()
+            hits = [i for i, line in enumerate(lines) if "render_scissor_bounds" in line or "set_render_area_hint" in line]
+            context = " | ".join(f"{i + 1}: {lines[i].strip()}" for i in hits[:12])
+            raise ValueError(f"{relative}: pinned source mismatch or already patched; anchors: {context}")
         changes.append((path, content.replace(old, new, 1)))
     for path, updated in changes:
         path.write_text(updated, encoding="utf-8")
