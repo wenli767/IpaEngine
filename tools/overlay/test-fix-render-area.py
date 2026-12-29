@@ -18,7 +18,7 @@ class SourcePatchTest(unittest.TestCase):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("prefix\n" + before + "suffix\n", encoding="utf-8")
 
-    def test_all_fresh_passes_clear_the_old_hint(self):
+    def test_conservative_render_area_defaults_to_full_pass(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.make_fixture(root)
@@ -29,7 +29,9 @@ class SourcePatchTest(unittest.TestCase):
                 self.assertEqual(data.count(after), 1)
                 self.assertTrue(data.endswith("suffix\n"))
             cmdbuf = (root / "crates/reims-vgpu/src/graphics/decode/cmdbuf.rs").read_text()
-            self.assertLess(cmdbuf.index("pass.clear_render_area_hint();"),
+            self.assertIn("IPA_RENDER_AREA_HINTS", cmdbuf)
+            self.assertIn('std::ffi::OsStr::new("1")', cmdbuf)
+            self.assertLess(cmdbuf.index("get_or_init("),
                             cmdbuf.index("pass.set_render_area_hint(hint);"))
 
     def test_unknown_pin_fails_without_partial_changes(self):
