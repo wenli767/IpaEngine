@@ -43,8 +43,8 @@ def _round_ns(start, end):
 def _status_metadata(contents, recorder_boot):
     result = {"source_revision": None, "build": None, "idroid_pin": None,
               "experiment_boot": None, "recorder_boot": None,
-              "boot_join_verified": False, "experiments": {},
-              "preload": None, "missing": []}
+              "boot_join_verified": False, "recorder_applied": None,
+              "experiments": {}, "preload": None, "missing": []}
     if not contents:
         result["missing"].append("experiment-status.txt unavailable")
         return result
@@ -65,6 +65,8 @@ def _status_metadata(contents, recorder_boot):
                 result["recorder_boot"] = int(line.split(":", 1)[1].strip())
             except ValueError:
                 pass
+        elif line.startswith("Recorder applied: "):
+            result["recorder_applied"] = {"true": True, "false": False}.get(line.partition(": ")[2].strip())
         elif line.startswith("Requested: "):
             result["preload"] = line
         elif ": requested " in line:
@@ -72,12 +74,18 @@ def _status_metadata(contents, recorder_boot):
             flag = raw.split(";", 1)[0].strip()
             rest = raw.partition("; Last boot: ")[2]
             applied = rest != "Off" and not rest.startswith("No boot") and bool(rest)
+            activated = rest.startswith("Activated")
+            attempted = rest.startswith("Attempted") or activated or rest.startswith("Failed")
+            ineligible = rest.startswith("Not eligible")
+            failed = rest.startswith("Failed") or rest.startswith("Boot blocked")
             result["experiments"][name] = {
                 "requested_now": {"true": True, "false": False}.get(flag),
                 "outcome_last_boot": rest or None,
                 "applied_last_boot": applied if rest else None,
-                "activated": rest.startswith("Activated") if rest else None,
-                "eligible": False if rest.startswith("Not eligible") else None,
+                "attempted": attempted if rest else None,
+                "activated": activated if rest else None,
+                "failed": failed if rest else None,
+                "eligible": False if ineligible else (True if attempted else None),
                 "pending_restart": "restart iOS to apply" in raw,
             }
     result["boot_join_verified"] = bool(
@@ -87,7 +95,8 @@ def _status_metadata(contents, recorder_boot):
         result["missing"].append("recording boot, applied experiment state and exact source revision not jointly verified")
         # Never credit an activity or toggle from a stale or unrelated boot.
         for item in result["experiments"].values():
-            item["applied_last_boot"] = item["activated"] = item["eligible"] = None
+            for key in ("applied_last_boot", "attempted", "activated", "eligible", "failed"):
+                item[key] = None
     return result
 
 
@@ -102,12 +111,15 @@ def _audio(by, coverage, origin):
         tracks = [r for r in by[120] if r[6] == server and r[7] == app
                   and r[3] >= link[3] and (close is None or r[3] <= close[3])]
         track = _one(tracks)
-        formats = [r for r in by[121] if r[5] == speaker and r[3] <= link[3]]
+        # Format can precede OR follow socket accept; it belongs to the
+        # speaker lifetime rather than the Android socket lifecycle.
+        formats = [r for r in by[121] if r[5] == speaker and
+                   (close is None or r[3] <= close[3])]
         fmt = _newest(formats)
         if track and fmt:
             hz, channels, bits = fmt[6:9]
             frame = channels * (bits // 8)
-            if track[8] != (hz << 32) | frame:
+            if track[8] != ((hz << 32) | frame):
                 track = None
         else:
             hz = frame = None
