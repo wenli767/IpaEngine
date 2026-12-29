@@ -2,7 +2,7 @@
 
 ## v0.3.16 development plan · December 28, 2026
 
-**Scheduling fixes implemented; CI and device validation pending.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`. The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
+**Scheduling fixes implemented; CI tests passed, APK build and device validation pending.** [Development plan and implementation outcomes](docs/v0.3.16-gameplay-performance-plan.md). Active source: `work/v0.3.16-gameplay-performance`, commit `593f3dfb4089a85bd891b7a465919d0e409350da`; [experimental build #51](https://github.com/wenli767/IpaEngine/actions/runs/52435336003). The two guest scheduling-policy backports correct reproduced priority handling defects; audio and compiler leads remain open. No new diagnostic-only build.
 
 **Latest device-tested build:** `0.3.15-test.b535f02` (source `b535f0217077dc733f8c10243becc893ad4f2edf`, versionCode 103050). Experimental Actions #50 passed host and native/Android build and signing checks; [Download v0.3.15 APK from GitHub Actions](https://github.com/wenli767/IpaEngine/actions/runs/52427255054/artifacts/18104558990). Sign in to GitHub and extract the APK from the ZIP. Owner installed and exported logs on S20 SM-G981U1 / Android 13. No readily noticeable subjective difference reported.
 
