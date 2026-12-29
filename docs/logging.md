@@ -251,6 +251,16 @@ boundaries; a timestamp coinciding with frame delivery is not a causal dependenc
 | 114 guest | Guest process | Parent trap / child phase kind / outcome class |
 | 115–116 Android | Sampler thread | 115 user/system ticks and state; 116 schedstat CPU/runnable ns and slices |
 | 117 guest | Speaker generation | Suppressed detail / format status (1 accounted, 2 unknown) / last writer alias |
+| 125 Android | Identity-checked active PCM writer alias | Effective signed Linux nice (two's complement) / Linux scheduler policy / 0; obtained from the already-read /proc task stat (fields 19 and 41), no extra file read |
+| 126 guest | Speaker generation | Active writer alias / packed requested guest QoS state / bounded repair result (0 no boost requested, 1 already sufficient, 2 repaired, 3 permission denied, 4 unavailable or busy, 5 other rejection) |
+
+**v0.4.1 audio policy correction:** On an enrolled PCM writer only, at most once per
+10 seconds, compare Linux nice with the *already requested*, capped guest QoS.
+If the writer is demoted and the host permits it, restore only that policy;
+never elevate above the mapped guest request, never demote a higher-priority
+thread, and stop retrying after EPERM/EACCES on the same writer. Missing policy
+or inaccessible /proc remains unknown; source/consumer and scheduling can
+still contribute to underruns. It does not assert that the user heard a fix.
 
 Guest exec roles 7 (MTLCompilerService), 8 (AudioConverterHighCapacityService), and 9
 (audiomxd) supplement existing role values. Android truncated comm is a sampling hint,
