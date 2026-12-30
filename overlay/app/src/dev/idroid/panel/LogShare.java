@@ -72,9 +72,6 @@ final class LogShare {
                             ? "\n- Capture status: unavailable or detached; no app-open auto-start" : "")
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
-            // One bounded, read-only inspection of the installed prepared cache
-            // on explicit Share Logs. No extra recorder or root preparation.
-            text(out, "cache-guard.txt", installedCacheGuard(c, home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
             tail(out, "ipa-board.log", new File(home, "root/private/var/tmp/ipa-board.log"), LOG_TAIL);
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
@@ -83,40 +80,6 @@ final class LogShare {
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
-    }
-
-    private static String installedCacheGuard(Context c, File home) {
-        File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
-        if (!fwprep.isFile()) return "cache-guard v1 state=unknown reason=fwprep-unavailable\n";
-        Process p = null;
-        try {
-            p = new ProcessBuilder(fwprep.getPath(), "inspect-objc", "-root",
-                    new File(home, "root").getPath()).redirectErrorStream(true).start();
-            if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                return "cache-guard v1 state=unknown reason=inspection-timeout\n";
-            }
-            if (p.exitValue() != 0)
-                return "cache-guard v1 state=unknown reason=inspection-failed\n";
-            // The Go inspector emits one short redacted line. Never include
-            // arbitrary stdout, paths or raw cache bytes in the shared ZIP.
-            try (InputStream in = p.getInputStream()) {
-                byte[] data = new byte[2048];
-                int count = in.read(data);
-                if (count <= 0) return "cache-guard v1 state=unknown reason=empty-report\n";
-                String line = new String(data, 0, count, java.nio.charset.StandardCharsets.UTF_8).trim();
-                if (!line.startsWith("cache-guard v1 ") || line.indexOf('\n') >= 0 || line.length() > 512)
-                    return "cache-guard v1 state=unknown reason=invalid-report\n";
-                return line + "\n";
-            }
-        } catch (IOException | SecurityException e) {
-            return "cache-guard v1 state=unknown reason=inspection-unavailable\n";
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return "cache-guard v1 state=unknown reason=inspection-interrupted\n";
-        } finally {
-            if (p != null) p.destroy();
-        }
     }
 
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.
