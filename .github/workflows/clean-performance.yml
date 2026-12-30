@@ -1,0 +1,133 @@
+# Clean official IPAEngine 0.3.0 performance-edition candidate.
+# No tag, GitHub Release, or publication job. Never overwrites the existing IPAEngine/0.14 package.
+name: IPAEngine 0.3 Performance Candidate
+
+on:
+  push:
+    branches: ['work/v0.3.0-performance-clean']
+    paths:
+      - '.github/workflows/clean-performance.yml'
+      - 'overlay/**'
+      - 'overlay.lock'
+      - 'tools/overlay/**'
+      - 'tools/performance/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: perf-clean-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ID: dev.wenli767.ipaengine.performance
+  APP_NAME: IPAEngine Performance
+  VERSION_NAME: 0.3.0-perf.1
+  VERSION_CODE: '103301'
+  IDROID_TAG: v0.11.0
+  IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
+  TEST_CERT: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Confirm official 0.3 source ancestry and iDroid pin
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 70960304e824a29070440e5e31af3fe80ae77698 HEAD
+          [ "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc ]
+          test -f overlay/kernel/jit_pauth.h
+          test -f overlay/app/src/dev/idroid/panel/PerformanceCapture.java
+          grep -Fq 'IPA_JIT_PAUTH' overlay/app/src/dev/idroid/panel/Kernel.java
+          grep -Fq 'IDROID_DISPLAY_DIRECT=1' overlay/app/src/dev/idroid/panel/Gpu.java
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Stage upstream and validate overlay lock
+        run: sh tools/overlay/stage.sh
+      - name: JIT/PAuth and bounded recorder native tests
+        run: |
+          set -euo pipefail
+          TEMP_DIR=$(mktemp -d)
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$TEMP_DIR/jit"
+          "$TEMP_DIR/jit"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/ring-test.cpp -o "$TEMP_DIR/ring"
+          "$TEMP_DIR/ring"
+      - name: fwprep checks
+        working-directory: out/tree/tools/fwprep
+        run: |
+          ./with-apfs.sh vet ./...
+          ./with-apfs.sh test -skip Sileo ./...
+      - name: slim tests
+        working-directory: tools/slim
+        run: go test ./...
+
+  apk:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Verify pinned release-matched GPU/native assets
+        run: |
+          set -euo pipefail
+          [ "$(git -C upstream/idroid rev-parse HEAD)" = "$(git -C upstream/idroid rev-parse "$IDROID_TAG^{commit}")" ]
+          APK="$RUNNER_TEMP/iDroid-$IDROID_TAG.apk"
+          curl -fsSL --retry 3 -o "$APK" "https://github.com/tiann/iDroid/releases/download/$IDROID_TAG/iDroid-$IDROID_TAG.apk"
+          echo "$IDROID_SHA256  $APK" | sha256sum -c -
+          sh tools/overlay/prebuilt.sh "$APK"
+      - name: Build Android toolchain image
+        run: docker build -q -t ipa-apk-builder tools/apk-builder
+      - name: Build signed independent APK
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || { echo "::error::Persistent test signing bundle unavailable; refuse disposable APK"; exit 1; }
+          export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+          export SIGN_KEY_PASS="$SIGN_KS_PASS"
+          export SIGN_ALIAS=ipaexperimental
+          export SIGN_KS="$RUNNER_TEMP/ipa-perf-test.p12"
+          (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
+          trap 'rm -f "$SIGN_KS"' EXIT
+          [ -s "$SIGN_KS" ]
+          keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+          sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          if grep -q '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then
+            echo "::error::Missing packaged feature"; exit 1
+          fi
+      - name: Verify package identity and signature
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -ec '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" verify --print-certs /o/ipa-engine.apk
+            "$BT/aapt2" dump badging /o/ipa-engine.apk | head -1
+          ' > "$RUNNER_TEMP/apk-meta.txt"
+          cat "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "package: name='dev.wenli767.ipaengine.performance'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionCode='103301'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionName='0.3.0-perf.1'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "certificate SHA-256 digest: $TEST_CERT" "$RUNNER_TEMP/apk-meta.txt"
+          test -s out/ipa-engine.apk
+          mkdir -p dist
+          cp out/ipa-engine.apk dist/IPAEngine-0.3.0-perf.1.apk
+          cp "$RUNNER_TEMP/apk-meta.txt" dist/apk-metadata.txt
+          sha256sum dist/IPAEngine-0.3.0-perf.1.apk > dist/apk-sha256.txt
+          printf 'source=%s\nbase=70960304e824a29070440e5e31af3fe80ae77698\nidroid=4dd8a9ade0fcb81839612122e55c1730877cf5cc\npackage=%s\n' "$GITHUB_SHA" "$APP_ID" > dist/source-manifest.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: IPAEngine-0.3.0-perf.1-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
