@@ -319,7 +319,7 @@ class AssessmentTest(unittest.TestCase):
                 add(2, 135, t + 0.05, conn, 10000, 10000-lost, 0)
                 add(2, 136, t + 0.051, conn, lost, 0, speaker)
                 add(1, 97, t + 0.07, track, 14, 0, 0)
-                add(2, 119, t + 0.09, conn, 10000-lost, 0, speaker)
+                add(2, 119, t + 0.09, conn, 10000-lost+16, 0, speaker)
         result = self.with_events(append)["domains"]["audio"]
         self.assertEqual(result["connection_count"], 41)
         self.assertEqual(result["joined_connections"], 41)
@@ -492,6 +492,51 @@ class AssessmentTest(unittest.TestCase):
         self.assertEqual(len(loading["incidents"]), 3)
         self.assertTrue(all(x["classification"] == "observed" for x in loading["incidents"]))
         self.assertIsNotNone(loading["incidents"][-1]["reference_reply_port_generation"])
+
+    def test_socket_pcm_bound_includes_skips_and_allows_late_drain(self):
+        def append(add):
+            add(1, 97, 1.90, 700, 3, 800, 0)
+            add(1, 110, 1.91, 700, 1, 310, 48000)
+            add(1, 97, 1.95, 700, 11)
+        for read, valid in ((45200, True), (45208, False), (4600000, False)):
+            def edit(rows):
+                row = next(r for r in rows if r[2] == 97 and r[6] == 2)
+                row[7] = read
+            with self.subTest(read=read):
+                audio = self.with_events(append, edit)["domains"]["audio"]
+                self.assertEqual(audio["joined_connections"], int(valid))
+                self.assertEqual(audio["connections"][0]["socket_pcm_limit_bytes"], 46000)
+                self.assertEqual(audio["connections"][0]["playback_head_frames"], 310)
+                self.assertEqual(audio["relay_joined_connections"], 1)
+
+    def test_repeated_guest_waits_explain_extra_time_before_host_call(self):
+        def edit(rows):
+            r = next(r for r in rows if r[2] == 132)
+            r[3:5] = [925000000, 926000000]
+            r[7] = (12 << 32) | 44
+
+        def append(add):
+            for stage, t in ((1, 2), (3, 2.01), (4, 2.02), (6, 2.46)):
+                add(2, 131, t, 20, 901, (stage << 32) | 48, int(stage == 6))
+            for begin, end in ((2.025, 2.425), (2.425, 2.426)):
+                add(2, 132, begin, 20, 901, (12 << 32) | 48, 1, end=end)
+            add(3, 75, 2.43, 20, 48, 3 << 32, 555)
+            add(3, 75, 2.46, 20, 48, 4 << 32, 555)
+            add(3, 76, 2.50, 555, 48, 18, (1 << 32) | 1)
+            add(3, 69, 2.50, 555, 18, 1, 1)
+            add(4, 80, 2.51, 777, 18)
+            add(4, 81, 2.53, 777, 18)
+
+        g = self.with_events(append, edit)["domains"]["gameplay"]
+        slow = next(x for x in g["incidents"] if x["swap_key"] == 901)
+        self.assertEqual(slow["first_observable_stage"], "guest GPU event wait")
+        self.assertEqual(slow["first_stage_excess_ms"], 400)
+        self.assertEqual(slow["total_ms"] - slow["reference_total_ms"], 400)
+        unmatched = self.with_events(append)["domains"]["gameplay"]["incidents"]
+        slow = next(x for x in unmatched if x["swap_key"] == 901)
+        self.assertEqual(slow["classification"], "unresolved")
+        self.assertEqual(slow["observed_duration_ms"], 401)
+        self.assertNotIn("first_stage_excess_ms", slow)
 
     def test_writer_supply_and_android_boundaries(self):
         for defect in ("owner", "zero", "no_playback", "no_open"):

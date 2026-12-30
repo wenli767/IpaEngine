@@ -322,8 +322,26 @@ def _audio(by, coverage, origin):
         prime = _newest([r for r in probe_rows if r[6] == 14])
         counters = _newest([r for r in probe_rows if r[6] == 2])
         playback = bool(prime and counters and counters[7] >= 0 and counters[8] >= 0)
-        if playback and incoming and counters[3] <= incoming[3] and counters[7] > incoming[7]:
+        # Android consumes skipped PCM separately. Bound every cumulative
+        # observation by a later relay snapshot or the closed socket total
+        # (119 includes one 16-byte format header). Allow drain after close.
+        ceiling = max(0, close[6] - 16) if close else None
+        if ceiling is not None and incoming and incoming[7] > ceiling:
             playback = False
+        consumed = {2: 0, 3: 0}
+        for row in sorted(probe_rows, key=lambda r: (r[3], r[1])):
+            kind = row[6]
+            if kind not in consumed:
+                continue
+            if row[7] < consumed[kind]:
+                playback = False
+            consumed[kind] = row[7]
+            total = sum(consumed.values())
+            if ((ceiling is not None and total > ceiling) or
+                    (incoming and row[3] <= incoming[3] and total > incoming[7])):
+                playback = False
+        head = _newest([r for r in by[110] if track and r[5] == track[5]
+                        and r[6] == 1 and track[3] <= r[3] <= track_end])
         unique = bool(relay_joined and supplied and playback and final_pair)
         if not unique:
             ambiguous.append(connection)
@@ -343,6 +361,9 @@ def _audio(by, coverage, origin):
             "received_bytes": received, "forwarded_pcm_bytes": sent,
             "backlog_drop_bytes": backlog, "disconnect_drop_bytes": disconnected,
             "pending_pcm_bytes": pending, "unaccounted_bytes_at_last_counters": conservation,
+            "socket_pcm_limit_bytes": ceiling,
+            "playback_head_frames": head[7] if head else None,
+            "playback_head_at_s": _time_s(head[3], origin) if head else None,
             "android_received_bytes": counters[7] if counters else None,
             "android_written_bytes_including_padding": counters[8] if counters else None,
             "android_skipped_bytes": (_newest([r for r in probe_rows if r[6] == 3]) or [None]*9)[7],
@@ -461,9 +482,16 @@ def _graphics(by, coverage, origin, phases):
                       if r[3] >= recv[3]]) if recv else None
         sure = bool(mapping and mapping[8] & 1 and mapping[8] >> 32)
         spans = spans_by_swap[token]
-        waits = [r for r in spans if (r[7] >> 32) in (7, 11, 12, 13, 14)]
-        gaps = {str(r[7] >> 32): _round_ns(r[3], r[4]) for r in spans}
+        # A swap can wait on several fences. Sum each kind separately.
+        # Worker span 5 encloses the other spans and must never be added to them.
+        gaps = Counter()
         missing = []
+        for span in spans:
+            if not begin <= span[3] <= span[4] or (worker and span[4] > worker[3]):
+                missing.append("guest span outside swap lifetime")
+                continue
+            gaps[str(span[7] >> 32)] += span[4] - span[3]
+        gaps = {k: round(v / MS, 3) for k, v in gaps.items()}
         if not enqueue: missing.append("unique SwapEnd enqueue disposition")
         if not dequeue: missing.append("unique worker dequeue")
         if not worker: missing.append("unique worker outcome")
@@ -736,6 +764,13 @@ def diagnose_observed_boundaries(result):
 
     graphics = result["domains"]["gameplay"]
     joined = [x for x in graphics["swaps"] if x.get("joined") and x.get("post_playable")]
+    # Compare the individual measured spans in worker execution order.
+    # Nested host/worker timers are alternatives, never additive costs.
+    guest_spans = (("7", "guest composition event wait"),
+                   ("14", "guest picture preparation"),
+                   ("11", "combined wait/present/release"),
+                   ("12", "guest GPU event wait"),
+                   ("13", "guest present call"))
     stages = (("queue_delay_ms", "guest swap queue"),
               ("host_round_trip_ms", "GPU host request/return"),
               ("host_to_android_receive_ms", "GPU host display relay"),
@@ -768,6 +803,20 @@ def diagnose_observed_boundaries(result):
             different = [(label, frame[name]-reference[name])
                          for name, label in stages if frame.get(name) is not None
                          and reference.get(name) is not None and frame[name] > reference[name]]
+            waits = frame.get("named_wait_spans_ms", {})
+            baseline = reference.get("named_wait_spans_ms", {})
+            excess = [(label, waits[k] - baseline[k]) for k, label in guest_spans
+                      if k in waits and k in baseline and waits[k] > baseline[k]]
+            # Keep the queue first, then guest work, then delivery.
+            pos = int(bool(different and different[0][0] == "guest swap queue"))
+            if not excess and "5" in waits and "5" in baseline and waits["5"] > baseline["5"] and not any(
+                    name == "GPU host request/return" for name, _ in different):
+                excess.append(("guest display worker (inclusive)", waits["5"] - baseline["5"]))
+            different[pos:pos] = excess
+            unmatched = {label: waits[k] for k, label in guest_spans if k in waits and k not in baseline}
+            if unmatched:
+                incident["unmatched_guest_spans_ms"] = unmatched
+                incident["missing"].append("matching guest spans in reference")
             if different:
                 largest = max(different, key=lambda x: x[1])
                 incident.update(classification="observed", first_observable_stage=different[0][0],
@@ -777,7 +826,13 @@ def diagnose_observed_boundaries(result):
                                 total_ms=frame["total_swapend_to_android_apply_ms"])
                 comparisons.append((frame, reference, largest))
             else:
-                incident["missing"].append("no excess in observed stages versus faster same-producer frame")
+                if unmatched:
+                    incident["first_observable_stage"] = next(iter(unmatched))
+                    incident["observed_duration_ms"] = next(iter(unmatched.values()))
+                else:
+                    incident["missing"].append("no excess in comparable stages")
+                incident["total_ms"] = frame["total_swapend_to_android_apply_ms"]
+                incident["reference_total_ms"] = reference["total_swapend_to_android_apply_ms"]
         else:
             incident["missing"].append("no verified same-producer, same-attempt faster reference")
         incident["missing"].append("active scene/content cadence unobservable")
