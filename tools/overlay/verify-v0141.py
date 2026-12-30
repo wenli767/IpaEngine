@@ -20,10 +20,17 @@ for rel in ("gpu/host/gpu-host.cpp",
             "gpu/host/display_out.hpp",
             "gpu/host/vulkan_shim.c",
             "gpu/host/vulkan_shim.map",
-            "app/src/dev/idroid/panel/Gpu.java",
-            "app/src/dev/idroid/panel/AudioCatchUp.java",
             "kernel/iosurface.cpp"):
     assert_stock(rel)
+
+# Stage's package/authority renaming legitimately changes stock Java string
+# literals, so require these files to be excluded from IPAEngine override input,
+# rather than comparing them byte-for-byte to the unrenamed upstream tree.
+selected = set(Path("tools/overlay/v0141-allowlist.txt").read_text().splitlines())
+for rel in ("app/src/dev/idroid/panel/Gpu.java",
+            "app/src/dev/idroid/panel/AudioCatchUp.java"):
+    if rel in selected:
+        raise SystemExit(f"v0.14.1: old fork Java override unexpectedly selected: {rel}")
 
 for rel in ("app/src/dev/idroid/panel/NumberPad.java",
             "app/src/dev/idroid/panel/PadKeys.java"):
