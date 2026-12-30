@@ -1,40 +1,15 @@
-# Single zero-cost native ARM64 feasibility gate for IPAEngine 0.3.22.
-# No x86 fallback, no paid devices, no new APK builds or prereleases.
-# Download IPAEngine's ~1.5 GB iOS lazily only after native ARM64 Android
-# boots and its actual 3 GB in-app storage requirement is satisfied.
-name: Free IPAEngine Native ARM64 Game Test
-
+# Temporary isolated verification branch; no emulators, billing or firmware downloads.
+name: IPAEngine ARM64 game harness syntax verification
 on:
   push:
-    branches: [work/free-emulator-feasibility]
-  workflow_dispatch:
-
+    branches: [work/free-arm64-game-staging]
 permissions:
   contents: read
-  actions: read
-
-concurrency:
-  group: free-ipaengine-native-arm64
-  cancel-in-progress: true
-
 jobs:
-  native-arm64:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+  syntax:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Checkout isolated feasibility branch
-        uses: actions/checkout@v4
-      - name: Validate native ARM64 probe script
+      - uses: actions/checkout@v4
+      - name: Verify shell syntax
         run: bash -n tools/ci/ipaengine-native-arm64-game.sh
-      - name: Test native ARM64 Android 13, IPAEngine 0.3.22, in-app iOS and solo game
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/ipaengine-native-arm64-game.sh
-      - name: Preserve blocker evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipaengine-native-arm64-game-readiness
-          path: native-arm64-results/
-          retention-days: 7
-          if-no-files-found: error
