@@ -551,7 +551,7 @@ final class PerformanceCapture {
             case 2: return (event >= 40 && event <= 53) || event == 92 || event == 94 || event == 95 || event == 96 || event == 98 || event == 99 || (event >= 100 && event <= 107) || (event >= 112 && event <= 114) || event == 117 || event == 118 || event == 119 || event == 121 || event == 123 || event == 124;
             case 3: return event >= 60 && event <= 74;
             case 4: return event >= 80 && event <= 86;
-            case 5: return event == 27 || event == 42 || event == 44 || event == 46
+            case 5: return event == 125 || event == 27 || event == 42 || event == 44 || event == 46
                     || event == 51 || event == 53 || event == 64 || event == 68;
             case 6: return event == 40 || event == 41 || event == 49 || event == 60 || event == 61
                     || event == 62 || event == 70 || event == 85 || event == 108 || event == 111;
