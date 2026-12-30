@@ -105,6 +105,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_UI_CATALOG: ${{ inputs.capture_ui_catalog || 'false' }}
+          IPAENGINE_GPU_TRIAL: "true" # one-shot source-supported SwiftShader probe; no APK changes
         run: bash tools/ci/ipaengine-native-arm64-game.sh
 
       # Review evidence as soon as the game test exits, without waiting for
@@ -117,6 +118,7 @@ jobs:
           path: |
             native-arm64-results/capabilities.txt
             native-arm64-results/cache-guest-file-repair.txt
+            native-arm64-results/gpu-trial-diagnostic.txt
             native-arm64-results/restored-ios-validation.txt
             native-arm64-results/guest-launch-boundary.txt
             native-arm64-results/guest-after-game-launch.txt
