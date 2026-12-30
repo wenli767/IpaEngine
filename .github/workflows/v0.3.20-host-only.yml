@@ -24,3 +24,10 @@ jobs:
           T=$(mktemp -d)
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$T/jit-pauth"
           "$T/jit-pauth"
+      - name: Run bounded ring and writer-counter native host regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel tools/performance/ring-test.cpp -o "$T/ring"
+          "$T/ring"
