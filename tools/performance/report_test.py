@@ -7,6 +7,12 @@ from report import MS, describe, read_session
 
 
 class ReportTest(unittest.TestCase):
+    def test_child_fault_context_is_evidence_not_cause(self):
+        report = self.summarize([(5, 125, 12, 12, 71, 83, 4096, 8192)], schema=3)
+        self.assertIn("Child crash snapshot owner #71, image #83", report)
+        self.assertIn("last captured PC 0x1000, fault address 0x2000", report)
+        self.assertIn("not necessarily fatal", report)
+
     def summarize(self, rows, schema=1):
         lines = [{"schema": schema, "clock": "monotonic_ns", "boot": 1,
                   "origin": 1 * MS, "cpu_ticks_per_second": 100}]
