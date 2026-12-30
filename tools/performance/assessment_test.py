@@ -250,6 +250,8 @@ class AssessmentTest(unittest.TestCase):
         self.assertEqual(connection["max_writer_queue_interval"]["running_ms"], 180.0)
         self.assertEqual(audio["classification"], "observed")
         self.assertIn("not proof of its initial cause", audio["first_late_stage"])
+        self.assertIn("correlation only", audio["additional_observed_boundary"])
+        self.assertIn("Additional observation:", human_assessment(result))
 
         # When the relay counters show no loss, the exact-writer scheduling
         # overlap must be described, but never promoted to proved causation.
