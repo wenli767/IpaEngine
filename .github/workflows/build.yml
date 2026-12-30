@@ -209,7 +209,7 @@ jobs:
             }
           fi
           grep -Fq "versionName='$MILESTONE-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
-          grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='$((140000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build
         if: github.event_name != 'pull_request'
