@@ -151,8 +151,9 @@ p=pathlib.Path(sys.argv[1])
 if p.exists():
     root=ET.parse(p).getroot()
     for n in root.iter('node'):
-        text=(n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()
-        if 'download' in text and 'ios' in text and n.attrib.get('enabled')=='true':
+        label=n.attrib.get('text','').strip()
+        is_button=n.attrib.get('class')=='android.widget.Button' and n.attrib.get('clickable')=='true'
+        if is_button and n.attrib.get('enabled')=='true' and (label.startswith('Download iOS (') or label=='Continue the download'):
             nums=re.findall(r'\d+',n.attrib.get('bounds',''))
             if len(nums)==4:
                 x1,y1,x2,y2=map(int,nums)
@@ -164,7 +165,8 @@ if [ -z "$coords" ]; then
   echo "result=BLOCKED_IPAENGINE_IOS_SETUP_UI" >> "$OUTPUT"
   exit 1
 fi
-$ADB shell input tap $coords
+echo "selected_download_button_coords=$coords" >> "$OUTPUT"
+$ADB shell input touchscreen tap $coords
 echo "ios_download_tapped=true" >> "$OUTPUT"
 
 # Short root-cause probe: distinguish click injection from metered dialog,
