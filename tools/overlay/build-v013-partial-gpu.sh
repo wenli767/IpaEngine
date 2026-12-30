@@ -123,7 +123,12 @@ docker run --rm \
     test -f work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h || { echo "gpu-partial: C header missing"; exit 1; }
     grep -Fq "memory_map_is_partial" work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h || { echo "gpu-partial: C API patch missing"; exit 1; }
     grep -Fq "if config.memory_map_is_partial { None } else { config.memory_map.as_ref() }" work/src/reims-vgpu/crates/reims-vgpu/src/graphics.rs || { echo "gpu-partial: Rust memory map patch missing"; exit 1; }
-    grep -Fq "SEMANTICS_VERSION: u32 = 2530" work/src/metal2vulkan/crates/metal2vulkan/src/cache/mod.rs || { echo "gpu-partial: v0.13 XR blend semantics missing"; exit 1; }
+    semantics=$(sed -n "s/^pub const SEMANTICS_VERSION: u32 = \([0-9][0-9]*\);$/\1/p" work/src/metal2vulkan/crates/metal2vulkan/src/cache/mod.rs)
+    case "$semantics" in
+      ""|*[!0-9]*) echo "gpu-partial: shader semantics version unreadable"; exit 1 ;;
+    esac
+    [ "$semantics" -ge 2530 ] || { echo "gpu-partial: XR shader semantics version $semantics below 2530"; exit 1; }
+    echo "gpu-partial: XR shader semantics version $semantics, minimum 2530"
     echo "gpu-partial: source checks complete; compile native GPU host and library"
     bash scripts/build-gpu.sh lib host
     test -s build/gpu/host/bin/gpu-host
