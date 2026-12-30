@@ -109,7 +109,7 @@ final class LogShare {
                     return "cache-guard v1 state=unknown reason=invalid-report\n";
                 return line + "\n";
             }
-        } catch (IOException e) {
+        } catch (IOException | SecurityException e) {
             return "cache-guard v1 state=unknown reason=inspection-unavailable\n";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
