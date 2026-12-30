@@ -1181,8 +1181,12 @@ func HostOptions() Options {
 // resolveHostOptions validates AT_HWCAP exactly once before deriving feature bits.
 // SoftPacga remains independent of LSE2/RCpc/PAuth capability discovery.
 func resolveHostOptions(readFile func(string) ([]byte, error)) (Options, error) {
+	return resolveHostOptionsForPlatform(runtime.GOOS, runtime.GOARCH, readFile)
+}
+
+func resolveHostOptionsForPlatform(goos, goarch string, readFile func(string) ([]byte, error)) (Options, error) {
 	var bits uint64
-	if (runtime.GOOS == "linux" || runtime.GOOS == "android") && runtime.GOARCH == "arm64" {
+	if (goos == "linux" || goos == "android") && goarch == "arm64" {
 		aux, err := readFile("/proc/self/auxv")
 		if err != nil {
 			return Options{}, fmt.Errorf("read /proc/self/auxv: %w", err)
@@ -1192,7 +1196,7 @@ func resolveHostOptions(readFile func(string) ([]byte, error)) (Options, error) 
 			return Options{}, fmt.Errorf("parse /proc/self/auxv: %w", err)
 		}
 	}
-	o := hostOptions(runtime.GOOS, runtime.GOARCH, func(bit uint64) bool { return bits&bit != 0 })
+	o := hostOptions(goos, goarch, func(bit uint64) bool { return bits&bit != 0 })
 	o.SoftPacga = coresDiffer(pacgaByCore())
 	return o, nil
 }
@@ -1723,6 +1727,11 @@ func rewriteForCPU(dir string, o Options) error {
 }
 
 func cacheCmd(args []string) error {
+	return cacheCmdWithResolver(args, func() (Options, error) { return resolveHostOptions(os.ReadFile) })
+}
+
+// The injected resolver keeps cache command-path safety testable on non-arm64 CI.
+func cacheCmdWithResolver(args []string, resolve func() (Options, error)) error {
 	fl := flag.NewFlagSet("cache", flag.ExitOnError)
 	from := fl.String("from", "", "the firmware's cache directory, copied into DIR first (DIR is otherwise prepared in place)")
 	patchOnly := fl.Bool("patch-only", false, "only the code patches, in a prepared DIR")
@@ -1742,7 +1751,7 @@ func cacheCmd(args []string) error {
 	if *patchOnly {
 		return patchCache(dir)
 	}
-	defaults, err := resolveHostOptions(os.ReadFile)
+	defaults, err := resolve()
 	if err != nil {
 		return fmt.Errorf("cache CPU preflight: %w", err)
 	}
