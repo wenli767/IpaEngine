@@ -44,6 +44,8 @@ jobs:
         run: sh tools/overlay/stage.sh
       - name: Verify selected v0.14.1 source, preserved upstream GPU/audio, and guest prerequisites
         run: python3 tools/overlay/verify-v0141.py out/tree
+      - name: Audit exact staged native crash hunks against pinned iDroid v0.14
+        run: python3 tools/overlay/crash-provenance.py out/tree
       - name: Check bounded performance ring and report attribution
         run: |
           set -euo pipefail
