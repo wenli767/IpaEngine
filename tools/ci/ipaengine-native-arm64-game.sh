@@ -119,6 +119,56 @@ echo "android_child_process_configured=true" >> "$OUTPUT"
 
 
 STATE_MARKER="$RUNNER_TEMP/redroid-data/.ipaengine-v03-ios-ready"
+# APK-bundled executables are ordinary dense files, not lazily fetched iOS
+# firmware. Earlier bsdtar -S restores turned their zero ranges into holes,
+# causing ikernel to request them from Apple's store. Fix affected files
+# inside Android where /data/user/0 resolves reliably. Never touch firmware.
+if [ -f "$STATE_MARKER" ]; then
+  if ! docker exec -u 0 ipaengine-free-arm64 /system/bin/sh -c '
+    set -eu
+    root=/data/user/0/ma7moud3ly.ipaengine/files/root
+    test -d "$root" || { echo "Guest root missing: $root"; exit 1; }
+    for rel in \
+      System/Library/CoreServices/IPABoard.app/ipa-board \
+      usr/libexec/idroid-dns \
+      usr/libexec/idroid-installd \
+      usr/libexec/idroid-location; do
+      file="$root/$rel"
+      if [ ! -f "$file" ]; then
+        echo "missing=$rel"
+        continue
+      fi
+      size="$(stat -c %s "$file")"
+      blocks="$(stat -c %b "$file")"
+      if [ "$((blocks * 512))" -ge "$size" ]; then
+        echo "already_dense=$rel size=$size blocks=$blocks"
+        continue
+      fi
+      tmp="$file.dense-new"
+      # Plain cat writes every byte, including zero ranges, to dense storage.
+      (umask 077; cat "$file" > "$tmp")
+      if ! cmp "$file" "$tmp" >/dev/null 2>&1; then
+        rm -f "$tmp"
+        echo "comparison_failed=$rel"
+        exit 1
+      fi
+      chmod "$(stat -c %a "$file")" "$tmp"
+      chown "$(stat -c %u "$file"):$(stat -c %g "$file")" "$tmp"
+      touch -r "$file" "$tmp"
+      mv -f "$tmp" "$file"
+      new_blocks="$(stat -c %b "$file")"
+      echo "repaired=$rel size=$size old_blocks=$blocks new_blocks=$new_blocks"
+      if [ "$((new_blocks * 512))" -lt "$size" ]; then
+        echo "still_sparse=$rel"
+        exit 1
+      fi
+    done
+  ' > "$RESULTS/cache-guest-file-repair.txt" 2>&1; then
+    echo "result=BLOCKED_GUEST_ASSET_REPAIR" >> "$OUTPUT"
+    echo "Guest asset repair failed; see cache-guest-file-repair.txt" >> "$GITHUB_STEP_SUMMARY"
+    exit 1
+  fi
+fi
 RESTORED=false
 if [ -f "$STATE_MARKER" ]; then
   # Validate INSIDE Redroid: /data/user/0 can be an absolute /data/data
