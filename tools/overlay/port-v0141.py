@@ -24,8 +24,8 @@ EXPECTED = {
     "app/src/dev/idroid/panel/AudioLink.java": 1,
     "app/src/dev/idroid/panel/Device.java": 2,
     "app/src/dev/idroid/panel/Gpu.java": 1,
-    "app/src/dev/idroid/panel/Kernel.java": 3,
-    "app/src/dev/idroid/panel/MainActivity.java": 4,
+    "app/src/dev/idroid/panel/Kernel.java": 2,
+    "app/src/dev/idroid/panel/MainActivity.java": 3,
     "gpu/host/gpu-host.cpp": 1,
     "kernel/bsd.cpp": 1,
     "kernel/codesign.cpp": 1,
@@ -54,10 +54,6 @@ def resolve_known_hunk(path, i, upstream, base, fork):
                                 "if (!quiet) cmd.addAll(hostFlags(home));")
     if path.endswith("/Kernel.java"):
         if i == 0:
-            require("Device.VISION", "PadKeys.boot(cmd)")
-            # Preserve v0.14's Vision input rules; standard Android keyboard remains.
-            return upstream
-        if i == 1:
             require("PerformanceCapture.duration", "GuestFiles.install", "Device.VISION")
             # Keep v0.14 Vision staging semantics and the fork's measured/error-aware prep.
             return fork.replace("                GuestFiles.install(c, root, camera, packages, islandFill, lockScreen);",
@@ -68,16 +64,13 @@ def resolve_known_hunk(path, i, upstream, base, fork):
 """
     if path.endswith("/MainActivity.java"):
         if i == 0:
-            require("visionKeyboard.close()", "pad.collapse()")
-            return upstream + fork
-        if i == 1:
             require("!vision", "!appMode", "homeGesture")
             return """                        fromEdge = !mac && !vision && !appMode(Device.current(MainActivity.this))
                                 && (left || rightForIos || rightForHome);
                         homeGesture = !mac && !vision && !appMode(Device.current(MainActivity.this))
                                 && rightForHome;
 """
-        if i == 2:
+        if i == 1:
             require("visionKeyboard.close()", "asks.stop()", "turn.stop()")
             return upstream + fork
         require("syncMic(", "syncPerformanceMarker(")
