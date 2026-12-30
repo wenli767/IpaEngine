@@ -1,0 +1,15 @@
+name: IPAEngine ARM64 Game Staging QA
+on:
+  push:
+    branches:
+      - work/free-arm64-game-staging
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check harness syntax
+        run: bash -n tools/ci/ipaengine-native-arm64-game.sh
