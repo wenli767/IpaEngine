@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Static safety/provenance checks against the actual staged v0.14.1 source."""
+from pathlib import Path
+import subprocess
+import sys
+
+tree = Path(sys.argv[1])
+upstream = "upstream/idroid"
+pin = "80bc3041164a58d7b3b6eb9b5d65a943c41d2015"
+def upstream_bytes(rel):
+    return subprocess.check_output(["git", "-C", upstream, "show", f"{pin}:{rel}"])
+
+def assert_stock(rel):
+    actual = (tree / rel).read_bytes()
+    expected = upstream_bytes(rel)
+    if actual != expected:
+        raise SystemExit(f"v0.14.1: unauthorized departure from v0.14 upstream: {rel}")
+
+for rel in ("gpu/host/gpu-host.cpp",
+            "gpu/host/display_out.hpp",
+            "gpu/host/vulkan_shim.c",
+            "gpu/host/vulkan_shim.map",
+            "app/src/dev/idroid/panel/Gpu.java",
+            "app/src/dev/idroid/panel/AudioCatchUp.java",
+            "kernel/iosurface.cpp"):
+    assert_stock(rel)
+
+for rel in ("app/src/dev/idroid/panel/NumberPad.java",
+            "app/src/dev/idroid/panel/PadKeys.java"):
+    if (tree / rel).exists():
+        raise SystemExit(f"v0.14.1: forbidden optional keyboard in staging: {rel}")
+
+sources = {
+    rel: (tree / rel).read_text()
+    for rel in ("app/src/dev/idroid/panel/MainActivity.java",
+                "app/src/dev/idroid/panel/Kernel.java",
+                "app/src/dev/idroid/panel/GuestFiles.java",
+                "app/src/dev/idroid/panel/IpaSettingsActivity.java",
+                "app/src/dev/idroid/panel/LogShare.java",
+                "app/src/dev/idroid/panel/UpdateCheck.java")
+}
+for rel, code in sources.items():
+    for extra in ("NumberPad.", "PadKeys.", "IPA_FAST_CONVERT", "IPA_KEYBOARD_TRACE",
+                  "ipa_gpu_trial_detail", "ipa_preload_enable"):
+        if extra in code:
+            raise SystemExit(f"v0.14.1: retired experiment '{extra}' survives in {rel}")
+for rel in ("app/src/dev/idroid/panel/GuestRootPreflight.java",
+            "app/src/dev/idroid/panel/LabUpdates.java",
+            "app/src/dev/idroid/panel/PerformanceCapture.java"):
+    if not (tree / rel).is_file():
+        raise SystemExit(f"v0.14.1: missing required component {rel}")
+if "LabUpdates.check(c, result)" not in sources["app/src/dev/idroid/panel/UpdateCheck.java"]:
+    raise SystemExit("v0.14.1: updater still points at incompatible stable release line")
+if "GuestRootPreflight.verify(root)" not in sources["app/src/dev/idroid/panel/Kernel.java"]:
+    raise SystemExit("v0.14.1: root preflight not called before guest prep")
+if 'com.apple.mediaparserd' not in (tree / "tools/fwprep/board.go").read_text():
+    raise SystemExit("v0.14.1: Frenzy media parser service missing from app-mode allowlist")
+print("v0.14.1: upstream GPU/audio preserved, optional experiments excluded, "
+      "root preflight, updater, recorder and known media service present")
