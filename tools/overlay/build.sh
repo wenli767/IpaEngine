@@ -70,7 +70,7 @@ cp /tmp/b/ikernel build/android/ikernel
 ANDROID_NDK=$N sh scripts/build-applaunch.sh > /tmp/al.log 2>&1 || { cat /tmp/al.log; exit 1; }
 ANDROID_NDK=$N sh scripts/build-board.sh > /tmp/board.log 2>&1 || { cat /tmp/board.log; exit 1; }
 ANDROID_NDK=$N sh scripts/build-register.sh > /tmp/register.log 2>&1 || { cat /tmp/register.log; exit 1; }
-ANDROID_HOME=/opt/android-sdk sh scripts/build-apk.sh > /tmp/apk.log 2>&1 || { tail -20 /tmp/apk.log; exit 1; }
+ANDROID_HOME=/opt/android-sdk sh scripts/build-apk.sh > /tmp/apk.log 2>&1 || { grep -A 4 -E "error:|BUILD FAILED|cannot find symbol" /tmp/apk.log | tail -140 || true; tail -35 /tmp/apk.log; exit 1; }
 grep -E "build-apk.sh: (version|no )" /tmp/apk.log || true
 '
 # The signing key, kept for the next builds: an APK installs over another only with its key.
