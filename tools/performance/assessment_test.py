@@ -6,7 +6,8 @@ import json
 import unittest
 import zipfile
 
-from assessment import assess_session, diagnose_observed_boundaries, human_assessment, read_export
+from assessment import (assess_session, diagnose_observed_boundaries, human_assessment,
+                        read_export, _select_examples)
 from report import read_session
 
 SEC = 1_000_000_000
@@ -395,6 +396,31 @@ class AssessmentTest(unittest.TestCase):
         self.assertFalse(outside["within_manual_loading_window"])
         self.assertEqual(result["classification"], "unresolved")
         self.assertNotIn("longest_matched_loading_wait", result)
+
+
+
+    def test_unjoined_audio_loss_does_not_displace_verified_connection(self):
+        # A malformed speaker/track identity can carry numeric counters.
+        # Such rows cannot crowd out a later, properly joined loss incident.
+        links = [{
+            "connection": i, "identities_joined": False,
+            "relay_discard_verified_bytes": 100000,
+            "android_reprimes": 0,
+        } for i in range(40)]
+        links.append({
+            "connection": 999, "identities_joined": True,
+            "relay_discard_verified_bytes": 1000,
+            "android_reprimes": 1,
+        })
+        report = {"domains": {
+            "audio": {"connections": links, "unmatched_connection_ids": []},
+            "gameplay": {"swaps": []},
+            "loading": {"transactions": [], "loading_attempts": []},
+        }}
+        _select_examples(report)
+        output = report["domains"]["audio"]
+        self.assertEqual(output["connections"][0]["connection"], 999)
+        self.assertEqual(output["truncated_connections"], 9)
 
 
 
