@@ -76,52 +76,9 @@ jobs:
             test -f "$DATA/.ipaengine-v03-ios-ready" || {
               echo "::error::Cached state has no verified iOS-ready marker"; exit 1;
             }
-            # Repair four previously damaged, locally bundled guest executables.
-            # Only rewrite files actually sparse, byte-for-byte with their original
-            # content and metadata. Do not touch iOS firmware's intended holes.
-            # /data/data is an absolute symlink inside Android and is not a
-            # usable host-side path. /data/user/0 is the real bind-mounted path.
-            GUEST="$DATA/user/0/ma7moud3ly.ipaengine/files/root"
-            test -d "$GUEST" || {
-              echo "::error::Restored app root not found: $GUEST"; exit 1;
-            }
-            mkdir -p native-arm64-results
-            REPAIR_LOG=native-arm64-results/cache-guest-file-repair.txt
-            : > "$REPAIR_LOG"
-            for rel in \
-              System/Library/CoreServices/IPABoard.app/ipa-board \
-              usr/libexec/idroid-dns \
-              usr/libexec/idroid-installd \
-              usr/libexec/idroid-location; do
-              f="$GUEST/$rel"
-              if [ ! -f "$f" ]; then
-                echo "missing=$rel" >> "$REPAIR_LOG"
-                continue
-              fi
-              size="$(sudo stat -c %s "$f")"
-              blocks="$(sudo stat -c %b "$f")"
-              if [ "$((blocks * 512))" -ge "$size" ]; then
-                echo "already_dense=$rel size=$size blocks=$blocks" >> "$REPAIR_LOG"
-                continue
-              fi
-              digest="$(sudo sha256sum "$f" | cut -d ' ' -f1)"
-              fresh="$f.dense-new"
-              sudo cp -a --sparse=never --reflink=never "$f" "$fresh"
-              copied="$(sudo sha256sum "$fresh" | cut -d ' ' -f1)"
-              if [ "$digest" != "$copied" ]; then
-                sudo rm -f "$fresh"
-                echo "::error::Byte comparison failed during guest asset repair: $rel"
-                exit 1
-              fi
-              sudo mv -f "$fresh" "$f"
-              new_blocks="$(sudo stat -c %b "$f")"
-              echo "repaired=$rel size=$size old_blocks=$blocks new_blocks=$new_blocks sha256=$digest" >> "$REPAIR_LOG"
-              if [ "$((new_blocks * 512))" -lt "$size" ]; then
-                echo "::error::Guest asset remains sparse: $rel"
-                exit 1
-              fi
-            done
-            echo "Restored cached Android/iOS without reinstalling; see guest asset repair evidence."
+            # The Android /data app-user paths are resolved inside the Redroid
+            # container. Repair affected guest assets after its boot, not here.
+            echo "Restored cached Android/iOS without reinstalling."
           elif [ "$ALLOW_BOOTSTRAP" = true ]; then
             mkdir -p "$DATA"
             echo "First initialization explicitly authorized; the Android state will be saved."
