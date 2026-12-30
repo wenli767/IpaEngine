@@ -431,6 +431,18 @@ def diagnose_observed_boundaries(result):
     links = [p for p in audio["connections"] if p["identities_joined"]]
     relays = [p for p in links if (p.get("relay_discard_verified_bytes") or 0) > 0]
     starved = [p for p in links if (p.get("android_reprimes") or 0) > 0]
+    queue_overlaps = [p for p in links if p.get("writer_queue_at_reprime_ms") is not None]
+    if queue_overlaps:
+        # A later relay loss must not hide a different, identity-confirmed
+        # scheduler signal. The Linux queue interval is about 1s, so the
+        # exact ordering relative to Android's re-prime is still unknown.
+        worst = max(queue_overlaps, key=lambda p: p["writer_queue_at_reprime_ms"])
+        audio["additional_observed_boundary"] = (
+            f"Writer {worst['writer_enrollment_identity']} for speaker {worst['speaker']} "
+            f"accumulated up to {worst['writer_queue_at_reprime_ms']:.3f} ms "
+            "of Linux runnable-queue time in an exact-writer-verified sample "
+            "interval overlapping a downstream re-prime; this is correlation "
+            "only, not proof of the initial cause.")
     if relays:
         audio["classification"] = "observed"
         total = sum(p["relay_discard_verified_bytes"] for p in relays)
@@ -624,6 +636,8 @@ def human_assessment(result):
                       f"  Scope: directly observed stages are not necessarily the initial cause; "
                       f"internal limit: {item['unobservable_boundary']}.",
                       f"  Next missing evidence: {'; '.join(item['missing_evidence']) or 'none at this sampled boundary'}"])
+        if item.get("additional_observed_boundary"):
+            lines.append(f"  Additional observation: {item['additional_observed_boundary']}")
     lines.append("Use --json or --json-out for every retained exact keyed chain, metric and coverage detail.")
     return "\n".join(lines)
 
