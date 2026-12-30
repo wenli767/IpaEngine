@@ -104,4 +104,10 @@
     <string name="install_installed">تم التثبيت</string>
     <string name="install_left_out">أجزاء مشفّرة من المتجر لم تُثبَّت، لذا لن تعمل ميزاتها:\n%1$s</string>
     <string name="install_cancel_late">النظام يثبّته الآن، لذا لا يمكن الإلغاء.</string>
+    <string name="ipa_performance_logging">تسجيل الأداء</string>
+    <string name="ipa_performance_logging_detail">يسجّل توقيتات الأداء عند بدء iOS التالي. تتضمنها مشاركة السجلات عند تفعيل الخيار. يؤدي إيقافه إلى استبعادها من المشاركة فورًا وإيقاف التسجيل عند إعادة التشغيل التالية.</string>
+    <string name="ipa_mark_opening">علامة الفتح</string>
+    <string name="ipa_mark_playable">علامة الجاهزية</string>
+    <string name="ipa_mark_opening_a11y">سجّل فتح Tiny You</string>
+    <string name="ipa_mark_playable_a11y">سجّل جاهزية Tiny You للعب</string>
 </resources>

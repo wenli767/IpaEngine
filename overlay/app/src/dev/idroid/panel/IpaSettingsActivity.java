@@ -97,6 +97,9 @@ public final class IpaSettingsActivity extends Activity {
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
+        ui.switchRow(g, getString(R.string.ipa_performance_logging),
+                getString(R.string.ipa_performance_logging_detail), PerformanceCapture.selected(this),
+                (button, checked) -> { PerformanceCapture.select(this, checked); render(); });
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
         ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 

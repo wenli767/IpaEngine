@@ -44,9 +44,14 @@ final class LogShare {
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
         return archive(LogProvider.dir(c), out -> {
+            PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
+                    + "\n- Performance recording selected: " + PerformanceCapture.selected(c)
+                    + "\n- Recorder active in this Android process: " + PerformanceCapture.effective()
+                    + (PerformanceCapture.selected(c) && !PerformanceCapture.effective()
+                            ? "\n- Capture status: unavailable or detached; no app-open auto-start" : "")
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
