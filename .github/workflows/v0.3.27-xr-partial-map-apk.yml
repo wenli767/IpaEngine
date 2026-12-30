@@ -8,7 +8,7 @@ on:
   push:
     branches: [work/v0.3.27-gpu-investigation-downloads]
     paths:
-      - '.github/workflows/v0.3.27-apk.yml'
+      - '.github/workflows/v0.3.27-xr-partial-map-apk.yml'
       - 'overlay/**'
       - 'overlay.lock'
       - 'tools/overlay/**'
