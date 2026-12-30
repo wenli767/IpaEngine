@@ -94,7 +94,13 @@ class AssessmentTest(unittest.TestCase):
         self.assertEqual(loading["observed_complete_ipc_chains"], 1)
         self.assertEqual(loading["loading_attempts"][0]["load_to_playable_s"], 0.4)
         self.assertFalse(loading["transactions"][0]["proved_playable_dependency"])
-        self.assertIn("inconclusive", human_assessment(result))
+        self.assertIn("OBSERVED", human_assessment(result).upper())
+        self.assertIn("UNRESOLVED", human_assessment(result).upper())
+        self.assertEqual(audio["classification"], "observed")
+        self.assertEqual(loading["classification"], "observed")
+        self.assertEqual(graphics["classification"], "unresolved")
+        self.assertEqual(audio["underlying_root_cause"], "unresolved")
+        self.assertIn("CoreAudio", audio["unobservable_boundary"])
 
     def test_host_frame_request_without_return_is_not_a_completed_chain(self):
         wire, status = self.fixture()
@@ -193,6 +199,168 @@ class AssessmentTest(unittest.TestCase):
         with zipfile.ZipFile(buffer) as z:
             with self.assertRaisesRegex(ValueError, "missing a performance"):
                 read_export(z)
+
+
+    def with_events(self, append):
+        """Keep the actual schema-3 ZIP/session and add later retained events."""
+        wire, status = self.fixture()
+        pieces = [json.loads(line) for line in wire.decode().splitlines()]
+        rows = [piece for piece in pieces if isinstance(piece, list)]
+        coverage = [piece for piece in pieces if isinstance(piece, dict)
+                    and "partition" in piece]
+        seq = {}
+        for row in rows:
+            seq[row[0]] = max(seq.get(row[0], 0), row[1])
+
+        def add(part, event, at, source, a=0, b=0, c=0, end=None):
+            seq[part] = seq.get(part, 0) + 1
+            rows.append([part, seq[part], event, int(at * SEC),
+                         int((end if end is not None else at) * SEC),
+                         source, a, b, c])
+
+        append(add)
+        content = "\n".join(json.dumps(x) for x in [pieces[0], *rows, *coverage]).encode()
+        return assess_session(read_session(io.BytesIO(content)), status)
+
+    def test_identity_verified_writer_queue_deltas_correlate_but_do_not_claim_causality(self):
+        def append(add):
+            # 112 = speaker, writer guest pid/alias/image. 111 maps guest
+            # alias to exact Linux thread identity. 122 success belongs to
+            # the same speaker and writer after each 116 schedstat snapshot.
+            add(2, 112, 0.65, 600, 40, 123, 6000)
+            add(6, 111, 0.66, 40, 123, 777, 6000)
+            add(1, 116, 0.82, 777, 900_000_000, 50_000_000, 12)
+            add(1, 122, 0.83, 600, 123, 777, 0)
+            add(1, 97, 0.96, 700, 10, 0, 0)  # exact downstream re-prime
+            add(1, 116, 1.11, 777, 1_080_000_000, 180_000_000, 14)
+            add(1, 122, 1.12, 600, 123, 777, 0)
+            add(1, 116, 1.42, 777, 1_380_000_000, 183_000_000, 17)
+            add(1, 122, 1.43, 600, 123, 777, 0)
+        result = self.with_events(append)
+        audio = result["domains"]["audio"]
+        connection = next(p for p in audio["connections"] if p["connection"] == 501)
+        self.assertEqual(connection["writer_scheduler_samples"], 3)
+        self.assertEqual(connection["verified_queue_intervals"], 2)
+        self.assertEqual(connection["max_writer_queue_ms"], 130.0)
+        self.assertEqual(connection["min_writer_queue_ms"], 3.0)
+        self.assertEqual(connection["writer_queue_at_reprime_ms"], 130.0)
+        self.assertEqual(connection["reprime_overlapping_queue_intervals"], 1)
+        self.assertEqual(connection["max_writer_queue_interval"]["running_ms"], 180.0)
+        self.assertEqual(audio["classification"], "observed")
+        self.assertIn("not proof of its initial cause", audio["first_late_stage"])
+
+        def stale(add):
+            append(add)
+            # Direct status=3 is a stale target, not an identity-verified sample.
+            # Add a newer 122 failure in place of successful proof using
+            # a separate speaker/alias; all 3 original success polls are
+            # intentionally matched by speaker 600, so this cannot affect them.
+            add(1, 122, 1.43, 601, 123, 777, 3)
+        # A bogus status from a different speaker cannot revoke correct polls;
+        # tampered identity must never count as a valid pair in isolation.
+        other = self.with_events(stale)["domains"]["audio"]["connections"][0]
+        self.assertEqual(other["verified_queue_intervals"], 2)
+
+        def missing_healthy_polls(add):
+            add(2, 112, 0.65, 600, 40, 123, 6000)
+            add(6, 111, 0.66, 40, 123, 777, 6000)
+            add(1, 116, 0.82, 777, 900_000_000, 50_000_000, 12)
+            add(1, 122, 0.83, 600, 123, 777, 3)
+            add(1, 116, 1.11, 777, 1_080_000_000, 180_000_000, 14)
+            add(1, 122, 1.12, 600, 123, 777, 5)
+        absent = self.with_events(missing_healthy_polls)["domains"]["audio"]["connections"][0]
+        self.assertEqual(absent["writer_scheduler_samples"], 0)
+        self.assertIsNone(absent["max_writer_queue_ms"])
+
+    def test_late_relay_discard_is_ranked_after_all_connections(self):
+        late = 1139
+
+        def append(add):
+            for i in range(40):
+                t = 2.0 + i * 0.15
+                conn, speaker, server, app, track = 1100+i, 800+i, 900+i, 1000+i, 1200+i
+                lost = 3000 if i == 39 else 0
+                add(2, 121, t - 0.005, speaker, 48000, 2, 32)
+                add(2, 118, t, conn, speaker, server, app)
+                add(1, 120, t + 0.002, track, server, app, (48000 << 32) | 8)
+                add(2, 135, t + 0.05, conn, 10000, 10000-lost, 0)
+                add(2, 136, t + 0.06, conn, lost, 0, speaker)
+                add(1, 97, t + 0.07, track, 14, 0, 0)
+                add(2, 119, t + 0.09, conn, 10000-lost, 0, speaker)
+        result = self.with_events(append)["domains"]["audio"]
+        self.assertEqual(result["connection_count"], 41)
+        self.assertEqual(result["joined_connections"], 41)
+        self.assertEqual(result["classification"], "observed")
+        self.assertIn("3500 PCM bytes", result["first_late_stage"])
+        self.assertEqual(len(result["connections"]), 32)
+        self.assertEqual(result["truncated_connections"], 9)
+        self.assertEqual(result["connections"][0]["connection"], late)
+
+    def test_late_stalled_swap_keeps_fast_comparison_beyond_first_40(self):
+        late_key = 1944
+
+        def append(add):
+            for i in range(45):
+                t = 2.0 + i * 0.15
+                swap, token, frame = 300+i, 1900+i, 500+i
+                slow = i == 44
+                # Real guest SwapEnd entry/enqueue/dequeue, host kPresent
+                # entry/return, exact packet mapping and Android receive/apply.
+                add(2, 131, t, 20, token, (1 << 32) | swap, 0)
+                add(2, 131, t+0.01, 20, token, (3 << 32) | swap, 0)
+                add(2, 131, t+(0.6 if slow else 0.02), 20,
+                    token, (4 << 32) | swap, 0)
+                add(2, 131, t+(0.62 if slow else 0.03), 20,
+                    token, (6 << 32) | swap, 0)
+                add(3, 75, t+(0.65 if slow else 0.04), 20, swap, (3 << 32), 555)
+                add(3, 75, t+(0.68 if slow else 0.07), 20, swap, (4 << 32), 555)
+                add(3, 76, t+(0.70 if slow else 0.08), 555, swap, frame, (1 << 32) | 1)
+                add(3, 69, t+(0.70 if slow else 0.08), 555, frame, 1, 1)
+                add(4, 80, t+(0.76 if slow else 0.09), 777, frame, 0, 0)
+                add(4, 81, t+(0.85 if slow else 0.11), 777, frame, 0, 0)
+        result = self.with_events(append)["domains"]["gameplay"]
+        self.assertEqual(result["fully_joined_swap_count"], 46)
+        self.assertEqual(result["classification"], "observed")
+        self.assertEqual(result["same_window_comparison"]["worst_swap_key"], late_key)
+        self.assertEqual(result["truncated_swaps"], 6)
+        self.assertEqual(len(result["swaps"]), 40)
+        self.assertIn(late_key, [p["swap_key"] for p in result["swaps"]])
+        self.assertIn(result["same_window_comparison"]["reference_swap_key"],
+                      [p["swap_key"] for p in result["swaps"]])
+
+    def test_late_loading_ipc_wait_is_not_lost_at_30_transaction_cap(self):
+        late_reply = (6000 << 32) | 1
+
+        def emit(add, i, t, wait):
+            reply, dest = ((5000+i) << 32) | (i+1), ((7000+i) << 32) | (i+2)
+            requester, provider = 300+i, 400+i
+            add(2, 133, t, requester, reply, dest, (1 << 32) | 31)
+            add(2, 133, t + 0.001, provider, reply, dest, (4 << 32) | 31)
+            add(2, 133, t + wait - 0.004, provider, reply, requester, (2 << 32) | 132)
+            add(2, 133, t + wait, requester, reply, 51, (3 << 32) | 132)
+            add(2, 134, t + 0.001, requester, reply, 51, 1, end=t + wait - 0.002)
+            return reply
+
+        def append(add):
+            for i in range(36):
+                emit(add, i, 0.105 + i * 0.0025, 0.03)
+            # Last candidate has a larger wait but a reply before the owner
+            # marked Playable (0.5s) and unique reply-port generation.
+            requester, provider, dest = 9001, 9002, (10000 << 32) | 3
+            t, wait = 0.20, 0.295
+            add(2, 133, t, requester, late_reply, dest, (1 << 32) | 31)
+            add(2, 133, t + 0.001, provider, late_reply, dest, (4 << 32) | 31)
+            add(2, 133, t + wait - 0.004, provider, late_reply, requester, (2 << 32) | 132)
+            add(2, 133, t + wait, requester, late_reply, 51, (3 << 32) | 132)
+            add(2, 134, t + 0.001, requester, late_reply, 51, 1, end=t + wait - 0.002)
+        result = self.with_events(append)["domains"]["loading"]
+        self.assertEqual(result["observed_complete_ipc_chains"], 38)
+        self.assertEqual(result["classification"], "observed")
+        self.assertEqual(result["longest_matched_loading_wait"]["reply_port_generation"], late_reply)
+        self.assertEqual(result["truncated_transactions"], 8)
+        self.assertIn(late_reply, [x["reply_port_generation"] for x in result["transactions"]])
+        self.assertFalse(result["longest_matched_loading_wait"]["proves_game_readiness"])
+
 
 
 if __name__ == "__main__":
