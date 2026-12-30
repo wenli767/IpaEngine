@@ -1731,6 +1731,13 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(idroid_guest_word_recover);
     return;
   }
+  // A guest indirect call/branch to zero has no guest PC, but its return
+  // address still identifies it. Do not mislabel it a host fault: capture
+  // the guest register bank and frames before delivering the crash.
+  if (sig == SIGSEGV && pc == 0 && vm::in_guest(uc->uc_mcontext.regs[30])) {
+    crash_report(sig, si, uc, "null instruction target");
+    trap::guest_crashed(sig);
+  }
   if (!vm::in_guest(pc)) {
     // A fault in the kernel itself: report and die with the default action.
     logf("ikernel: host fault signal %d pc %#llx lr %#llx addr %#llx (%s)", sig, (unsigned long long)pc,

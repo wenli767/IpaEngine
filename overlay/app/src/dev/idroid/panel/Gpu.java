@@ -160,18 +160,6 @@ final class Gpu {
         }
     }
 
-    // Coordinated IOSurface polling is experimental and OFF by default after S20 reset.
-    private static final String IOSURFACE_POLL_PREF = "ipa_iosurface_poll";
-    static boolean coordinatedSurfacePolling(Context c) {
-        return c.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .getBoolean(IOSURFACE_POLL_PREF, false);
-    }
-
-    static void chooseCoordinatedSurfacePolling(Context c, boolean enabled) {
-        c.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .edit().putBoolean(IOSURFACE_POLL_PREF, enabled).commit();
-    }
-
     /** The user's choice to have iOS drawn on the CPU where the GPU cannot draw for it. */
     private static final String CPU_PREF = "cpu_rendering";
 
@@ -248,9 +236,6 @@ final class Gpu {
                 List<String> cmd = a.command(libs, host, policy.turnip);
                 // Isolated performance edition: remove one GPU-to-app relay hop.
                 Collections.addAll(cmd, "--env", "IDROID_DISPLAY_DIRECT=1");
-                // Host advertises legacy vs coordinated capability once for all guests.
-                Collections.addAll(cmd, "--env", "IPA_IOSURFACE_POLL="
-                        + (coordinatedSurfacePolling(c) ? "1" : "0"));
                 cmd.addAll(hostFlags(home));
                 PhoneDisplay drawn = a.probe.cpuRendering() ? lighter : display;
                 // The pictures are the guest's panel (--mode): the app lays the panel out by

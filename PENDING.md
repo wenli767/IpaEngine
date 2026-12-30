@@ -1,4 +1,14 @@
-# IPAEngine 0.3.0 Performance 3 — safety handoff
+# IPAEngine v0.3.0-perf.4 - matched GPU rollback candidate
+
+**2026-12-30:** Owner's perf.3 S20 log shows 12 repeated Frenzy SIGSEGV exits at PC=0, LR=0x240a4b674, while GPU host initialized and presented frames with IOSurface polling OFF. This does not identify the crashing function. Perf.3's switch left the perf.2 #3891/#3892 native host and guest lifetime changes active even when OFF.
+
+**Authorized corrective source:** Restore *both* the original pinned iDroid v0.11 GPU host/guest sources and prebuilt GPU binary from verified perf.1 (do not rebuild the custom host), remove experimental polling control and its obsolete host test, and retain perf.2 PCM writer QoS and bounded guest I/O hints. Classify PC=0 with guest LR as a guest null-instruction-target crash, collecting full registers and guest stack, without altering other signal handling. Exact package `dev.wenli767.ipaengine.performance`, version 0.3.0-perf.4, code 103304, same persistent test signer; in-place update from perf.3 intended. No change to other app lines and no iOS data reset.
+
+**Verification state:** Source candidate prepared; CI, signed APK, direct test prerelease and S20 behavior pending. Because perf.2 previously caused a full S20 reboot, this build is NOT certified safe for the primary phone.
+
+**One next action:** Verify source, APK, release asset and signer in CI; deliver direct tested-package link with explicit on-device acceptance still open.
+
+## Previous perf.3 handoff (superseded)
 
 **2026-12-30:** Owner reports a full Galaxy S20 reboot with perf.2. Samsung bugreport retained fatal TrustZone/NoC reset `TZBSP_ERR_FATAL_NOC_ERROR`, not the failing master or software cause. **Perf.2 failed device stability acceptance. Do not repeat on the primary S20.** Prior v0.3.4 S20 experiment tested PR #3891 deferred GPU block frees ON/OFF (reduced free-call time, no demonstrated gameplay benefit). PR #3892 coordinated IOSurface polling was new in perf.2.
 
@@ -7,3 +17,4 @@
 **Verified signed APK (2026-12-30):** [Source + APK Actions PASS, run 52730557395](https://github.com/wenli767/IpaEngine/actions/runs/52730557395) at source commit [`e03a046a`](https://github.com/wenli767/IpaEngine/commit/e03a046a358447a681c53ee92382d30e9bb43c9b). [Artifact 18232072449](https://github.com/wenli767/IpaEngine/actions/runs/52730557395/artifacts/18232072449), independently downloaded/extracted. APK `IPAEngine-0.3.0-perf.3.apk`, 39,391,268 bytes, SHA-256 `88f21995225ceecc93eedbd2728d3498f4b691ee9fb1e1780a4de1520adf4ddf`. CI apksigner v3 verified cert SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`, same as perf.2. Aapt2 verified independent package `dev.wenli767.ipaengine.performance`, version `0.3.0-perf.3`, versionCode `103303` (updates perf.2 `103302`). ZIP integrity passed. Packaged gpu-host changed from perf.2; ARM64 ikernel, original pinned GPU Rust translator and Mesa Turnip driver are byte-identical. No public release/tag, no data manipulation, no normal 0.3/0.14 changes. **Not device tested and NOT declared stable after S20 fatal reboot.**
 
 **One next action:** Deliver the exact SHA-verified direct perf.3 APK. Preserve primary S20 and do **not** reproduce the fatal crash. For truly reverting every #3892 implementation detail, a full matched native guest/host rollback is still required; this toggle selects only the negotiated legacy vs coordinated release path. [perf.2 review](docs/v0.3.0-perf2-technical-review.md) · [candidate ledger](docs/v0.3.0-perf2-implementation-status.md).
+

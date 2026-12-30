@@ -1,10 +1,10 @@
 # Clean official IPAEngine 0.3.0 performance-edition candidate.
-# No tag, GitHub Release, or publication job. Never overwrites the existing IPAEngine/0.14 package.
-name: IPAEngine 0.3 Performance 3 Candidate
+# Separate-package signed test APK. Release is testing-only after source, APK, identity and checksum gates.
+name: IPAEngine 0.3 Performance 4 Matched GPU Rollback
 
 on:
   push:
-    branches: ['work/v0.3.0-performance-3']
+    branches: ['work/v0.3.0-performance-4']
     paths:
       - '.github/workflows/clean-performance.yml'
       - 'overlay/**'
@@ -22,8 +22,8 @@ concurrency:
 env:
   APP_ID: dev.wenli767.ipaengine.performance
   APP_NAME: IPAEngine Performance
-  VERSION_NAME: 0.3.0-perf.3
-  VERSION_CODE: '103303'
+  VERSION_NAME: 0.3.0-perf.4
+  VERSION_CODE: '103304'
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   TEST_CERT: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
@@ -46,17 +46,25 @@ jobs:
           test -f overlay/app/src/dev/idroid/panel/PerformanceCapture.java
           grep -Fq 'IPA_JIT_PAUTH' overlay/app/src/dev/idroid/panel/Kernel.java
           grep -Fq 'IDROID_DISPLAY_DIRECT=1' overlay/app/src/dev/idroid/panel/Gpu.java
-          grep -Fq 'kSurfacePoll' overlay/kernel/gpu_link.h
-          grep -Fq 'block_worker_' overlay/gpu/host/gpu-host.cpp
-          grep -Fq 'coordinated_surface_polling_ ? 2 : 1' overlay/gpu/host/gpu-host.cpp
-          grep -Fq 'IPA_IOSURFACE_POLL=' overlay/app/src/dev/idroid/panel/Gpu.java
-          grep -Fq 'getBoolean(IOSURFACE_POLL_PREF, false)' overlay/app/src/dev/idroid/panel/Gpu.java
+          grep -Fq 'guest null instruction target' overlay/kernel/signals.cpp
+          ! grep -Fq 'IPA_IOSURFACE_POLL' overlay/app/src/dev/idroid/panel/Gpu.java
+          ! grep -Fq 'build-gpu-host.sh' tools/overlay/build.sh
+          for file in gpu/host/gpu-host.cpp kernel/gpu.cpp kernel/gpu.h kernel/gpu_link.h kernel/iosurface.cpp kernel/iosurface.h; do
+            test ! -e "overlay/$file"
+          done
+          test ! -e tools/overlay/build-gpu-host.sh
+          test ! -e tools/performance/test_gpu_block_return.py
       - uses: actions/setup-go@v7
         with:
           go-version: '1.26.0'
           cache: false
       - name: Stage upstream and validate overlay lock
-        run: sh tools/overlay/stage.sh
+        run: |
+          set -euo pipefail
+          sh tools/overlay/stage.sh
+          for file in gpu/host/gpu-host.cpp kernel/gpu.cpp kernel/gpu.h kernel/gpu_link.h kernel/iosurface.cpp kernel/iosurface.h; do
+            cmp "out/tree/$file" "upstream/idroid/$file"
+          done
       - name: JIT/PAuth and bounded recorder native tests
         run: |
           set -euo pipefail
@@ -68,7 +76,6 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror tools/performance/jscvt-calc-test.cpp -o "$TEMP_DIR/jscvt-calc"
           "$TEMP_DIR/jscvt-calc"
           python3 tools/performance/jscvt-frame-test.py
-          python3 tools/performance/test_gpu_block_return.py
       - name: fwprep checks
         working-directory: out/tree/tools/fwprep
         run: |
@@ -125,18 +132,55 @@ jobs:
           ' > "$RUNNER_TEMP/apk-meta.txt"
           cat "$RUNNER_TEMP/apk-meta.txt"
           grep -Fq "package: name='dev.wenli767.ipaengine.performance'" "$RUNNER_TEMP/apk-meta.txt"
-          grep -Fq "versionCode='103303'" "$RUNNER_TEMP/apk-meta.txt"
-          grep -Fq "versionName='0.3.0-perf.3'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionCode='103304'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionName='0.3.0-perf.4'" "$RUNNER_TEMP/apk-meta.txt"
           grep -Fq "certificate SHA-256 digest: $TEST_CERT" "$RUNNER_TEMP/apk-meta.txt"
           test -s out/ipa-engine.apk
           mkdir -p dist
-          cp out/ipa-engine.apk dist/IPAEngine-0.3.0-perf.3.apk
+          cp out/ipa-engine.apk dist/IPAEngine-0.3.0-perf.4.apk
           cp "$RUNNER_TEMP/apk-meta.txt" dist/apk-metadata.txt
-          sha256sum dist/IPAEngine-0.3.0-perf.3.apk > dist/apk-sha256.txt
+          sha256sum dist/IPAEngine-0.3.0-perf.4.apk > dist/apk-sha256.txt
           printf 'source=%s\nbase=70960304e824a29070440e5e31af3fe80ae77698\nidroid=4dd8a9ade0fcb81839612122e55c1730877cf5cc\npackage=%s\n' "$GITHUB_SHA" "$APP_ID" > dist/source-manifest.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: IPAEngine-0.3.0-perf.3-${{ github.sha }}
+          name: IPAEngine-0.3.0-perf.4-${{ github.sha }}
           path: dist/
           retention-days: 14
           if-no-files-found: error
+
+  publish:
+    needs: apk
+    if: github.ref == 'refs/heads/work/v0.3.0-performance-4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: IPAEngine-0.3.0-perf.4-${{ github.sha }}
+          path: dist
+      - name: Verify signed release bundle
+        run: |
+          set -euo pipefail
+          sha256sum -c dist/apk-sha256.txt
+          grep -Fq "package: name='dev.wenli767.ipaengine.performance'" dist/apk-metadata.txt
+          grep -Fq "versionCode='103304'" dist/apk-metadata.txt
+          grep -Fq "versionName='0.3.0-perf.4'" dist/apk-metadata.txt
+          grep -Fq "certificate SHA-256 digest: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb" dist/apk-metadata.txt
+          grep -Fq "source=$GITHUB_SHA" dist/source-manifest.txt
+          test -s dist/IPAEngine-0.3.0-perf.4.apk
+      - name: Publish signed test APK (not a production release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create test-perf-0.3.0-4 \
+            dist/IPAEngine-0.3.0-perf.4.apk \
+            dist/apk-sha256.txt \
+            dist/apk-metadata.txt \
+            dist/source-manifest.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "IPAEngine 0.3.0-perf.4 - device test only" \
+            --notes "Experimental test only. Fully restores the matched iDroid v0.11 GPU host and guest IOSurface code from perf.1, removes perf.3's ineffective IOSurface toggle, retains non-GPU perf.2 audio and IO hints, and records null guest branch faults with registers. Source and signature verified in CI; Frenzy runtime is not yet device-tested. An earlier build caused a Galaxy S20 hard reboot. No app reset or normal 0.3/0.14 package changes." \
+            --prerelease --latest=false

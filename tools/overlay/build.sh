@@ -36,8 +36,6 @@ fi
 OUT=${OUT:-$ROOT/out}
 export OUT
 sh "$ROOT/tools/overlay/stage.sh"
-# Build the matched native GPU host; no prebuilt v0.11 host fallback is allowed.
-sh "$ROOT/tools/overlay/build-gpu-host.sh"
 APP_ID=${APP_ID:-dev.wenli767.ipaengine.performance}
 # The version: this repository's last tag ("v0.1.0" makes 0.1.0; 0.0 without one), with what
 # came after it. The update check (UpdateCheck.compare) reads the numbers before the first
