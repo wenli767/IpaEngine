@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: free-ipaengine-native-arm64
@@ -19,11 +20,13 @@ concurrency:
 jobs:
   native-arm64:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - name: Checkout isolated feasibility branch
         uses: actions/checkout@v4
-      - name: Check native ARM64 Android container and in-app iOS prerequisites
+      - name: Test native ARM64 Android 13, IPAEngine 0.3.22, in-app iOS and solo game
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tools/ci/ipaengine-native-arm64-game.sh
       - name: Preserve blocker evidence
         if: always()
