@@ -1,11 +1,11 @@
 # Owner-requested v0.3.25 S20 native-Vulkan-adapter experiment.
-# Build/publish only after source, signer, package, version and asset checksum gates.
-# Do not claim system-driver compatibility until physically verified.
+# Build only after source, signer, package, version and asset checksum gates.
+# No external release or tag without a separate explicit publication request.
 name: v0.3.25 Signed System Vulkan Adapter Test APK
 
 on:
   push:
-    branches: [work/v0.3.25-evidence-closure-plan]
+    branches: [work/v0.3.25-system-vulkan-adapter]
     paths:
       - '.github/workflows/v0.3.25-apk.yml'
       - 'overlay/**'
@@ -28,7 +28,6 @@ env:
   VERSION_NAME: '0.3.25'
   VERSION_CODE: '103292'
   BASE_SOURCE_SHA: b4e8cc3772d6badfe67063e5fdfcd876e85dde03
-  RELEASE_TAG: ipaengine-v0.3.25-s20-system-adapter-test.1
   EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
 
 jobs:
@@ -53,7 +52,7 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              overlay/app/src/dev/idroid/panel/Gpu.java) ;;
+              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) ;;
               *) echo "::error::Non-GPU-policy production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
@@ -101,7 +100,7 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              overlay/app/src/dev/idroid/panel/Gpu.java) ;;
+              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) ;;
               *) echo "::error::Non-GPU-policy production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
@@ -176,72 +175,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-testing-prerelease:
-    needs: [verify, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions:
-      contents: write
-    steps:
-      - name: Download only APK verified by signed build job
-        uses: actions/download-artifact@v7
-        with:
-          name: IpaEngine-v0.3.25
-          path: dist
-      - name: Verify artifact integrity, source, and immutable prerelease target
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF_NAME" = "work/v0.3.25-evidence-closure-plan"
-          test "$GITHUB_EVENT_NAME" = "push"
-          test -s dist/IpaEngine-v0.3.25.apk
-          test -s dist/IpaEngine-v0.3.25.sha256
-          test -s dist/build-metadata.txt
-          (cd dist && sha256sum -c IpaEngine-v0.3.25.sha256)
-          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
-          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
-          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
-          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
-          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "::error::Testing release tag already exists; never silently overwrite an APK"
-            exit 1
-          fi
-      - name: Publish direct APK download as explicitly authorized testing prerelease
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create "$RELEASE_TAG" \
-            dist/IpaEngine-v0.3.25.apk \
-            dist/IpaEngine-v0.3.25.sha256 \
-            dist/build-metadata.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "IPAEngine v0.3.25 - S20 system Vulkan adapter test" \
-            --prerelease \
-            --latest=false \
-            --notes "Experimental update over v0.3.24. Same package, persistent signer and pinned iDroid v0.11. Only explicitly selecting GPU Driver: System tries system full, small, and Vulkan 1.3 adapter before Turnip. Auto unchanged. Turnip retained as startup fallback. No confirmed S20 GPU compatibility or game/audio performance improvement. No firmware reset."
-      - name: Verify actual public prerelease asset and checksum
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
-          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
-            .tag_name == $tag and .prerelease == true and .draft == false and
-            .target_commitish == $sha and
-            ([.assets[].name] | index("IpaEngine-v0.3.25.apk") != null) and
-            ([.assets[].name] | index("IpaEngine-v0.3.25.sha256") != null) and
-            ([.assets[].name] | index("build-metadata.txt") != null)
-          ' > /dev/null
-          mkdir -p fetched
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "IpaEngine-v0.3.25.apk" --dir fetched
-          cmp fetched/IpaEngine-v0.3.25.apk dist/IpaEngine-v0.3.25.apk
-          sha256sum fetched/IpaEngine-v0.3.25.apk
-          echo "Verified direct URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.25.apk"
