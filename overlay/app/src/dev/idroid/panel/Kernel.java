@@ -222,7 +222,6 @@ final class Kernel {
             cmd.add("--wifi-socket");
             cmd.add(WifiLink.socketPath(c).getPath());
             Keyboard.bootArguments(cmd);
-            if (!safe && device == Device.PHONE && NumberPad.mode(c) == NumberPad.PAD) PadKeys.boot(cmd);
             MouseState.bootArguments(cmd, Mouse.devices());
             Gamepad.bootArguments(cmd);
         }
@@ -389,10 +388,6 @@ final class Kernel {
             cmd.add(customSerial);
         }
         if (!safe && device == Device.PHONE) {
-            if (logging && NumberPad.prefs(c).getBoolean("trace", false)) {
-                cmd.add("--system-env");
-                cmd.add("IPA_KEYBOARD_TRACE=1");
-            }
             cmd.addAll(RecordLog.options(c));
         }
         if (!logging) java.util.Collections.addAll(cmd, "--system-env", RuntimeLogging.QUIET_ENV + "=1");
@@ -457,7 +452,6 @@ final class Kernel {
                     .redirectOutput(logging ? new File(home, "ikernel.log") : RuntimeLogging.DISCARD);
             if (!safe && JitPauth.enabled(c)) builder.environment().put("IPA_JIT_PAUTH", "1");
             else builder.environment().remove("IPA_JIT_PAUTH");
-            if (!safe && JitPauth.fastConvert(c)) builder.environment().put("IPA_FAST_CONVERT", "1");
             else builder.environment().remove("IPA_FAST_CONVERT");
             PerformanceCapture.enrollGuest(c, builder);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
