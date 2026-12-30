@@ -22,7 +22,7 @@ if readelf -d "$TMP/libvulkan_freedreno.so" | grep -Eq 'NEEDED.*lib(c\+\+_shared
     echo 'install-turnip: shared C++ runtime not provided by pinned iDroid' >&2
     exit 1
 fi
-if ! readelf -Ws "$TMP/libvulkan_freedreno.so" | grep -Eq '(vk_icdGetInstanceProcAddr|vkGetInstanceProcAddr|HAL_MODULE_INFO_SYM)'; then
+if ! readelf -Ws "$TMP/libvulkan_freedreno.so" | grep -Eq '(vk_icdGetInstanceProcAddr|vkGetInstanceProcAddr|HAL_MODULE_INFO_SYM|HMI)'; then
     echo 'install-turnip: no Vulkan loader entry point' >&2
     exit 1
 fi
