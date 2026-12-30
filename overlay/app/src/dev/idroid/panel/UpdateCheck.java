@@ -121,6 +121,12 @@ final class UpdateCheck {
 
     /** Asks GitHub on a thread of its own; the answer comes on the main thread. */
     static void check(Context c, Result result) {
+        // Lab builds are a distinct Android package and must never discover or
+        // offer stable v0.3.x IPAEngine APKs from this shared GitHub repository.
+        if (LabUpdates.PACKAGE.equals(c.getPackageName())) {
+            LabUpdates.check(c, result);
+            return;
+        }
         final String current = currentVersion(c);
         final boolean chinese = AppLanguage.locale(c).getLanguage().equals("zh");
         final boolean beta = beta(c);
