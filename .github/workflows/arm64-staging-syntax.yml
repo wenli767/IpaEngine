@@ -35,7 +35,8 @@ permissions:
 
 concurrency:
   group: ipaengine-arm64-v03-preserved
-  cancel-in-progress: true
+  # Preserve a valid Android checkpoint even when a newer test is queued.
+  cancel-in-progress: false
 
 jobs:
   android-test:
