@@ -190,6 +190,23 @@ int main() {
   ipa_perf_mark(ring, IPA_GPU, 60, 17, 1, 0, 0);
   ipa_perf_mark(ring, IPA_GPU, 61, 18, 17, parent, 0);
   ipa_perf_mark(ring, IPA_GPU, 62, 19, 18, 17, 0);
+  // A real Tiny You opening-to-playable investigation requires *both* manual
+  // markers and the request/provider/reply/client evidence, not just marker
+  // retention after sustained gameplay frame and guest trace traffic.
+  const uint64_t ipc_first = ring->cursor[IPA_GUEST];
+  const uint64_t reply_generation = (uint64_t{2} << 32) | 9;
+  const uint64_t service_generation = (uint64_t{8} << 32) | 3;
+  ipa_perf_mark(ring, IPA_GUEST, 133, 30, reply_generation,
+                service_generation, (uint64_t{1} << 32) | 31);
+  ipa_perf_mark(ring, IPA_GUEST, 133, 40, reply_generation,
+                service_generation, (uint64_t{4} << 32) | 31);
+  ipa_perf_mark(ring, IPA_GUEST, 133, 40, reply_generation,
+                30, (uint64_t{2} << 32) | 132);
+  ipa_perf_mark(ring, IPA_GUEST, 133, 30, reply_generation,
+                51, (uint64_t{3} << 32) | 132);
+  ipa_perf_write(ring, IPA_GUEST, 134, phase_begin, phase_end,
+                 30, reply_generation, 51, 1);
+  assert(ring->cursor[IPA_GUEST] == ipc_first + 5);
   const uint64_t guest_before = ring->cursor[IPA_GUEST];
   struct ipa_perf_aggregate sample = {};
   for (uint64_t second = 1; second <= 325; ++second) {
@@ -214,6 +231,12 @@ int main() {
   assert(meta[1].event == 12 && meta[1].a == 1 && meta[1].b == 1);
   assert(meta[2].event == 12 && meta[2].a == 2 && meta[2].b == 1);
   assert(meta[2].begin - meta[1].begin == 2000000000);
+  for (uint64_t offset = 0; offset < 5; ++offset) {
+    const auto& item = guest[(ipc_first + offset) % ipa_perf_slots[IPA_GUEST]];
+    assert(item.sequence == ipc_first + offset + 1);
+    assert(item.event == (offset == 4 ? 134u : 133u));
+    assert(item.a == reply_generation);
+  }
 
 
   char old[128];

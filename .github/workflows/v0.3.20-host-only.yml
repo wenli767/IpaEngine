@@ -17,6 +17,16 @@ jobs:
           fetch-depth: 0
       - name: Check pinned overlay and stage only
         run: APP_ID=dev.wenli767.ipaengine.experimental sh tools/overlay/stage.sh
+      - name: Check clean base, pinned iDroid and patch hygiene (never build APK)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 70960304e824a29070440e5e31af3fe80ae77698 HEAD
+          [ "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc ]
+          sh tools/overlay/check.sh
+          git diff --check 70960304e824a29070440e5e31af3fe80ae77698 --
+          ! grep -q 'IPA_PCM_QOS\|ipa_experiment::' overlay/kernel/ipa_diagnostic.h
+          ! grep -q 'ipa_experiment::' overlay/kernel/ipc.cpp
       - name: Run JIT/PAuth native host regression test
         shell: bash
         run: |
