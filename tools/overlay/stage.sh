@@ -22,7 +22,15 @@ rm -rf "$T"
 mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
-cp -R overlay/. "$T/"
+# Rebase the frozen v0.13 IPAEngine edits onto the exact v0.14 upstream files.
+# Fail visibly on overlapping edits; never mask new upstream changes with old copies.
+BASE=$(awk '$1 == "base" {print $2}' overlay.lock)
+PIN=$(git -C upstream/idroid rev-parse HEAD)
+if [ "$BASE" = "$PIN" ]; then
+  cp -R overlay/. "$T/"
+else
+  python3 tools/overlay/port-v014.py "$T"
+fi
 # The v0.13 allocator has its own upstream tests. Keep their extracted
 # harness in step with the opt-in synchronous/deferred control.
 (cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/block-test.patch")

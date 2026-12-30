@@ -5,7 +5,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration]
+    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration, work/v0.14-independent]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -14,17 +14,17 @@ on:
 
 concurrency:
   group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' || github.ref == 'refs/heads/work/v0.4-idroid-migration' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' || github.ref == 'refs/heads/work/v0.4-idroid-migration' || github.ref == 'refs/heads/work/v0.14-independent' }}
 
 permissions:
   contents: read
 
 env:
-  IDROID_TAG: v0.13.0
-  IDROID_SHA256: 15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68
-  APP_ID: dev.wenli767.ipaengine.experimental
-  APP_NAME: IpaEngine Experimental
-  MILESTONE: 0.4.0
+  IDROID_TAG: v0.14.0
+  IDROID_SHA256: 24910acee209668ed1f2d0231b12b81c36284d70987d97d02386e190ea5eb4fd
+  APP_ID: dev.wenli767.ipaengine.idroid14
+  APP_NAME: IPAEngine 0.14 Lab
+  MILESTONE: 0.14.0
 
 jobs:
   test:
@@ -144,9 +144,9 @@ jobs:
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
           export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
-          export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103052 ]; then
-            echo "::error::Version code must exceed the last signed v0.3.17 build"
+          export VERSION_CODE=$((140000 + GITHUB_RUN_NUMBER))
+          if [ "$VERSION_CODE" -le 140000 ]; then
+            echo "::error::Independent 0.14 version code invalid"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -204,7 +204,7 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             ACTUAL=$(sed -nE 's/.*Signer: certificate SHA-256 digest: ([A-Fa-f0-9]+).*/\1/p' "$RUNNER_TEMP/apk.txt" | head -1)
             [ "${ACTUAL,,}" = "${EXPECTED_SIGNER_SHA256,,}" ] || {
-              echo "::error::Signing fingerprint mismatch. Refusing to publish APK that cannot upgrade established test installs."
+              echo "::error::Signing fingerprint mismatch. Refusing APK with unexpected signer."
               exit 1
             }
           fi

@@ -12,9 +12,9 @@ set -e
 APK=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 [ -f "$APK" ] || { echo "usage: prebuilt.sh IDROID.apk" >&2; exit 2; }
 cd "$(dirname "$0")/../.."
-pin=4303b0f16d2c339d9c2df44ad9711fa0fa5d4673
+pin=80bc3041164a58d7b3b6eb9b5d65a943c41d2015
 [ "$(git -C upstream/idroid rev-parse HEAD)" = "$pin" ] || exit 1
-digest=15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68
+digest=24910acee209668ed1f2d0231b12b81c36284d70987d97d02386e190ea5eb4fd
 echo "$digest  $APK" | sha256sum -c -
 mkdir -p artifacts
 cd artifacts
