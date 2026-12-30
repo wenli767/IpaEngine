@@ -647,7 +647,6 @@ public final class HomeActivity extends Activity {
         menu.getMenu().add(0, 1, 0, R.string.home_pin);
         boolean recorded = app.id.equals(RecordLog.app(this));
         if (!collecting) menu.getMenu().add(0, 3, 1, recorded ? R.string.record_share : R.string.record_menu);
-        if (!collecting) menu.getMenu().add(0, 4, 2, "Keyboard options");
         menu.getMenu().add(0, 2, 3, R.string.home_uninstall);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
@@ -656,36 +655,12 @@ public final class HomeActivity extends Activity {
             } else if (item.getItemId() == 3) {
                 if (recorded) stopRecording(true);
                 else confirmRecord(app);
-            } else if (item.getItemId() == 4) {
-                keyboardOptions(app);
             } else {
                 confirmUninstall(app);
             }
             return true;
         });
         menu.show();
-    }
-
-    private void keyboardOptions(IpaApps.App app) {
-        android.content.SharedPreferences prefs = NumberPad.prefs(this);
-        android.widget.CheckBox trace = new android.widget.CheckBox(this);
-        trace.setChecked(prefs.getBoolean("trace", false));
-        trace.setText("Log keyboard events without typed text");
-        trace.setPadding(ui.dp(8), ui.dp(8), ui.dp(12), ui.dp(8));
-        int[] selected = {NumberPad.mode(this)};
-        new AlertDialog.Builder(this)
-                .setTitle("Keyboard for all iOS apps")
-                .setSingleChoiceItems(new String[]{"Standard iOS keyboard", "Number pad  ·  tap 123 to show",
-                        "iOS keyboard + speech services"}, selected[0], (d, which) -> selected[0] = which)
-                .setView(trace)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Restart iOS and open", (d, which) -> stopThen(() -> {
-                    if (!prefs.edit().putInt("mode", selected[0]).putBoolean("trace", trace.isChecked()).commit()) {
-                        Toast.makeText(this, "Could not save keyboard options", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (!isFinishing() && !isDestroyed()) IpaApps.open(this, app, false);
-                })).show();
     }
 
     private void confirmUninstall(IpaApps.App app) {
