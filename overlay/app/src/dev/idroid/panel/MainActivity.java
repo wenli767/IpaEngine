@@ -491,6 +491,7 @@ public class MainActivity extends Activity {
             public void onFailure(boolean ran, boolean phantom, String why) {
                 if (panel == null) return;  // still in onCreate: the start that follows boots
                 displayedFailure = Kernel.displayFailure();
+                if (startScreen != null) startScreen.end();
                 panel.showFailure(Device.current(MainActivity.this)
                                 .words(getString(ran ? R.string.status_stopped : R.string.status_failed)).toString(),
                         phantom ? getString(R.string.status_failed_phantom)
@@ -1800,7 +1801,7 @@ public class MainActivity extends Activity {
                 panel.clearFailure(first || Kernel.started());
                 if (vision)
                     panel.setStatus(app.getString(R.string.vision_wait), app.getString(R.string.vision_wait_detail));
-                else if (first)
+                else if (first && startScreen == null)
                     panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
             }
             // Boot has selected (or restored) the effective Mac geometry.
@@ -1833,9 +1834,6 @@ public class MainActivity extends Activity {
                     if (!startLink.stopped() && !linkRetiring) homeReady.start();
                 }
             }
-            panel.clearFailure(first || Kernel.started());
-            if (first && startScreen == null)
-                panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
         }, "boot").start();
         if (!isInPictureInPictureMode()) openCameraLink();
         haptics = HapticLink.open(this, startSound::outputLatencyMs);
@@ -1901,9 +1899,7 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
-        startActivity(new android.content.Intent(this, SetupActivity.class)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        startActivity(new android.content.Intent(this, IpaSetupActivity.class));
         finish();
     }
 

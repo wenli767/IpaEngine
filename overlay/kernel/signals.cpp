@@ -815,9 +815,7 @@ bool fetch_fault(ucontext_t* uc, uint64_t addr) {
   if (!th) return lazy::on_fault(addr);
   call_enter(th, uc);
   const bool fetched = lazy::on_fault(addr);
-  const int32_t was = __atomic_exchange_n(&th->call_state, 0, __ATOMIC_SEQ_CST);
-  if (was == 2 || load(&th->suspend_count) > 0) park(th, uc);
-  th->in_call = nullptr;
+  call_stop(th, uc);
   return fetched;
 }
 

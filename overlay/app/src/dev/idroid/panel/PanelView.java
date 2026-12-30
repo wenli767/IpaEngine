@@ -757,7 +757,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     @android.annotation.TargetApi(29)
     @SuppressWarnings("deprecation")
     private void updateGestureExclusion(int width, int height, boolean force) {
-        if (!showsIos()) {
+        if (wholeEdgesBack || !showsIos()) {
             if (exclusionActive || exclusionWidth != 0) {
                 exclusionActive = false;
                 exclusionWidth = exclusionHeight = 0;
