@@ -96,6 +96,8 @@ kernel/hostlink.cpp
 kernel/identity.cpp
 kernel/iokit.cpp
 kernel/ipa_audio_stats.h
+kernel/ipa_crash_hooks.h
+kernel/ipa_crash_snapshot.h
 kernel/ipa_diagnostic.h
 kernel/ipa_logging.h
 kernel/ipa_perf.h
