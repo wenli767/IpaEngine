@@ -39,7 +39,9 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "install":
-		err = installWithPreflight(os.Args[2:], os.ReadFile)
+		err = installWithPreflight(os.Args[2:], func() (Options, error) {
+			return resolveHostOptions(os.ReadFile)
+		})
 	case "ls":
 		err = ls(os.Args[2:])
 	case "extract":
@@ -89,8 +91,8 @@ func main() {
 // installWithPreflight is the production install entry point. The pinned upstream
 // install() removes its destination before calling installOptions()/HostOptions().
 // Resolve and retain a single valid capability snapshot before entering it.
-func installWithPreflight(args []string, readFile func(string) ([]byte, error)) error {
-	opts, err := resolveHostOptions(readFile)
+func installWithPreflight(args []string, resolve func() (Options, error)) error {
+	opts, err := resolve()
 	if err != nil {
 		return fmt.Errorf("install CPU preflight (root untouched): %w", err)
 	}
