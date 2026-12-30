@@ -2,24 +2,26 @@
 # Isolated, public-log-safe feasibility check. No IPA, Apple firmware or user data.
 set -euo pipefail
 
-PACKAGE="dev.wenli767.ipaengine.idroid14"
+PACKAGE="dev.wenli767.ipaengine.experimental"
+SOURCE_RUN="52693817433"
+SOURCE_COMMIT="fa9d56aec5533b2b2570dce4b92394f404a41a41"
+ARTIFACT="IpaEngine-v0.3.22"
 RESULTS="$GITHUB_WORKSPACE/emulator-results"
-APK="$RUNNER_TEMP/ipaengine-feasibility.apk"
-mkdir -p "$RESULTS"
+DIST="$RUNNER_TEMP/ipaengine-0322"
+APK="$DIST/IpaEngine-v0.3.22.apk"
+mkdir -p "$RESULTS" "$DIST"
 status="probe-did-not-complete"
 notes=""
 
 finish() {
   local code="$?"
-  printf 'status=%s\nexit_code=%s\npackage=%s\napk_sha256=%s\napi=35\narch=x86_64\n' \
-    "$status" "$code" "$PACKAGE" \
-    "779e44af29b9a6f47dc02e19c7ec3f96694a3ec0c3908fa97c10216aa2af5aef" \
-    > "$RESULTS/summary.txt"
+  printf 'status=%s\nexit_code=%s\npackage=%s\nversion=0.3.22\nsource_run=%s\nsource_commit=%s\napi=35\narch=x86_64\n' \
+    "$status" "$code" "$PACKAGE" "$SOURCE_RUN" "$SOURCE_COMMIT" > "$RESULTS/summary.txt"
   printf '%s\n' "$notes" >> "$RESULTS/summary.txt"
   {
-    printf '### Free IPAEngine emulator feasibility\n'
+    printf '### Free IPAEngine 0.3.22 emulator feasibility\n'
     printf 'Status: **%s** (probe exit code %s)\n\n' "$status" "$code"
-    printf 'APK: verified 0.14.1 Lab test APK (independent package).\n\n'
+    printf 'APK: existing v0.3.22 signed artifact from run [%s](https://github.com/wenli767/IpaEngine/actions/runs/%s), commit %s.\n\n' "$SOURCE_RUN" "$SOURCE_RUN" "$SOURCE_COMMIT"
     printf 'This test covers **Android APK installation and launcher startup only**. It does not install Apple firmware, import an IPA, launch Frenzy, test iOS graphics/audio, or measure gameplay.\n'
   } >> "$GITHUB_STEP_SUMMARY"
 }
@@ -32,21 +34,32 @@ for prop in ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.da
 done
 adb devices -l >> "$RESULTS/environment.txt"
 
-# Test the exact, already-verified public release. No build/signing secret needed.
-curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 150 \
-  --output "$APK" \
-  'https://github.com/wenli767/IpaEngine/releases/download/ipaengine-idroid14-v0.14.1-test.9e63538-r161/IpaEngine-TEST-9e63538.apk'
-printf '%s  %s\n' \
-  '779e44af29b9a6f47dc02e19c7ec3f96694a3ec0c3908fa97c10216aa2af5aef' \
-  "$APK" | sha256sum -c - > "$RESULTS/apk-sha256.txt"
+# Reuse the exact verified v0.3.22 APK; no new build, signing secret, or release.
+status="artifact-download-failed"
+gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$DIST"
+test -s "$APK"
+test -s "$DIST/notes.md"
+python3 - "$DIST/notes.md" "$APK" "$RESULTS/apk-sha256.txt" <<'PY'
+import hashlib, pathlib, re, sys
+notes = pathlib.Path(sys.argv[1]).read_text()
+apk = pathlib.Path(sys.argv[2])
+match = re.search(r"(?m)^IPAEngine-Release: versionCode=103262 asset=IpaEngine-v0\.3\.22\.apk sha256=([0-9a-f]{64})$", notes)
+if not match:
+    raise SystemExit("Missing v0.3.22 APK SHA-256 metadata in original signed-build notes")
+actual = hashlib.file_digest(apk.open("rb"), "sha256").hexdigest()
+if actual != match.group(1):
+    raise SystemExit(f"APK checksum mismatch: {actual}")
+pathlib.Path(sys.argv[3]).write_text("sha256=" + actual + "\nsource_run=52693817433\n")
+PY
 
 status="android-install-failed"
 if ! adb install -r "$APK" > "$RESULTS/install.txt" 2>&1; then
-  notes="Android refused the APK; inspect install.txt and the emulator ABI properties."
+  notes="Android refused the v0.3.22 APK; inspect install.txt and the emulator ABI properties."
   cat "$RESULTS/install.txt"
   exit 1
 fi
 cat "$RESULTS/install.txt"
+adb shell dumpsys package "$PACKAGE" 2>/dev/null | grep -E 'versionCode=|versionName=' | head -n 4 > "$RESULTS/package-version.txt" || true
 
 status="android-launch-failed"
 adb logcat -c || true
