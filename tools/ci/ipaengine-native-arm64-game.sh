@@ -670,6 +670,29 @@ $ADB shell input tap 800 1800 || true
 sleep 10
 ui_capture game-at-70s
 
+# Focused, read-only proof of guest launch dependencies. The iOS system-app
+# board writes outside the app's files directory, unlike ikernel.log.
+docker exec -u 0 ipaengine-free-arm64 /system/bin/sh -c '
+  base=/data/user/0/ma7moud3ly.ipaengine/files
+  root="$base/root"
+  for rel in System/Library/CoreServices/IPABoard.app/ipa-board usr/libexec/idroid-dns usr/libexec/idroid-installd usr/libexec/idroid-location private/var/idroid/app-mode private/var/tmp/ipa-board.log private/var/idroid/app-open; do
+    f="$root/$rel"
+    echo "===== $rel"
+    if test -e "$f"; then
+      ls -ld "$f"
+      stat -c "file_size=%s allocated_blocks_512=%b block_bytes=%B" "$f" 2>&1 || true
+      if test "$rel" = private/var/idroid/app-mode; then cat "$f"; fi
+      if test "$rel" = private/var/tmp/ipa-board.log; then tail -n 120 "$f"; fi
+    else
+      echo "MISSING"
+    fi
+  done
+  echo "===== guest processes"
+  ps -A -o PID,PPID,NAME,ARGS 2>&1 | grep -E "ipa-|idroid-|launchd|backboard|runningboard|Highway" | head -n 100 || true
+  echo "===== compact ikernel messages (omit repeated kqueue events)"
+  if test -f "$base/ikernel.log"; then grep -v "^  kev " "$base/ikernel.log" | tail -n 100; fi
+' > "$RESULTS/guest-launch-boundary.txt" 2>&1 || true
+
 # Collect the iOS-side producer/service evidence after the actual launch attempt.
 docker exec -u 0 ipaengine-free-arm64 /system/bin/sh -c '
   root=/data/user/0/ma7moud3ly.ipaengine/files
