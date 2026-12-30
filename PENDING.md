@@ -1,5 +1,15 @@
 # IPAEngine 0.14 Lab — independent APK line
 
+## v0.14.1 Galaxy S20 result — startup crash persists (2026-12-30)
+
+**Real device result: FAILED.** Owner installed the published `0.14.1-test.9e63538` on Galaxy S20 (SM-G981U1, Android 13). [Sanitized log/source analysis](docs/v0.14.1-s20-crash-result.md) is committed and read back. `ipa-board` records **11 confirmed AppProduction host SIGSEGV crashes** across two rounds of attempts on this boot and six in a previous boot; app scene never reached content state 2. The recorder correctly identifies guest app execs but **does not include fault PC/address/registers/backtrace**. GPU starts after system-Vulkan fallback; firmware prefetch reports no failures. **Root cause remains unproven; do not claim the clean port fixes Frenzy.** No app/root reset or source fix was performed during this log review.
+
+**Confirmed source concern:** the signed v0.14.1 APK still used `port-v0141.py` to merge selected v0.13-era overrides (168 staged paths) into v0.14. This is reproducible but **not sufficient to assert all runtime modifications are clean or necessary**. The prior “fully clean port” characterization was too strong.
+
+**One next action:** Before any further signed release, trace why `AppProduction` SIGSEGV lacks native crash reporting, then preserve a bounded signal/PC/fault/exec-generation snapshot in the existing shared recorder and Share Logs with a reproducible child-death/export fixture; audit retained process/loader/signal/lazy overrides against pristine iDroid v0.14 and official IPAEngine v0.3.0, targeting only proven incompatibilities. Preserve installed Lab/v0.3.x data. Do not rebuild merely to restage unsupported guesses.
+
+---
+
 ## v0.14.1 Lab — signed testing APK published (2026-12-30)
 
 **Published and CI-verified:** [Direct v0.14.1 APK](https://github.com/wenli767/IpaEngine/releases/download/ipaengine-idroid14-v0.14.1-test.9e63538-r161/IpaEngine-TEST-9e63538.apk) ([GitHub prerelease](https://github.com/wenli767/IpaEngine/releases/tag/ipaengine-idroid14-v0.14.1-test.9e63538-r161)). Source [`9e63538b0ed60e7f59daa143d490ff58930ac7c7`](https://github.com/wenli767/IpaEngine/commit/9e63538b0ed60e7f59daa143d490ff58930ac7c7), [successful workflow 52696653026](https://github.com/wenli767/IpaEngine/actions/runs/52696653026), versionName `0.14.1-test.9e63538`, versionCode **141161** (> last Lab **140140**). Package **`dev.wenli767.ipaengine.idroid14`**, signer SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`; signed APK 45,147,754 bytes, SHA-256 `779e44af29b9a6f47dc02e19c7ec3f96694a3ec0c3908fa97c10216aa2af5aef`. The release workflow independently re-downloaded the published APK and byte-compared it with the locally verified signed artifact.
