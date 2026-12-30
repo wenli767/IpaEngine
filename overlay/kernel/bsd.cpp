@@ -2917,6 +2917,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
       // Bounded metadata only; vector length is unknown if it cannot be read safely.
       uint64_t length = 0;
+      bool known = speaker && count <= 8;
       if (known) for (int i = 0; i < count; ++i) {
         iovec part;
         if (!copy_in(&part, args[0] + i * sizeof part, sizeof part) ||
