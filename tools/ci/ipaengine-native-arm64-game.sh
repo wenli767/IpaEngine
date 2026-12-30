@@ -203,6 +203,70 @@ ui_tap() {
   $ADB shell input tap $coords
 }
 
+# Summarize ONLY screens captured from the running Android UI. Screenshots and
+# full XML remain in the Actions artifact; this file is a navigable index.
+build_ui_catalog() {
+  python3 - "$RESULTS" <<'PY'
+from pathlib import Path
+from xml.etree import ElementTree as ET
+import sys
+
+root = Path(sys.argv[1])
+routes = [
+    ("before-import", "Home", "Start IPAEngine; no menu selection"),
+    ("catalog-settings-top", "Settings / top", "Home -> Settings"),
+    ("catalog-theme-options", "Theme choices", "Settings -> Theme (no selection)"),
+    ("catalog-language-options", "Language choices", "Settings -> Language (no selection)"),
+    ("catalog-graphics-options", "Graphics choices", "Settings -> Graphics (no selection)"),
+    ("catalog-settings-bottom", "Settings / lower", "Settings -> scroll down"),
+    ("catalog-app-menu", "App menu", "Home -> More for Highway Afterglow (no selection)"),
+    ("catalog-home-return", "Home / returned", "Back to Home"),
+    ("before-game-launch", "Before game launch", "Home -> installed app"),
+    ("game-at-20s", "Game +20 s", "Game launch attempted"),
+    ("game-at-60s", "Game +60 s", "Game launch attempted"),
+    ("game-at-70s", "Game +70 s", "Game launch attempted"),
+]
+out = [
+    "# IPAEngine Android UI catalogue (observed evidence)",
+    "",
+    "Generated from this run's screenshots and Android UI hierarchy. "
+    "**Only captured screens are included.** Labels and checked/selected flags "
+    "are observations, not a promise that the same UI will occur in other versions.",
+    "",
+    "Android: native ARM64 Redroid 13; IPAEngine baseline: upstream v0.3.0. "
+    "All actions were navigation-only; settings and installed apps were not changed.",
+    "",
+]
+for name, title, path in routes:
+    png, xml = root / (name + ".png"), root / (name + ".xml")
+    if not png.is_file() or png.stat().st_size == 0:
+        continue
+    out += [f"## {title}", "", f"Path: {path}.", "",
+            f"[Screenshot]({png.name})" +
+            (f" | [UI hierarchy]({xml.name})" if xml.is_file() else ""), ""]
+    labels = []
+    if xml.is_file():
+        try:
+            for node in ET.parse(xml).getroot().iter("node"):
+                title = " ".join(filter(None, (node.get("text", ""), node.get("content-desc", "")))).strip()
+                if not title:
+                    continue
+                title = title.replace("\n", " ").replace("|", "/").replace("`", "'")
+                properties = ["enabled=" + node.get("enabled", "?")]
+                for k in ("clickable", "checked", "selected"):
+                    if node.get(k) == "true":
+                        properties.append(k + "=true")
+                labels.append(f"- `{title[:110]}` ({', '.join(properties)})")
+        except ET.ParseError:
+            pass
+    out += labels[:85] if labels else ["- No readable UI labels; inspect the screenshot."]
+    if len(labels) > 85:
+        out.append(f"- ({len(labels) - 85} additional labels omitted)")
+    out.append("")
+(root / "ui-catalog.md").write_text("\n".join(out) + "\n")
+PY
+}
+
 if [ "$RESTORED" = true ]; then
   echo "ios_install_skipped=restored" >> "$OUTPUT"
   $ADB shell am start -n ma7moud3ly.ipaengine/dev.idroid.panel.HomeActivity \
