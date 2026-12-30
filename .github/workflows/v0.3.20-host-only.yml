@@ -17,6 +17,33 @@ jobs:
           fetch-depth: 0
       - name: Check pinned overlay and stage only
         run: APP_ID=dev.wenli767.ipaengine.experimental sh tools/overlay/stage.sh
+      - name: Compile staged AudioLink and HostSocket together (no APK)
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=out/tree/app/src/dev/idroid/panel
+          sdk=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+          test -f "$sdk"
+          tmp=$(mktemp -d)
+          # Only unrelated panel dependencies are stand-ins. Use real socket and Android APIs.
+          cat > "$tmp/PanelDependencies.java" <<'JAVA'
+          package dev.idroid.panel;
+          import android.content.Context;
+          class GamepadAudio { static native android.media.AudioDeviceInfo headset(Context c); }
+          enum Device { PHONE; static native Device current(Context c); }
+          class MainActivity { static final String AUDIO_EFFECTS = "effects"; }
+          class Kernel { static native java.io.File home(Context c); }
+          class BootWait { static native long retryDelayMs(int attempt, int limit); }
+          class PerformanceCapture {
+              static native long token();
+              static native boolean effective();
+              static native long processAlias(long token, int pid);
+              static native void duration(long t, int e, long start, long id, long a, long b, long c);
+              static native void sampled(long t, int e, long id, long a, long b, long c);
+          }
+          JAVA
+          javac -proc:none -cp "$sdk" -d "$tmp" "$tmp/PanelDependencies.java" \
+            "$src/HostSocket.java" "$src/AudioLink.java"
       - name: Check clean base, pinned iDroid and patch hygiene (never build APK)
         shell: bash
         run: |

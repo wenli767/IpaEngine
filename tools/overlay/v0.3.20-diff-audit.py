@@ -39,6 +39,7 @@ GROUPS = {
     "Guest PCM writer/relay/Android audio diagnostics only": """
         overlay/kernel/hostlink.cpp overlay/kernel/ipa_audio_stats.h
         overlay/kernel/ipa_diagnostic.h overlay/app/src/dev/idroid/panel/AudioLink.java
+        overlay/app/src/dev/idroid/panel/HostSocket.java
     """,
     "Tiny You manual loading/IPC chains": """
         overlay/kernel/ipc.cpp overlay/kernel/ipc.h
