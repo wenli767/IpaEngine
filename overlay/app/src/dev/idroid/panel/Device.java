@@ -10,10 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * Each device has its own firmware (tools/fwprep/install.go lists the same members).
- * The iPhone uses files/ itself. Apple Watch, iPad and Mac use files/watch/, files/pad/
- * and files/mac/ respectively. The guide's welcome step or Settings selects one device at
- * a time and records its model in files/device, absent for the phone.
+ * Each device has its own firmware. tools/fwprep/install.go lists the downloadable ones.
+ * The iPhone uses files/ itself. Apple Watch, iPad, Mac, Apple TV, HomeView and Vision Pro use
+ * files/watch/, files/pad/, files/mac/, files/tv/, files/homeview/ and files/vision/. The welcome screen or
+ * Settings selects one device at a time and records its model in files/device, absent for the
+ * phone.
  */
 enum Device {
     PHONE("iPhone14,7", "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,
@@ -30,6 +31,18 @@ enum Device {
             new long[] {51588L, 8965061L, 2415919104L, 8388608000L},
             new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L},
             50_000_000_000L, 1170f / 2532f, 1170),
+    /** Vision Pro (N301AP). The single guest display is a 2x landscape viewport. */
+    VISION("RealityDevice14,1", "Apple Vision Pro", "Apple Vision Pro", "visionOS", "27.2.1", "24N124", "vision",
+            "https://updates.cdn-apple.com/2026FallFCS/6dde6100-c105-462d-81cc-99bdbd84de8b/"
+                    + "Apple_Vision_Pro_27.2.1_24N124_Restore.ipsw",
+            13021336589L,
+            new String[] {"Firmware/all_flash/DeviceTree.n301ap.im4p", "141-17569-169.dmg.aea"},
+            // ZIP sizes. fwprep checks the inflated tree (47079 bytes).
+            new long[] {47094L, 12348030976L},
+            // fwprep's System byte count on the N301AP customer image. Space
+            // also covers the download, filesystem overhead and first boot.
+            new long[] {20_858_159_603L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
+            45_000_000_000L, 16f / 9f, 1920),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
     WATCH("Watch7,1", "Apple Watch Series 9", "Apple Watch", "watchOS", "27.2", "24S118", "watch",
             "https://updates.cdn-apple.com/2026FallFCS/fullrestores/142-48899/8300757E-0764-4393-ACB8-F3B486BF7D19/"
@@ -72,7 +85,32 @@ enum Device {
             // The tree inflates to 43208 bytes and the App cryptex (141-12233-179.dmg) to 54525952 bytes.
             new long[] {43125L, 32865328L, 2415919104L, 11274289152L},
             new long[] {18_000_000_000L, 6_440_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
-            65_000_000_000L, 16f / 9f, 1920);
+            65_000_000_000L, 16f / 9f, 1920),
+    /**
+     * Apple HomeView, the square tabletop touchscreen. It runs tvOS with BreadBoard for its
+     * home. Its IPSW is laid out as the watch's: the shared cache is on the System volume.
+     */
+    HOMEVIEW("HomeAccessory17,1", "Apple HomeView", "HomeView", "HomeView Software", "27.3", "24V669", "homeview",
+            "https://updates.cdn-apple.com/2026FallFCS/3f1c29a3-3ef4-4b35-b4fd-c3db59a4fe11/"
+                    + "HomeAccessory17,1,HomeAccessory17,2_27.3_24V669_Restore.ipsw",
+            8534079936L,
+            new String[] {"Firmware/all_flash/DeviceTree.j490ap.im4p", "141-74088-081.dmg.aea"},
+            new long[] {48783L, 7449083904L},
+            new long[] {13_322_605_482L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
+            29_000_000_000L, 1f, 1088),
+    /**
+     * Apple TV 4K (3rd generation), Wi-Fi. Apple publishes no IPSW of it, only the full OTA
+     * update, which is downloaded whole (ota): fwprep takes the device tree out of it too.
+     */
+    TV("AppleTV14,1", "Apple TV 4K", "Apple TV", "tvOS", "27.3", "24K312", "tv",
+            "https://updates.cdn-apple.com/2026FallFCS/a93d10cd-4d00-446a-9de2-b795e2d4c68e/"
+                    + "com_apple_MobileAsset_SoftwareUpdate/"
+                    + "e5684ea174d0f327dbd3b8ecb297520eb0aa24f6d6d0a79facce1273800e80b3.aea",
+            4966055936L,
+            new String[] {"e5684ea174d0f327dbd3b8ecb297520eb0aa24f6d6d0a79facce1273800e80b3.aea"},
+            new long[] {4966055936L},
+            new long[] {11_990_000_000L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
+            26_000_000_000L, 16f / 9f, 3840);
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
     final String model, name, kind, system, version, build;
@@ -129,13 +167,34 @@ enum Device {
         return this == PHONE || this == PAD;
     }
 
+    /** Whether the device is an iPhone: the phone's own controls (quick actions, picture in picture). */
+    boolean iphone() {
+        return this == PHONE;
+    }
+
+    /** Whether the device runs tvOS, as an Apple TV and a HomeView do. */
+    boolean tvos() {
+        return this == TV || this == HOMEVIEW;
+    }
+
+    /** Whether the device accepts IPA app installs through idroid-installd. */
+    boolean supportsIpa() {
+        return ios() || this == TV;
+    }
+
     /** Whether Android's Wi-Fi state feeds this guest's Wi-Fi UI (iOS wifid, macOS airportd). */
     boolean wifiBridge() {
         return ios() || this == MAC;
     }
 
+    /** Whether the firmware is an OTA update, the one member being all of it, and not an IPSW. */
+    boolean ota() {
+        return this == TV;
+    }
+
     /** The device tree's file name (the download keeps the base name). */
     String deviceTree() {
+        if (ota()) return "DeviceTree.j255ap.im4p";
         return members[0].substring(members[0].lastIndexOf('/') + 1);
     }
 
@@ -158,13 +217,30 @@ enum Device {
      * from the nearest to it to the furthest.
      */
     static Device[] listed() {
-        return new Device[] {PHONE, PAD, MAC, WATCH};
+        return new Device[] {PHONE, PAD, MAC, WATCH, TV, HOMEVIEW, VISION};
     }
 
     /** Whether this device's firmware is installed (Kernel.hasFirmware, for any device; makes no directory). */
     boolean installed(Context c) {
         File home = subdirectory == null ? c.getFilesDir() : new File(c.getFilesDir(), subdirectory);
         return new File(home, "root/sbin/launchd").exists();
+    }
+
+    /**
+     * The build the installed root says it is (ProductBuildVersion in its SystemVersion.plist),
+     * which an imported or older root can have apart from {@link #build}; null when unknown.
+     */
+    String installedBuild(Context c) {
+        File home = subdirectory == null ? c.getFilesDir() : new File(c.getFilesDir(), subdirectory);
+        File plist = new File(home, "root/System/Library/CoreServices/SystemVersion.plist");
+        try {
+            String xml = new String(java.nio.file.Files.readAllBytes(plist.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("<key>ProductBuildVersion</key>\\s*<string>([^<]+)</string>").matcher(xml);
+            return m.find() ? m.group(1).trim() : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** Resolve the same physical panel for the settings preview and both guest renderers. */
@@ -178,12 +254,17 @@ enum Device {
         boolean fitted = d != null && MainActivity.showsBars(c);
         if (fitted) longSide = barsLeave(c, d, longSide);
         android.os.PowerManager power = c.getSystemService(android.os.PowerManager.class);
-        return new PhoneDisplay(points, quality, power != null && power.isPowerSaveMode(),
-                shortSide, longSide, fitted);
+        int navigation = fitted || mode == null ? 0 : navigationRoom(c, d, longSide);
+        boolean immersive = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(PhoneDisplay.IMMERSIVE, false);
+        boolean prefer2x = quality == PhoneDisplay.AUTO
+                && ((power != null && power.isPowerSaveMode())
+                        || DeviceTier.preferLightDisplay(Setup.totalMemory(c), shortSide,
+                                Gpu.rememberedSmallFloor(c), DeviceTier.isMidLowCpu()));
+        return new PhoneDisplay(points, quality, prefer2x,
+                shortSide, longSide, navigation, immersive);
     }
 
-    /** The long side, in physical pixels, that Android's status and navigation bars leave in portrait. */
-    @android.annotation.TargetApi(30)
     private static int barsLeave(Context c, android.view.Display d, int longSide) {
         try {
             Context w = c.createDisplayContext(d).createWindowContext(
@@ -199,6 +280,79 @@ enum Device {
             return Math.round(longSide * (windowLong - used) / (float) windowLong);
         } catch (RuntimeException e) {
             return longSide;
+        }
+    }
+
+    /** {@link PhoneDisplay#cameraHole} of this phone, for a picture that begins at the panel's top. */
+    @SuppressWarnings("deprecation")
+    static String cameraHole(Context c, PhoneDisplay display) {
+        android.content.SharedPreferences panel = c.getSharedPreferences("panel", Context.MODE_PRIVATE);
+        if (android.os.Build.VERSION.SDK_INT < 29 || panel.getBoolean(MainActivity.STATUS_ROOM, false)) return null;
+        android.view.Display d = c.getSystemService(android.hardware.display.DisplayManager.class)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        android.view.DisplayCutout cutout = d == null ? null : d.getCutout();
+        if (cutout == null) return null;
+        java.util.List<android.graphics.Rect> rects = cutout.getBoundingRects();
+        if (rects.size() != 1) return null;
+        android.graphics.Point real = new android.graphics.Point();
+        d.getRealSize(real);
+        if (real.x <= 0 || real.y <= 0) return null;
+        android.graphics.RectF hole = new android.graphics.RectF();
+        // The rectangles go up to the edge; only the path has the hole's own outline.
+        // Rasterize through Region so standalone leading move-to anchors (e.g. "M 0,0 M ..."
+        // in OEM cutoutSpec strings) do not pull hole.top down to 0 in Path.computeBounds().
+        android.graphics.Path path = android.os.Build.VERSION.SDK_INT >= 31 ? cutout.getCutoutPath() : null;
+        // A rectangle in the edge is a window the camera sits in the middle of; any other outline,
+        // and the rectangles Android reports, end at the camera (#5583).
+        boolean window = false;
+        if (path != null) {
+            android.graphics.Region region = new android.graphics.Region();
+            if (region.setPath(path, new android.graphics.Region(0, 0, real.x, real.y))) {
+                hole.set(region.getBounds());
+                window = region.isRect();
+            } else {
+                hole.set(rects.get(0));
+            }
+        } else {
+            hole.set(rects.get(0));
+        }
+        // Without a --phone-display option iOS has the iPhone 14's screen.
+        int width = display == null ? 1170 : display.width, height = display == null ? 2532 : display.height;
+        // Pixel-perfect, a smaller picture has a margin all around it.
+        if (width < Math.min(real.x, real.y) && c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(PhoneDisplay.PIXEL_PERFECT, false)) return null;
+        return PhoneDisplay.cameraHole(width, height, display == null ? 3 : display.scale,
+                navigationRoom(c, d, Math.max(real.x, real.y)), d.getRotation(), real.x, real.y,
+                hole.left, hole.top, hole.right, hole.bottom, window);
+    }
+
+    /** What a navigation bar that stays shown takes of `longSide` pixels, or 0. */
+    private static int navigationRoom(Context c, android.view.Display display, int longSide) {
+        return android.os.Build.VERSION.SDK_INT >= 30
+                && c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MainActivity.NAV_BAR, false)
+                ? navigationHeight(c, display, longSide) : 0;
+    }
+
+    /** The persistent navigation bar in physical pixels, independent of transient visibility. */
+    @android.annotation.TargetApi(30)
+    private static int navigationHeight(Context c, android.view.Display display, int longSide) {
+        try {
+            // Kernel boots with an application context. Window metrics need a visual
+            // context for the phone display even if Settings is on another display.
+            Context window = c instanceof android.app.Activity && c.getDisplay() != null
+                    && c.getDisplay().getDisplayId() == display.getDisplayId() ? c
+                    : c.createDisplayContext(display).createWindowContext(
+                            android.view.WindowManager.LayoutParams.TYPE_APPLICATION, null);
+            android.view.WindowMetrics metrics = window.getSystemService(android.view.WindowManager.class)
+                    .getMaximumWindowMetrics();
+            android.graphics.Rect bounds = metrics.getBounds();
+            android.graphics.Insets nav = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    android.view.WindowInsets.Type.navigationBars());
+            int extent = Math.max(bounds.width(), bounds.height());
+            int bar = Math.max(nav.bottom, Math.max(nav.left, nav.right));
+            return extent > 0 ? Math.round((float) bar * longSide / extent) : 0;
+        } catch (IllegalArgumentException | IllegalStateException unavailable) {
+            return 0;
         }
     }
 
@@ -228,7 +382,7 @@ enum Device {
     /** Target display metrics {widthPixels, heightPixels, densityDpi} for macOS. */
     static int[] macTargetDisplayMetrics(Context c) {
         android.hardware.display.DisplayManager dman = c.getSystemService(android.hardware.display.DisplayManager.class);
-        android.view.Display disp = MacExternalDisplay.pickBootDisplay(c);
+        android.view.Display disp = ExternalDisplay.pickBootDisplay(c);
         if (disp == null && dman != null) disp = dman.getDisplay(android.view.Display.DEFAULT_DISPLAY);
         return displayMetrics(c, disp);
     }
@@ -271,23 +425,47 @@ enum Device {
         }
     }
 
-    /** Landscape display geometry (w, h, ppi) for macOS matching this Android screen's aspect ratio. */
+    /** Preferred orientation for the local macOS display. */
+    enum MacOrientation {
+        LANDSCAPE(R.string.settings_mac_orientation_landscape),
+        PORTRAIT(R.string.settings_mac_orientation_portrait);
+
+        private static final String PREF = "mac_local_orientation";
+        final int label;
+
+        MacOrientation(int label) {
+            this.label = label;
+        }
+
+        static MacOrientation current(Context c) {
+            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, LANDSCAPE.name());
+            try { return valueOf(saved); }
+            catch (IllegalArgumentException e) { return LANDSCAPE; }
+        }
+
+        void save(Context c) {
+            c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putString(PREF, name()).apply();
+        }
+    }
+
+    /** Display geometry (w, h, ppi) for macOS matching this Android screen's aspect ratio. */
     static int[] macPanelGeometry(Context c) {
-        android.view.Display external = MacExternalDisplay.pickBootDisplay(c);
+        android.view.Display external = ExternalDisplay.pickBootDisplay(c);
         int[] dm = external != null ? displayMetrics(c, external) : macLocalDisplayMetrics(c);
+        boolean portrait = external == null && MacOrientation.current(c) == MacOrientation.PORTRAIT;
         return MacDesktop.resolvePanelGeometry(
                 MacDesktopPrefs.load(c), external != null, MacResolutionCap.current(c).maxWidth,
-                dm[0], dm[1], dm[2]);
+                dm[0], dm[1], dm[2], portrait);
     }
 
     /**
      * The guide's words are about iOS on an iPhone; for another device they name its system
-     * and it instead (styles kept).
+     * and it instead (styles kept), and an OTA update where that is what its firmware is.
      */
     CharSequence words(CharSequence text) {
         if (this == PHONE || text == null) return text;
         android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(text);
-        String[][] swaps = {{PHONE.name, name}, {PHONE.kind, kind}, {PHONE.system, system}};
+        String[][] swaps = {{PHONE.name, name}, {PHONE.kind, kind}, {PHONE.system, system}, {"IPSW", ota() ? "OTA" : "IPSW"}};
         for (String[] swap : swaps)
             for (int at = 0; (at = b.toString().indexOf(swap[0], at)) >= 0; at += swap[1].length())
                 b.replace(at, at + swap[0].length(), swap[1]);
@@ -302,16 +480,21 @@ enum Device {
 
     /** The device the app is now. */
     static Device current(Context c) {
+        if (WatchActivity.companion) return WATCH;
         Device d = current;
         if (d != null) return d;
-        d = PHONE;
+        current = selected(c);
+        return current;
+    }
+
+    static Device selected(Context c) {
+        Device d = PHONE;
         try {
             String name = new String(Files.readAllBytes(choice(c).toPath()), StandardCharsets.UTF_8).trim();
             for (Device x : values()) if (x.model.equals(name)) d = x;
         } catch (IOException e) {
             // no choice made: the phone
         }
-        current = d;
         return d;
     }
 

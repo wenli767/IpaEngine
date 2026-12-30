@@ -36,7 +36,7 @@ cp $L/libreims_vgpu.so gpu/host/lib/libreims_vgpu.so
 section jemalloc Mesa > gpu/host/LICENSES.txt
 for f in $L/*.so; do
   case $(basename "$f") in
-  libikernel.so|libidroidpanel.so|libidroidrelay.so|libfwprep.so|libgpuhost.so|libreims_vgpu.so|libreims_vgpu_compile.so) ;;
+  libikernel.so|libidroidpanel.so|libidroidrelay.so|libidroidkeygrab.so|libfwprep.so|libgpuhost.so|libreims_vgpu.so|libreims_vgpu_compile.so) ;;
   *) cp "$f" gpu/driver/ ;;
   esac
 done
@@ -63,6 +63,15 @@ done
 [ -f $A/daemons-mac/idroid-mac-input ] && cp $A/daemons-mac/idroid-mac-input guest-installer/
 [ -f $A/daemons/idroid-dns ] && cp $A/daemons/idroid-dns guest-dns/
 [ -f $A/daemons/idroid-location ] && cp $A/daemons/idroid-location guest-location/
+mkdir -p guest-daemon guest-hooks guest-stopwatch guest-airplay
+cp "$A/daemons/idroid-daemon" guest-daemon/
+cp "$A/daemons-tv/idroid-daemon" guest-daemon/idroid-daemon-tvos
+cp "$A/daemons/idroid-camera-zoom.dylib" camera/
+cp "$A/daemons/idroid-airdrop.dylib" "$A/daemons/idroid-status-bar.dylib" guest-installer/
+cp "$A/daemons-mac/idroid-location" guest-location/idroid-location-mac
+cp "$A/airplay/H264H7.videoencoder" guest-airplay/
+for os in ios tvos; do mkdir -p "guest-hooks/$os"; cp "$A/hooks-$os/"*.dylib "guest-hooks/$os/"; done
+cp -R "$A/native-clock-phone" "$A/native-clock-watch" guest-stopwatch/
 [ -f $A/daemons-mac/idroid-dns ] && cp $A/daemons-mac/idroid-dns guest-dns/idroid-dns-mac
 [ -d $A/share/Payload ] && mkdir -p guest-installer/share && cp -R $A/share/Payload guest-installer/share/
 rm -rf "$T"

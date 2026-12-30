@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The part of old_cpu.h that needs the loader's own variables. loader.cpp includes it once, inside
-// idroid::loader, after reserve_pacga_regions. It uses g_exec_maps, g_ro_ranges, g_pacga_keep,
+// idroid::loader, after reserve_pacga_regions. It uses g_exec_maps, g_ro_ranges, g_corecrypto,
 // g_pacga_lock (held while code is rewritten), image_text, kCoreCrypto and kPacgaRegionBytes.
 
 namespace {
@@ -37,7 +37,6 @@ constexpr uint64_t kStubRegionBytes = 0x180000;  // 1.5 MiB: some 20,000 stubs
 void reserve_stub_regions() {
   if (!old_cpu::needed()) return;
   g_stub_sites.reset();
-  if (!g_pacga_keep.hi) g_pacga_keep = image_text(kCoreCrypto);
   for (int i = 0; i < g_nexec_maps; ++i) {
     uint64_t lo = vm::round_up(g_exec_maps[i].hi);
     if (isa_compat::pacga_stubs()) lo += kPacgaRegionBytes;
@@ -60,7 +59,7 @@ uint64_t enter_stub(uint64_t site, uint32_t insn, bool in_image) {
   bool cache = false;
   for (int i = 0; i < g_nexec_maps && !cache; ++i)
     cache = site >= g_exec_maps[i].lo && site + 4 <= g_exec_maps[i].hi;
-  const bool keep = site >= g_pacga_keep.lo && site < g_pacga_keep.hi;
+  const bool keep = site >= g_corecrypto.lo && site < g_corecrypto.hi;
   // Not at the same time as patch_pacga: both make the code writable for a moment.
   while (g_pacga_lock.test_and_set(std::memory_order_acquire)) sched_yield();
   const uint64_t to = g_stub_sites.enter(site, insn, cache ? !keep : in_image, cache);

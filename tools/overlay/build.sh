@@ -36,7 +36,7 @@ fi
 OUT=${OUT:-$ROOT/out}
 export OUT
 sh "$ROOT/tools/overlay/stage.sh"
-APP_ID=${APP_ID:-ma7moud3ly.ipaengine}
+APP_ID=${APP_ID:-dev.wenli767.ipaengine.stock014}
 # The version: this repository's last tag ("v0.1.0" makes 0.1.0; 0.0 without one), with what
 # came after it. The update check (UpdateCheck.compare) reads the numbers before the first
 # "-", and whether a word follows it ("0.3.0-rc1", a test version). The code is the
@@ -61,7 +61,6 @@ mkdir -p build/android
 cp /tmp/b/ikernel build/android/ikernel
 ANDROID_NDK=$N sh scripts/build-applaunch.sh > /tmp/al.log 2>&1 || { cat /tmp/al.log; exit 1; }
 ANDROID_NDK=$N sh scripts/build-board.sh > /tmp/board.log 2>&1 || { cat /tmp/board.log; exit 1; }
-ANDROID_NDK=$N sh scripts/build-register.sh > /tmp/register.log 2>&1 || { cat /tmp/register.log; exit 1; }
 ANDROID_HOME=/opt/android-sdk sh scripts/build-apk.sh > /tmp/apk.log 2>&1 || { tail -20 /tmp/apk.log; exit 1; }
 grep -E "build-apk.sh: (version|no )" /tmp/apk.log || true
 '
