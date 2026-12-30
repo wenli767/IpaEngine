@@ -1,7 +1,7 @@
 # Single zero-cost native ARM64 feasibility gate for IPAEngine 0.3.22.
 # No x86 fallback, no paid devices, no new APK builds or prereleases.
-# Do not fetch Apple firmware unless an actual ARM64 Android runtime and 50 GB
-# free installation space are first established.
+# Download IPAEngine's ~1.5 GB iOS lazily only after native ARM64 Android
+# boots and its actual 3 GB in-app storage requirement is satisfied.
 name: Free IPAEngine Native ARM64 Game Test
 
 on:
@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout isolated feasibility branch
         uses: actions/checkout@v4
+      - name: Validate native ARM64 probe script
+        run: bash -n tools/ci/ipaengine-native-arm64-game.sh
       - name: Test native ARM64 Android 13, IPAEngine 0.3.22, in-app iOS and solo game
         env:
           GH_TOKEN: ${{ github.token }}
