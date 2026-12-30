@@ -551,11 +551,13 @@ def _select_examples(result):
     links = audio["connections"]
     audio["connections"] = sorted(
         links, key=lambda p: (
+            # Unjoined numeric loss is not enough to attribute a speaker/track;
+            # prefer complete identities before ranking severity.
+            bool(p.get("identities_joined")),
             max(0, p.get("relay_discard_verified_bytes") or 0),
             max(0, p.get("android_reprimes") or 0),
             max(0, p.get("writer_queue_at_reprime_ms") or 0),
-            max(0, p.get("max_writer_queue_ms") or 0),
-            bool(p.get("identities_joined"))), reverse=True)[:32]
+            max(0, p.get("max_writer_queue_ms") or 0)), reverse=True)[:32]
     audio["truncated_connections"] = max(0, len(links) - len(audio["connections"]))
     audio["unmatched_connection_ids"] = audio["unmatched_connection_ids"][:32]
 
@@ -638,7 +640,8 @@ def human_assessment(result):
                       f"  Next missing evidence: {'; '.join(item['missing_evidence']) or 'none at this sampled boundary'}"])
         if item.get("additional_observed_boundary"):
             lines.append(f"  Additional observation: {item['additional_observed_boundary']}")
-    lines.append("Use --json or --json-out for every retained exact keyed chain, metric and coverage detail.")
+    lines.append("Use --json or --json-out for ranked incident examples and full aggregate "
+                 "coverage. The original Share logs ZIP retains the unsummarized events.")
     return "\n".join(lines)
 
 
