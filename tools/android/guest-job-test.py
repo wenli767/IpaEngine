@@ -54,3 +54,42 @@ with tempfile.TemporaryDirectory(prefix="ipa-v18-job-") as directory:
     ], check=True)
     subprocess.run(["java", "-cp", directory, "dev.idroid.panel.GuestJobTest"],
                    check=True, timeout=35)
+
+# Execute both actual stamp producers. Only the phone filesystem predicates
+# are stubbed. Feed their output to the production Java reader twice.
+import re
+import plistlib
+with tempfile.TemporaryDirectory(prefix="ipa-stamps-") as directory:
+    p = Path(directory)
+    source = "overlay/tools/fwprep/launchd.go"
+    old = "4e9f9dbd9de69b921d15e163d8c1a10414535d21"
+    stamps = []
+    for revision in (old, "HEAD"):
+        code = subprocess.check_output(["git", "show", revision + ":" + source], cwd=root, text=True)
+        parts = [re.search(r"(?m)^const " + k + r" = .*", code)[0]
+                 for k in ("launchdPruneVersion", "appModePruneVersion")]
+        parts += [re.search(r"(?ms)^func " + k + r"\(.*?^}", code)[0]
+                  for k in ("launchdPruneStamp", "appModeStamp")]
+        (p / "stamp.go").write_text("""package main
+import ("fmt"; "strings"; "encoding/base64")
+func isWatch(string)bool{return false}
+func hasAppCryptex(r string)bool{return r[0]=='1'}
+func ipaBoard(r string)bool{return r[1]>='2'}
+func gestaltCached(r string)bool{return r[1]=='3'}
+func appMode(r string)bool{return r[1]!='0'}
+""" + "\n".join(parts) + """
+func main(){for _,r:=range []string{"00","01","02","03","10","11","12","13"}{
+fmt.Println(base64.StdEncoding.EncodeToString([]byte(launchdPruneStamp(r)+appModeStamp(r))))}}
+""")
+        values = subprocess.check_output(["go", "run", "stamp.go"], cwd=p, text=True).splitlines()
+        assert len(set(values)) == 8, revision
+        stamps.extend(values)
+    panel = root / "overlay/app/src/dev/idroid/panel"
+    subprocess.run(["javac", "--release", "8", "-d", directory, str(panel / "RootPreflight.java"),
+                    str(panel / "LaunchdPlistCheck.java"), str(root / "tools/android/RootPreflightTest.java")], check=True)
+    native = {"/System/Library/LaunchDaemons/com.apple.backboardd.plist": {"Program": "/usr/libexec/backboardd"}}
+    own = {"/System/Library/LaunchDaemons/dev.idroid.installd.plist": {"Program": "/usr/libexec/idroid-installd"}}
+    for name, jobs in (("original", native), ("current", own)):
+        (p / name).write_bytes(plistlib.dumps({"LaunchDaemons": jobs}, fmt=plistlib.FMT_BINARY))
+    subprocess.run(["java", "-cp", directory, "dev.idroid.panel.RootPreflightTest",
+                    "--stamps", str(p / "original"), str(p / "current"), *stamps], check=True)

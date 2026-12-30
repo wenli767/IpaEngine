@@ -236,7 +236,9 @@ def _audio(by, coverage, origin):
         # from an earlier pair; valid earlier intervals are still retained.
         incoming, losses = _newest(input_rows), _newest(drop_rows)
         final_pair = bool(pairs and pairs[-1] == (incoming, losses))
-        relay_joined = bool(server and app and track and fmt and final_pair
+        if pairs:
+            incoming, losses = pairs[-1]
+        relay_joined = bool(server and app and track and fmt and pairs
                             and (close or not closed)
                             and len([r for r in links if r[5] == connection]) == 1)
         track_ends = [r[3] for r in by[97] if track and r[5] == track[5]
@@ -259,7 +261,16 @@ def _audio(by, coverage, origin):
         alias_rows = [r for r in by[111] if writer and r[5] == writer[6] and
                       r[6] == writer[7] and r[8] == writer[8] and r[3] <= finish]
         host_aliases = {r[7] for r in alias_rows if r[7]}
-        unique = bool(relay_joined and writer and writer_pcm)
+        opened = _one([r for r in by[100] if r[5] == speaker and r[8] == 1])
+        owner_ok = bool(opened and writer and opened[3] <= writer[3] and
+                        opened[6:8] == [writer[6], writer[8]])
+        if not owner_ok:
+            host_aliases = set()
+        # Connection counters and speaker totals have different lifetimes.
+        # Only use an actual later speaker snapshot to bound socket supply.
+        supplied = bool(owner_ok and writer_pcm and incoming and
+                        writer_pcm[3] >= link[3] and writer_pcm[7] > 0 and
+                        (writer_pcm[3] < incoming[3] or writer_pcm[7] >= incoming[6]))
         start = max(link[3], writer[3]) if writer else link[3]
         queue = _writer_queue_observations(by, speaker, writer, host_aliases,
                                            start, finish, probe_rows, origin)
@@ -310,6 +321,10 @@ def _audio(by, coverage, origin):
                                       "missing": ["ordering of earlier writer/relay supply and opaque HAL"]})
         prime = _newest([r for r in probe_rows if r[6] == 14])
         counters = _newest([r for r in probe_rows if r[6] == 2])
+        playback = bool(prime and counters and counters[7] >= 0 and counters[8] >= 0)
+        if playback and incoming and counters[3] <= incoming[3] and counters[7] > incoming[7]:
+            playback = False
+        unique = bool(relay_joined and supplied and playback and final_pair)
         if not unique:
             ambiguous.append(connection)
         sent = incoming[7] if incoming else None
@@ -321,6 +336,7 @@ def _audio(by, coverage, origin):
                         if None not in (received, sent, backlog, disconnected, pending) else None)
         paired.append({
             "connection": connection, "speaker": speaker, "track": track[5] if track else None,
+            "incomplete_counter_tail": bool(pairs and not final_pair),
             "identities_joined": unique, "relay_joined": relay_joined, "closed": close is not None,
             "duration_s": round((close[3] - link[3]) / SECONDS, 3) if close else None,
             "hz": hz, "bytes_per_frame": frame,
@@ -343,7 +359,9 @@ def _audio(by, coverage, origin):
                                             if relay_joined and backlog is not None and disconnected is not None else None),
             "missing": (["unique Android peer/track lifecycle"] if not track else []) +
                        (["paired, conserved per-connection input/send/drop snapshots"] if not final_pair else []) +
-                       (["Android playback/underrun counters"] if not (prime and counters) else []) +
+                       (["consistent Android playback/underrun counters"] if not playback else []) +
+                       (["speaker open matching writer process and image"] if not owner_ok else []) +
+                       (["consistent writer supply counters"] if not supplied else []) +
                        (["socket close record"] if close is None else []) +
                        (["speaker-matched PCM writer enrollment"] if writer is None else []) +
                        (["two exact-writer, success-poll-verified scheduler samples"]
@@ -457,7 +475,14 @@ def _graphics(by, coverage, origin, phases):
             missing.append("ambiguous reused swap ID across guest owners/generations")
         if enqueue and dequeue and worker and not begin <= enqueue[3] <= dequeue[3] <= worker[3]:
             missing.append("guest stages out of order")
-        if hostid is None: missing.append("unique GPU-host client identity")
+        if not hostid or any(r[8] != hostid for r in host_calls):
+            missing.append("unique GPU-host client identity")
+        if host_entry and not _one([r for r in by[60] if r[5] == hostid and r[6]
+                                    and r[3] <= host_entry[3]]):
+            missing.append("GPU host enrollment before call")
+        if recv and not _one([r for r in by[85] if r[5] == recv[5] and r[7]
+                              and r[3] <= recv[3]]):
+            missing.append("display peer enrollment before receipt")
         if not host_completed: missing.append("matched GPU host call entry and result")
         if host_completed and worker and calls[-1][1][3] > worker[3]:
             missing.append("worker outcome precedes GPU return")
@@ -529,6 +554,9 @@ def _loading(by, coverage, origin, records):
     by_key = defaultdict(list)
     for row in by[133]:
         by_key[row[6]].append(row)
+    intents = _index(by[123], lambda r: (r[6], r[8]))
+    terminals = _index(by[124], lambda r: r[5])
+    edges = _index(by[107], lambda r: r[6])
     waits_by_reply = _index(by[134], lambda r: r[6])
     for key, rows in sorted(by_key.items()):
         req = [r for r in rows if (r[8] >> 32) == 1]
@@ -563,7 +591,30 @@ def _loading(by, coverage, origin, records):
         if not wait:
             reasons.append("no matching >=20-ms wait span with receiving thread")
         complete = not reasons
+        # A compiler receive emits 133/4 before 107/2 and 124 under the
+        # IPC lock. Bind the same token, source, destination and exec image.
+        # Never treat a generic wait as proof of compiler execution.
+        image = _newest([r for r in by[41] if service and r[5] == service[5]
+                         and r[3] <= service[3]])
+        compiler_token = None
+        if complete and image and image[7] == 7:
+            candidates = [r for r in intents[service[5], entry[7]]
+                          if entry[3] <= r[3] <= service[3]]
+            intent = _one(candidates)
+            if intent and intent[5] and intent[7] == image[6]:
+                token = intent[5]
+                terminal = _one(terminals[token])
+                start_edge = _one([r for r in edges[token] if r[8] == 1])
+                end_edge = _one([r for r in edges[token] if r[8] != 1])
+                if (terminal and terminal[6:9] == intent[6:9] and start_edge and end_edge
+                        and start_edge[5] == entry[5] and end_edge[5] == service[5]
+                        and end_edge[8] == 2 and entry[3] <= start_edge[3] <= intent[3]
+                        and service[3] <= end_edge[3] <= terminal[3] <= response[3]):
+                    compiler_token = token
+            if compiler_token is None:
+                reasons.append("compiler request/receive token missing, ambiguous or discarded")
         transactions.append({
+            "compiler_message_token": compiler_token,
             "reply_port_generation": key,
             "request_at_s": round((entry[3]-origin)/SECONDS, 3) if entry else None,
             "client_received_at_s": round((taken[3]-origin)/SECONDS, 3) if taken else None,
@@ -786,7 +837,8 @@ def diagnose_observed_boundaries(result):
             "first_observable_stage": delta[0][0] if delta else "matched blocked-client IPC wait",
             "first_stage_excess_ms": round(delta[0][1], 3) if delta else None,
             "reference_reply_port_generation": ref["reply_port_generation"] if ref is not t else None,
-            "missing": ["internal provider operation and Tiny You readiness dependency unobservable"]})
+            "compiler_message_token": t.get("compiler_message_token"),
+            "missing": t.get("missing", []) + ["internal provider operation and Tiny You readiness dependency unobservable"]})
     if candidates:
         loading["classification"] = "observed"
         biggest = max(candidates, key=lambda t: t["selected_thread_wait_ms"] or -1)

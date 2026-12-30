@@ -286,5 +286,9 @@ with tempfile.TemporaryDirectory(prefix="ipa-performance-roundtrip-") as temp:
     assert outcome["recorder"]["source"]["boot_join_verified"], outcome["recorder"]
     assert outcome["domains"]["loading"]["observed_complete_ipc_chains"] == 1
     assert outcome["domains"]["audio"]["joined_connections"] == 1
+    assert outcome["domains"]["audio"]["no_client_discard_verified_bytes"] == 384
+    speaker = outcome["domains"]["audio"]["no_client_incidents"][0]["speaker"]
+    assert any(r[2] == 101 and r[5] == speaker and r[7] == 384 for r in session[1])
+    assert any(r[2] == 112 and r[5] == speaker and r[7] for r in session[1])
     assert outcome["domains"]["gameplay"]["fully_joined_swap_count"] == 1
     print("Production native writer -> Java Share ZIP -> offline 3-domain assessment passed")

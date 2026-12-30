@@ -1289,6 +1289,9 @@ public final class MainActivity extends Activity {
         String detail;
         if (state == Kernel.State.NO_FIRMWARE)
             detail = getString(R.string.first_boot_no_firmware);
+        else if (state == Kernel.State.ROOT_INCOMPATIBLE)
+            detail = getString(R.string.ipa_root_incompatible) + " "
+                    + getString(R.string.settings_title) + " → " + getString(R.string.settings_logs);
         else if (gpu)
             detail = device.words(getString(R.string.gpu_required)).toString();
         else

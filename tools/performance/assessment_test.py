@@ -32,6 +32,7 @@ class AssessmentTest(unittest.TestCase):
         add(2, 118, 0.7, 501, 600, 10, 11)
         if not omit_audio_track:
             add(1, 120, 0.8, 700, 10, 11, (48000 << 32) | 8)
+        add(2, 100, 0.40, 600, 40, 6000, 1)
         add(2, 112, 0.65, 600, 40, 123, 6000)
         add(2, 101, 0.8, 600, 96000, 96000, 800)
         add(2, 135, 1.0, 501, 48000, 46000, 1500)
@@ -311,6 +312,8 @@ class AssessmentTest(unittest.TestCase):
                 add(2, 121, t - 0.005, speaker, 48000, 2, 32)
                 add(2, 118, t, conn, speaker, server, app)
                 add(1, 120, t + 0.002, track, server, app, (48000 << 32) | 8)
+                add(2, 100, t - 0.01, speaker, server, 1400+i, 1)
+                add(1, 97, t + 0.065, track, 2, 10000-lost, 10000-lost)
                 add(2, 112, t + 0.003, speaker, server, 1300+i, 1400+i)
                 add(2, 101, t + 0.04, speaker, 10000, 10000, 1)
                 add(2, 135, t + 0.05, conn, 10000, 10000-lost, 0)
@@ -489,6 +492,53 @@ class AssessmentTest(unittest.TestCase):
         self.assertEqual(len(loading["incidents"]), 3)
         self.assertTrue(all(x["classification"] == "observed" for x in loading["incidents"]))
         self.assertIsNotNone(loading["incidents"][-1]["reference_reply_port_generation"])
+
+    def test_writer_supply_and_android_boundaries(self):
+        for defect in ("owner", "zero", "no_playback", "no_open"):
+            def edit(rows):
+                if defect == "owner":
+                    next(r for r in rows if r[2] == 112)[6] = 888
+                elif defect == "zero":
+                    next(r for r in rows if r[2] == 101)[7] = 0
+                else:
+                    rows[:] = [r for r in rows if r[2] != (97 if defect == "no_playback" else 100)]
+            with self.subTest(defect=defect):
+                a = self.with_events(lambda add: None, edit)["domains"]["audio"]
+                self.assertEqual(a["joined_connections"], 0)
+                self.assertEqual(a["relay_joined_connections"], 1)
+
+    def test_partial_tail_preserves_earlier_loss(self):
+        a = self.with_events(lambda add: add(2, 135, 1.5, 501, 49000, 48000, 500))["domains"]["audio"]
+        self.assertEqual(a["incidents"][0]["classification"], "observed")
+        self.assertIn("500 PCM bytes", a["first_late_stage"])
+        self.assertTrue(a["connections"][0]["incomplete_counter_tail"])
+
+    def test_host_and_peer_must_exist_at_delivery(self):
+        for event in (75, 85, 60):
+            def edit(rows):
+                r = next(x for x in rows if x[2] == event)
+                if event == 75:
+                    r[8] = 0
+                else:
+                    r[3] = r[4] = 2 * SEC
+            with self.subTest(event=event):
+                g = self.with_events(lambda add: None, edit)["domains"]["gameplay"]
+                self.assertEqual(g["fully_joined_swap_count"], 0)
+
+    def test_compiler_reserved_edges_need_unique_sender_image_and_terminal(self):
+        for case in ("joined", "discarded", "wrong_image", "wrong_sender", "ambiguous"):
+            def add_rows(add):
+                dest = (8 << 32) | 3
+                for token in ([777, 778] if case == "ambiguous" else [777]):
+                    add(2, 107, .601, 999 if case == "wrong_sender" else 30, token, 0, 1)
+                    add(2, 123, .602, token, 40, 1, dest)
+                    add(2, 107, .701, 40, token, 0, 3 if case == "discarded" else 2)
+                    add(2, 124, .702, token, 0 if case == "discarded" else 40,
+                        2 if case == "wrong_image" else 1, dest)
+            with self.subTest(case=case):
+                t = self.with_events(add_rows)["domains"]["loading"]["transactions"][0]
+                self.assertEqual(t["compiler_message_token"], 777 if case == "joined" else None)
+                self.assertFalse(t["proved_playable_dependency"])
 
     def test_unjoined_audio_loss_does_not_displace_verified_connection(self):
         # A malformed speaker/track identity can carry numeric counters.

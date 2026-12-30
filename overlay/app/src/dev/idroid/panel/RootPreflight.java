@@ -45,6 +45,19 @@ final class RootPreflight {
         }
     }
 
+    // fwprep launchdPruneStamp + appModeStamp for phone roots. Exact
+    // historical forms only. Unknown versions require inspection.
+    private static boolean knownStamp(String stamp) {
+        if (stamp.equals("p1-2-v34\n") || stamp.equals("p1-2-v34-noapp\n")) return true;
+        for (String base : new String[]{"p1-2-v34-ipa1\n", "p1-2-v34-ipa1-noapp\n"}) {
+            if (!stamp.startsWith(base)) continue;
+            String mode = stamp.substring(base.length());
+            return mode.isEmpty() || mode.equals("app-v8\n") || mode.equals("app-v8\nboard\n")
+                    || mode.equals("app-v8\nboard gestalt\n");
+        }
+        return false;
+    }
+
     static void inspect(File root) throws IOException {
         Path dir = root.toPath();
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)
@@ -58,10 +71,14 @@ final class RootPreflight {
         File stamp = new File(xpc, ".launchd.pruned");
         File checksum = new File(xpc, ".launchd.sha256");
         byte[] current = bounded(active);
-        if (!plist(current, false)) throw new IOException("launchd.plist has an unrecognized format");
+
         boolean hasOriginal = Files.exists(original.toPath(), LinkOption.NOFOLLOW_LINKS);
         boolean hasStamp = Files.exists(stamp.toPath(), LinkOption.NOFOLLOW_LINKS);
         boolean hasChecksum = Files.exists(checksum.toPath(), LinkOption.NOFOLLOW_LINKS);
+        // Without .orig, fwprep would preserve the live table as its
+        // firmware source. A matching checksum alone cannot establish that.
+        if (!plist(current, !hasOriginal))
+            throw new IOException("Missing usable launchd jobs or native firmware source");
         if (hasStamp && !hasOriginal)
             throw new IOException("Existing pruned jobs have no launchd.plist.orig; refusing rewrite");
         if (hasOriginal && !plist(bounded(original), true))
@@ -73,7 +90,7 @@ final class RootPreflight {
                     || stamp.length() > 64 || stamp.length() == 0)
                 throw new IOException("Invalid launchd job stamp");
             String version = new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.US_ASCII);
-            if (!version.equals("p1-2-v34\n") && !version.equals("p1-2-v34-noapp\n"))
+            if (!knownStamp(version))
                 throw new IOException("Unknown prior launchd job version: do not migrate automatically");
             if (!hasChecksum)
                 throw new IOException("Pruned launchd jobs lack an integrity marker");

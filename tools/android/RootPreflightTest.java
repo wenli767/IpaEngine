@@ -86,6 +86,23 @@ public final class RootPreflightTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 19 && args[0].equals("--stamps")) {
+            ORIGINAL = Files.readAllBytes(java.nio.file.Paths.get(args[1]));
+            CURRENT = Files.readAllBytes(java.nio.file.Paths.get(args[2]));
+            for (int i = 3; i < 11; ++i) {
+                Path root = create();
+                for (int index : new int[]{i, i + 8}) {
+                    String stamp = new String(java.util.Base64.getDecoder().decode(args[index]),
+                            StandardCharsets.US_ASCII);
+                    require(stamp.endsWith("\n"));
+                    prepared(root, stamp.substring(0, stamp.length() - 1));
+                    accepted(root);
+                    accepted(root);
+                }
+            }
+            System.out.println("Both fwprep producers passed eight phone stamp variants and repeat preflight");
+            return;
+        }
         if (args.length != 5) throw new IllegalArgumentException("orig, current, XML, own-only, damaged");
         ORIGINAL = Files.readAllBytes(java.nio.file.Paths.get(args[0]));
         CURRENT = Files.readAllBytes(java.nio.file.Paths.get(args[1]));
@@ -100,7 +117,7 @@ public final class RootPreflightTest {
         accepted(current);
         Path noapp = create();
         prepared(noapp, "p1-2-v34-noapp");
-        accepted(noapp); // actual pinned v0.3.18 '-noapp' marker
+        accepted(noapp); // legacy marker
         Path xml = create();
         Files.write(xml.resolve("System/Library/xpc/launchd.plist"), XML);
         accepted(xml); // valid XML plist dictionary, no DTD network fetch
@@ -129,7 +146,20 @@ public final class RootPreflightTest {
         Path checksumOnly = create();
         Files.write(checksumOnly.resolve("System/Library/xpc/.launchd.sha256"),
                 (hash(CURRENT) + System.lineSeparator()).getBytes(StandardCharsets.US_ASCII));
-        accepted(checksumOnly); // unpruned root with checksum but no historical migration marker
+        rejected(checksumOnly);
+        rejected(create()); // own jobs alone cannot be the firmware original
+        // Exercise fwprep output after both upgrade and subsequent boots.
+        for (String version : new String[]{"p1-2-v34-ipa1", "p1-2-v34-ipa1-noapp"}) {
+            for (String extra : new String[]{"", "\napp-v8", "\napp-v8\nboard", "\napp-v8\nboard gestalt"}) {
+                Path root = create();
+                prepared(root, version + extra);
+                accepted(root);
+                accepted(root);
+            }
+        }
+        Path invalid = create();
+        prepared(invalid, "p1-2-v34-ipa1\napp-v8\nunknown");
+        rejected(invalid);
         System.out.println("Valid binary/XML launchd: v0.3.18, noapp, native-job, "
                 + "unknown, partial, malformed, checksum and full root-data preservation passed");
     }

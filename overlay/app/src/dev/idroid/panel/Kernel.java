@@ -45,7 +45,7 @@ final class Kernel {
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
     private static final Object bootLock = new Object();  // a boot beginning and a watcher reporting do not cross
 
-    enum State { NO_FIRMWARE, RUNNING, FAILED }
+    enum State { NO_FIRMWARE, RUNNING, FAILED, ROOT_INCOMPATIBLE }
 
     /** The last boot did not start because the GPU cannot draw for iOS (Gpu.cpuAllowed). */
     private static volatile boolean gpuRequired;
@@ -123,7 +123,7 @@ final class Kernel {
                 RootPreflight.inspect(new File(home(c), "root"));
             } catch (IOException error) {
                 Log.e(TAG, "Guest root preserved; preflight rejected boot: " + error.getMessage(), error);
-                return State.FAILED;
+                return State.ROOT_INCOMPATIBLE;
             }
         }
         WifiLink.stop();

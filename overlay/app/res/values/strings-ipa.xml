@@ -122,4 +122,5 @@
     <string name="ipa_mark_playable">Mark playable</string>
     <string name="ipa_mark_opening_a11y">Mark Tiny You opening</string>
     <string name="ipa_mark_playable_a11y">Mark Tiny You playable</string>
+    <string name="ipa_root_incompatible">iOS startup files could not be verified. Boot stopped to preserve your data. Keep this installation and share logs from</string>
 </resources>

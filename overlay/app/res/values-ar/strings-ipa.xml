@@ -110,4 +110,5 @@
     <string name="ipa_mark_playable">علامة الجاهزية</string>
     <string name="ipa_mark_opening_a11y">سجّل فتح Tiny You</string>
     <string name="ipa_mark_playable_a11y">سجّل جاهزية Tiny You للعب</string>
+    <string name="ipa_root_incompatible">تعذر التحقق من ملفات بدء تشغيل iOS. توقف الإقلاع لحماية بياناتك. احتفظ بالتثبيت وشارك السجلات من</string>
 </resources>
