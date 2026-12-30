@@ -106,7 +106,7 @@ def resolve_known_hunk(path, i, upstream, base, fork):
 
 def resolve_reviewed(path, content):
     import re
-    pattern = re.compile(r"(?ms)^<<<<<<< [^\n]*\n(.*?)^\\|\\|\\|\\|\\|\\|\\|[^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n")
+    pattern = re.compile(r"(?ms)^<<<<<<< [^\n]*\n(.*?)^\|\|\|\|\|\|\|[^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n")
     hits = list(pattern.finditer(content))
     if path not in EXPECTED or len(hits) != EXPECTED[path]:
         raise ValueError(f"unreviewed conflict count: {path} got {len(hits)}")
