@@ -33,7 +33,13 @@ env:
   EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
 
 jobs:
+  stop-rollback:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Rollback release cancelled. Investigate v0.3.26 GPU black-screen before changing renderer."
+
   verify:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -93,6 +99,7 @@ jobs:
           "$tmp/jit-pauth"
 
   build:
+    if: ${{ false }}
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -227,6 +234,7 @@ jobs:
 
 
   publish-testing-prerelease:
+    if: ${{ false }}
     needs: [verify, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
