@@ -46,8 +46,7 @@ final class GuestFiles {
 
     private GuestFiles() { }
 
-    static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) {
-        LazyStore.start(c, root);
+    static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) throws IOException {
         Device device = Device.current(c);
         if (device == Device.MAC) {
             copyCached(c, "assets/audio-mac/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
@@ -67,8 +66,6 @@ final class GuestFiles {
         if (device == Device.PHONE) MicLink.prepare(c, root.getParentFile());
         copyCached(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
         copyCached(c, "assets/daemons/", new File(root, "usr/libexec"));
-        // App mode's system app (IPABoard.app): fwprep job runs it in SpringBoard's place.
-        if (device == Device.PHONE) copyCached(c, "assets/board/", new File(root, "System/Library/CoreServices"));
         copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
         appCryptex(c, root, device);
         // With the launch daemons of the bootstrap's packages where that setting is on: a
@@ -433,32 +430,40 @@ final class GuestFiles {
      * a root needs (an older prune version, a missing stamp, iDroid's jobs, the guest daemons
      * present) and changes nothing where it is current, so it runs before every boot.
      */
-    private static void daemonJobs(Context c, File root, boolean packages, String islandFill) {
-        if (!new File(root, "System/Library/xpc/launchd.plist").exists()
-                && !new File(root, "System/Library/xpc/launchd.plist.orig").exists()) return;
+    private static void daemonJobs(Context c, File root, boolean packages, String islandFill) throws IOException {
+        boolean hasCache = new File(root, "System/Library/xpc/launchd.plist").isFile()
+                || new File(root, "System/Library/xpc/launchd.plist.orig").isFile();
+        if (!hasCache) {
+            if (Device.current(c) == Device.PHONE)
+                throw new IOException("Required iOS launchd cache missing");
+            return;
+        }
+        File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
+        if (!fwprep.isFile()) throw new IOException("Required fwprep executable missing");
+        java.util.List<String> command = new java.util.ArrayList<>(
+                java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
+        if (packages) command.add("-packages");
+        if (islandFill != null) {
+            command.add("-island-fill");
+            command.add(islandFill);
+        }
+        Process p = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(new File(root.getParentFile(), "fwprep-job.log"))
+                .start();
         try {
-            File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
-            if (!fwprep.exists()) {
-                Log.w(TAG, "no fwprep in this build: cannot register guest daemons");
-                return;
+            if (!BootWait.exited(p, 30)) {
+                p.destroyForcibly();
+                if (!BootWait.exited(p, 5))
+                    throw new IOException("fwprep job timed out and did not terminate; guest boot blocked");
+                throw new IOException("fwprep job timed out; guest boot blocked");
             }
-            java.util.List<String> command = new java.util.ArrayList<>(
-                    java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
-            if (packages) command.add("-packages");
-            if (islandFill != null) {
-                command.add("-island-fill");
-                command.add(islandFill);
-            }
-            Process p = new ProcessBuilder(command)
-                    .redirectErrorStream(true)
-                    .redirectOutput(new File(root.getParentFile(), "fwprep-job.log"))
-                    .start();
-            if (!BootWait.exited(p, 30)) p.destroy();
-            else if (p.exitValue() != 0) Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");
-        } catch (IOException e) {
-            Log.w(TAG, "cannot register guest daemons", e);
+            if (p.exitValue() != 0)
+                throw new IOException("fwprep job failed (exit " + p.exitValue() + "); see fwprep-job.log");
         } catch (InterruptedException e) {
+            p.destroyForcibly();
             Thread.currentThread().interrupt();
+            throw new IOException("fwprep job interrupted; guest boot blocked", e);
         }
     }
 

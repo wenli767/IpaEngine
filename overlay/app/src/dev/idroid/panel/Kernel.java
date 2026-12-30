@@ -221,14 +221,20 @@ final class Kernel {
         }
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
+        java.util.concurrent.atomic.AtomicReference<Exception> prepFailure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         Runnable guestPrep = () -> {
             long captureBoot = PerformanceCapture.token();
             long prepareStart = PerformanceCapture.now();
-            GuestFiles.install(c, root, camera, sileoSetting, islandFill);
-            PerformanceCapture.duration(captureBoot, PerformanceCapture.PREPARE,
-                    prepareStart, 0, 0, 0, 0);
-            syncAppliedSerial(home, bootSerial);
-            if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
+            try {
+                GuestFiles.install(c, root, camera, sileoSetting, islandFill);
+                PerformanceCapture.duration(captureBoot, PerformanceCapture.PREPARE,
+                        prepareStart, 0, 0, 0, 0);
+                syncAppliedSerial(home, bootSerial);
+                if (device.ios()) Locales.apply(c, root);
+            } catch (IOException | RuntimeException error) {
+                prepFailure.set(error);
+            }
         };
         java.util.List<String> gpu;
         if (safe) {
@@ -243,6 +249,13 @@ final class Kernel {
             } finally {
                 awaitPrep.run();
             }
+        }
+        if (prepFailure.get() != null) {
+            synchronized (boot) { boot.failed = true; }
+            Log.e(TAG, "Guest preparation failed; preserving existing root (fwprep-job.log)", prepFailure.get());
+            shutdown();  // no new guest was launched; stop temporary host processes
+            LazyStore.stop();
+            return State.FAILED;
         }
         boolean sileo = sileoSetting && SileoBootstrap.isInstalled(root);
         boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + device.model, false);
