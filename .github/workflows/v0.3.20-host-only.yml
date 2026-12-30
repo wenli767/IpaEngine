@@ -51,6 +51,11 @@ jobs:
           set -euo pipefail
           python3 tools/performance/report_test.py
           python3 tools/performance/assessment_test.py
+      - name: Verify opt-in recorder lifecycle and native ring to actual Java ZIP to parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/performance/zip-roundtrip-test.py
       - name: Verify read-only guest-root compatibility fixtures
         shell: bash
         run: |
