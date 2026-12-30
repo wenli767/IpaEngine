@@ -1,7 +1,7 @@
-# Owner-requested v0.3.25 S20 native-Vulkan-adapter experiment.
+# Owner-requested v0.3.25 S20 Vulkan 1.3 adapter and digest-pinned Turnip 26.3.3.
 # Build only after source, signer, package, version and asset checksum gates.
-# No external release or tag without a separate explicit publication request.
-name: v0.3.25 Signed System Vulkan Adapter Test APK
+# User has specifically requested delivery of an APK; publish verified testing prerelease only.
+name: v0.3.25 System Adapter and Turnip 26.3.3 Test APK
 
 on:
   push:
@@ -13,6 +13,7 @@ on:
       - 'tools/overlay/**'
       - 'tools/performance/**'
       - 'tools/android/gpu-driver-priority-test.py'
+      - 'tools/overlay/install-turnip.sh'
 
 permissions:
   contents: read
@@ -52,12 +53,13 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) ;;
+              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java|tools/overlay/install-turnip.sh) ;;
               *) echo "::error::Non-GPU-policy production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sh -n tools/overlay/install-turnip.sh
           sh tools/overlay/check.sh
       - uses: actions/setup-go@v7
         with:
@@ -100,7 +102,7 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) ;;
+              overlay/app/src/dev/idroid/panel/Gpu.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java|tools/overlay/install-turnip.sh) ;;
               *) echo "::error::Non-GPU-policy production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
@@ -115,6 +117,9 @@ jobs:
           curl -fsSL --retry 3 -o "$apk" "https://github.com/tiann/iDroid/releases/download/$IDROID_TAG/iDroid-$IDROID_TAG.apk"
           echo "$IDROID_SHA256  $apk" | sha256sum -c -
           sh tools/overlay/prebuilt.sh "$apk"
+          sh tools/overlay/install-turnip.sh
+          test -s artifacts/gpu/driver/libvulkan_freedreno.so
+          readelf -h artifacts/gpu/driver/libvulkan_freedreno.so | grep -q AArch64
       - name: Prepare official pinned Android build image
         run: docker build -q -t ipa-apk-builder tools/apk-builder
       - name: Build and sign IpaEngine 0.3.25 with persistent experimental key
@@ -153,16 +158,23 @@ jobs:
           grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk-info.txt"
           grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
           grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
+          built_turnip=$(sha256sum artifacts/gpu/driver/libvulkan_freedreno.so | awk '{print $1}')
+          apk_turnip=$(unzip -p out/ipa-engine.apk lib/arm64-v8a/libvulkan_freedreno.so | sha256sum | awk '{print $1}')
+          test "$built_turnip" = "$apk_turnip" || { echo '::error::Turnip in APK does not match pinned replacement'; exit 1; }
           mkdir -p dist
           cp out/ipa-engine.apk dist/IpaEngine-v0.3.25.apk
           (cd dist && sha256sum IpaEngine-v0.3.25.apk > IpaEngine-v0.3.25.sha256)
+          printf '%s  %s\n' "$apk_turnip" 'lib/arm64-v8a/libvulkan_freedreno.so' > dist/turnip-26.3.3-binary.sha256
           {
             printf 'Git source SHA: %s\n' "$GITHUB_SHA"
             printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
             printf 'Package: %s\n' "$APP_ID"
             printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
             printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
-            printf 'GPU driver selection order only; S20 compatibility unverified; no root modification.\n'
+            printf 'Explicit System choice tries Vulkan 1.3 adapter ahead of Turnip; bundled Turnip upgraded to Mesa 26.3.3.\n'
+            printf 'Turnip release archive sha256: d4e0d058e14a4973d39267cb6606de24ccbb6a171d425766613fb9bc48a16de0\n'
+            printf 'Turnip packaged library sha256: %s\n' "$apk_turnip"
+            printf 'S20 compatibility, FPS and audio impact unverified; no root changes.\n'
           } > dist/build-metadata.txt
           cat dist/IpaEngine-v0.3.25.sha256
           test -s dist/build-metadata.txt
@@ -175,3 +187,77 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  publish-testing-prerelease:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ipaengine-v0.3.25-s20-system-turnip-test.1
+    steps:
+      - name: Retrieve validated signed APK
+        uses: actions/download-artifact@v7
+        with:
+          name: IpaEngine-v0.3.25
+          path: dist
+      - name: Verify immutable release gate and exact source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF_NAME" = work/v0.3.25-system-vulkan-adapter
+          test -s dist/IpaEngine-v0.3.25.apk
+          test -s dist/IpaEngine-v0.3.25.sha256
+          test -s dist/turnip-26.3.3-binary.sha256
+          test -s dist/build-metadata.txt
+          (cd dist && sha256sum -c IpaEngine-v0.3.25.sha256)
+          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
+          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
+          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
+          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
+          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
+          grep -Fx "Turnip release archive sha256: d4e0d058e14a4973d39267cb6606de24ccbb6a171d425766613fb9bc48a16de0" dist/build-metadata.txt
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Testing release tag already exists, refusing overwrite"
+            exit 1
+          fi
+      - name: Publish signed direct-APK testing prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            dist/IpaEngine-v0.3.25.apk \
+            dist/IpaEngine-v0.3.25.sha256 \
+            dist/turnip-26.3.3-binary.sha256 \
+            dist/build-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine v0.3.25 - S20 System Vulkan adapter + Turnip 26.3.3" \
+            --prerelease \
+            --latest=false \
+            --notes "Experimental in-place update over v0.3.24; same package, signing certificate and iDroid v0.11. Only an explicit GPU Driver: System choice tests Samsung's Vulkan 1.1 device via existing 1.3 adapter before bundled drivers. Auto unchanged. Turnip updated to Mesa 26.3.3 with pinned upstream checksum and arm64 checks, retains fallback role. System driver usability and game/audio performance are not yet verified on S20. No firmware reset."
+      - name: Verify public prerelease and exact signed bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .tag_name == $tag and .prerelease == true and .draft == false and
+            .target_commitish == $sha and
+            ([.assets[].name] | index("IpaEngine-v0.3.25.apk") != null) and
+            ([.assets[].name] | index("IpaEngine-v0.3.25.sha256") != null)
+          ' > /dev/null
+          mkdir -p fetched
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern IpaEngine-v0.3.25.apk --dir fetched
+          cmp fetched/IpaEngine-v0.3.25.apk dist/IpaEngine-v0.3.25.apk
+          sha256sum fetched/IpaEngine-v0.3.25.apk
+          echo "Verified direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.25.apk"
