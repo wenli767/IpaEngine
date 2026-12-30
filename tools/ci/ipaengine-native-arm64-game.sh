@@ -237,7 +237,7 @@ out = [
     "are observations, not a promise that the same UI will occur in other versions.",
     "",
     "Android: native ARM64 Redroid 13; IPAEngine baseline: upstream v0.3.0. "
-    "All actions were navigation-only; settings and installed apps were not changed.",
+    "Catalogue exploration only opens/dismisses menus and choices; it does not change settings or installed apps.",
     "",
 ]
 for name, title, path in routes:
