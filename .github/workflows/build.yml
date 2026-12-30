@@ -6,7 +6,7 @@ name: Experimental APK
 
 on:
   push:
-    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration, work/v0.14-independent, work/v0.14.1-clean-port]
+    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure, work/v0.4-idroid-migration, work/v0.14-independent, work/v0.14.1-clean-port, work/v0.14.2-frenzy-root-cause, release/v0.14.2-lab]
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
@@ -25,7 +25,7 @@ env:
   IDROID_SHA256: 24910acee209668ed1f2d0231b12b81c36284d70987d97d02386e190ea5eb4fd
   APP_ID: dev.wenli767.ipaengine.idroid14
   APP_NAME: IPAEngine 0.14 Lab
-  MILESTONE: 0.14.1
+  MILESTONE: 0.14.2
 
 jobs:
   test:
@@ -84,6 +84,9 @@ jobs:
           test ! -e "$P/PadKeys.java"
 
   build:
+    # Work-branch pushes run tests only. Creating this release branch at an
+    # exact, already-verified source commit performs one signed APK build.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.14.2-lab'
     needs: test
     permissions:
       contents: write  # only signed, verified builds can publish prereleases
@@ -143,8 +146,8 @@ jobs:
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
           export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
-          export VERSION_CODE=$((141000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 140140 ]; then
+          export VERSION_CODE=$((142000 + GITHUB_RUN_NUMBER))
+          if [ "$VERSION_CODE" -le 141161 ]; then
             echo "::error::Independent 0.14 version code invalid"
             exit 1
           fi
@@ -202,7 +205,7 @@ jobs:
             }
           fi
           grep -Fq "versionName='$MILESTONE-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
-          grep -Fq "versionCode='$((141000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='$((142000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build
         if: github.event_name != 'pull_request'
@@ -222,8 +225,8 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
-      - name: Publish verified v0.14 Lab APK as direct-download prerelease
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/work/v0.14.1-clean-port'
+      - name: Publish verified v0.14.2 Lab APK as direct-download prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.14.2-lab'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -248,13 +251,14 @@ jobs:
           - APK package: $APP_ID (installs beside existing IPAEngine)
           - Source commit: $GITHUB_SHA
           - Version: $MILESTONE-test.$SHORT
-          - Android versionCode: $((141000 + GITHUB_RUN_NUMBER))
+          - Android versionCode: $((142000 + GITHUB_RUN_NUMBER))
           - Signer SHA-256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
           - Included: IPAEngine JIT/PAuth fix, standard keyboard, optional bounded performance recorder and Share Logs.
 
           This independent package has separate Android app data; it does not
           transfer iOS installations or accounts from the existing package.
-          Check Frenzy graphics first, then input, loading, audio and JIT activation.
+          This candidate targets early Frenzy AppProduction startup diagnostics/compatibility.
+          Check Frenzy startup and fault evidence first; do not infer a fix from CI.
           CI passed, but actual device behavior is not yet established.
           EOF
           gh release create "$TAG" "$APK" dist/apk.sha256 dist/apk-metadata.txt \
