@@ -107,6 +107,14 @@ jobs:
           set -euo pipefail
           DATA="$RUNNER_TEMP/redroid-data"
           ARCHIVE="$RUNNER_TEMP/ipaengine-redroid-state.tar.zst"
+          # Keep the last good cache when the restored iOS validation itself fails.
+          if [ -f native-arm64-results/capabilities.txt ] &&
+             grep -q '^result=BLOCKED_INVALID_RESTORED_IOS_STATE' native-arm64-results/capabilities.txt; then
+            echo "Restored state failed validation: retain the previous checkpoint."
+            docker stop -t 20 ipaengine-free-arm64 >/dev/null 2>&1 || true
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ ! -f "$DATA/.ipaengine-v03-ios-ready" ]; then
             echo "Checkpoint skipped: iOS installation was never verified."
             echo "ready=false" >> "$GITHUB_OUTPUT"
