@@ -324,21 +324,6 @@ int g_self = 0;  // slot (== task) of this process
 
 Proc& self() { return g->procs[g_self]; }
 
-// Only atomic writes to already shared memory: safe even when the dying child
-// cannot log or the performance recorder's normal ring slot is occupied.
-crash_snapshot::Ticket crash_enter(int sig, int code, uint64_t pc, uint64_t lr,
-                                  uint64_t sp, uint64_t address) noexcept {
-  if (!g) return {};
-  Proc& p = self();
-  return crash_snapshot::enter(&p.crash_journal, static_cast<uint32_t>(sig), code,
-                               pc, lr, sp, address, static_cast<uint64_t>(gettid()),
-                               p.crash_owner.load(std::memory_order_relaxed),
-                               p.crash_image.load(std::memory_order_relaxed));
-}
-void crash_finish(crash_snapshot::Ticket ticket, crash_snapshot::Stage state) noexcept {
-  crash_snapshot::finish(ticket, state);
-}
-
 // Process watcher wakeups. Each process's watcher sleeps on its own word (Proc::wake_seq),
 // so an event wakes only the processes it concerns: those with an EVFILT_PROC knote on the
 // process it happens to (Proc::watchers) and the process a signal is posted to; never every
@@ -887,6 +872,21 @@ int wait_status_to_darwin(int st) {
 }
 
 }  // namespace
+
+// Only atomic writes to already shared memory: safe even when the dying child
+// cannot log or the performance recorder's normal ring slot is occupied.
+crash_snapshot::Ticket crash_enter(int sig, int code, uint64_t pc, uint64_t lr,
+                                  uint64_t sp, uint64_t address) noexcept {
+  if (!g) return {};
+  Proc& p = self();
+  return crash_snapshot::enter(&p.crash_journal, static_cast<uint32_t>(sig), code,
+                               pc, lr, sp, address, static_cast<uint64_t>(gettid()),
+                               p.crash_owner.load(std::memory_order_relaxed),
+                               p.crash_image.load(std::memory_order_relaxed));
+}
+void crash_finish(crash_snapshot::Ticket ticket, crash_snapshot::Stage state) noexcept {
+  crash_snapshot::finish(ticket, state);
+}
 
 int darwin_signal_to_linux(int sig) {
   for (auto& m : kSigMap)
