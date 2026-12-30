@@ -54,15 +54,10 @@ final class LogShare {
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + ThermalSnapshot.describe(new File("/sys"), thermalStatus(c)) + "\n"
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
-                    + "\n- Selected keyboard mode: " + new String[]{"standard", "number pad", "speech services"}[NumberPad.mode(c)]
-                    + "\n- Keyboard trace requested: " + NumberPad.prefs(c).getBoolean("trace", false)
-                    + "\n- iOS preload selected: " + LazyStore.preload(c)
                     + "\n- Performance overlay selected: " + PerformanceOverlay.enabled(c)
                     + (PerformanceCapture.selected(c) ? "\n- Performance logging selected: true"
                         + "\n- Recorder attached to this app process: " + PerformanceCapture.effective() : "")
                     + "\n- JIT PAuth optimization selected (next boot): " + JitPauth.enabled(c)
-                    + "\n- Fast number conversion selected (next boot): " + JitPauth.fastConvert(c)
-                    + "\n- GPU deferred release selected (next boot): " + Gpu.trialEnabled(c)
                     + "\n- Last guest display mode: " + displayMode(home)
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n- GPU driver: " + Gpu.driverSummary(c, home)
