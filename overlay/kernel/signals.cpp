@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ipa_perf_guest.h"
+#include "ipa_crash_hooks.h"
 #include "signals.h"
 
 #include <asm/sigcontext.h>
@@ -2045,6 +2046,12 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   } keep_errno;
   auto* uc = static_cast<ucontext_t*>(ctx);
   uint64_t pc = uc->uc_mcontext.pc;
+  // Raw context first. No allocation, file I/O or potentially faulting VM helper.
+  const crash_snapshot::Ticket fault = (sig == SIGSEGV || sig == SIGBUS)
+      ? proc::crash_enter(sig, si ? si->si_code : 0, pc,
+                          uc->uc_mcontext.regs[30], uc->uc_mcontext.sp,
+                          si ? reinterpret_cast<uint64_t>(si->si_addr) : 0)
+      : crash_snapshot::Ticket{};
   if (sig == kDumpSignal) {
     dump_guest_threads(si, uc);
     return;
@@ -2144,7 +2151,10 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     const bool fetched = fetch_fault(uc, reinterpret_cast<uint64_t>(si->si_addr));
     metric.finish();
     errno = saved_errno;
-    if (fetched) return;
+    if (fetched) {
+      proc::crash_finish(fault, crash_snapshot::kResolved);
+      return;
+    }
   }
   if (sig == SIGSEGV) {
     // Preserve host errno if a synchronous fault happens inside a kernel syscall helper.
@@ -2157,16 +2167,21 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
                          memobj::handle_write_fault(sig, si->si_code, pc, faddr) ||
                          gpu::handle_pool_write_fault(sig, si->si_code, pc, faddr);
     errno = saved_errno;
-    if (handled) return;
+    if (handled) {
+      proc::crash_finish(fault, crash_snapshot::kResolved);
+      return;
+    }
   }
   // A fault accessing a guest word in store32 or cas32 returns -1.
   if ((sig == SIGSEGV || sig == SIGBUS) &&
       pc >= reinterpret_cast<uint64_t>(idroid_guest_word_fault_lo) &&
       pc < reinterpret_cast<uint64_t>(idroid_guest_word_fault_hi)) {
     uc->uc_mcontext.pc = reinterpret_cast<uint64_t>(idroid_guest_word_recover);
+    proc::crash_finish(fault, crash_snapshot::kResolved);
     return;
   }
   if (!vm::in_guest(pc)) {
+    proc::crash_finish(fault, crash_snapshot::kHostTerminal);
     // A fault in the kernel itself: report and die with the default action.
     logf("ikernel: host fault signal %d pc %#llx lr %#llx addr %#llx (%s)", sig, (unsigned long long)pc,
          (unsigned long long)uc->uc_mcontext.regs[30],
@@ -2233,14 +2248,23 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       ThreadHost* th = current_thread();
       if (si->si_code == SEGV_MAPERR && th &&
           try_heal_zero_x18_tsd_fault(uc, reinterpret_cast<uint64_t>(si->si_addr), th->tsd)) {
+        proc::crash_finish(fault, crash_snapshot::kResolved);
         return;
       }
-      if (deliver_guest_fault(sig, si, uc)) return;
+      if (deliver_guest_fault(sig, si, uc)) {
+        proc::crash_finish(fault, crash_snapshot::kGuestDelivered);
+        return;
+      }
+      proc::crash_finish(fault, crash_snapshot::kGuestTerminal);
       crash_report(sig, si, uc, "fault");
       break;
     }
     default:
-      if (deliver_guest_fault(sig, si, uc)) return;
+      if (deliver_guest_fault(sig, si, uc)) {
+        proc::crash_finish(fault, crash_snapshot::kGuestDelivered);
+        return;
+      }
+      proc::crash_finish(fault, crash_snapshot::kGuestTerminal);
       crash_report(sig, si, uc, "fault");
       break;
   }
