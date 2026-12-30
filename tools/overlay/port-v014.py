@@ -170,6 +170,21 @@ with tempfile.TemporaryDirectory(prefix="ipa-v014-") as tmp:
             continue
         dst.write_bytes(merged.stdout)
         counts["rebased"] += 1
+# v0.14 changed the local display-scale parameter from saving to prefer2x.
+# The fork's extra fitted-layout overload survives the clean three-way merge,
+# so normalize its parameter spelling across the staged Java class.
+phone = tree / "app/src/dev/idroid/panel/PhoneDisplay.java"
+if phone.is_file():
+    import re
+    body = phone.read_text()
+    if "saving" in body:
+        adjusted = re.sub(r"\\bsaving\\b", "prefer2x", body)
+        if adjusted == body or "boolean prefer2x" not in adjusted:
+            fail.append("PhoneDisplay.java: unreviewed display-scale ABI")
+        else:
+            phone.write_text(adjusted)
+            print("port-v014.py: reconciled PhoneDisplay prefer2x overload")
+
 if fail:
     print(f"port-v014.py: {len(fail)} conflicts; refusing stale source overrides:\n" +
           "\n".join("  " + item for item in fail), file=sys.stderr)

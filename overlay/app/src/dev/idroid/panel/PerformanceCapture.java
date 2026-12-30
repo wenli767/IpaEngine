@@ -67,8 +67,7 @@ final class PerformanceCapture {
     private static native long[] writerTarget(long token);
 
     static boolean selected(Context c) {
-        return RuntimeLogging.enabled(c)
-                && c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
+        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("enabled", false);
     }
 
     static void select(Context c, boolean enabled) {

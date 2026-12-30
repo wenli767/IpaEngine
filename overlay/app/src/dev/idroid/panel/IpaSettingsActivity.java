@@ -104,7 +104,7 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 });
-        if (logging) ui.switchRow(g, getString(R.string.ipa_performance_logging),
+        ui.switchRow(g, getString(R.string.ipa_performance_logging),
                 getString(R.string.ipa_performance_logging_detail), PerformanceCapture.selected(this),
                 (button, checked) -> {
                     PerformanceCapture.select(this, checked);
@@ -139,7 +139,7 @@ public final class IpaSettingsActivity extends Activity {
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
-        if (logging) ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
+        ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 
         g = ui.card(body, getString(R.string.ipa_settings_about));
         versionRow(g);

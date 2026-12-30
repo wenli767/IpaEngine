@@ -13,7 +13,7 @@ final class JitPauth {
         c.getSharedPreferences("jit_pauth", Context.MODE_PRIVATE).edit().putBoolean("fast_convert", enabled).apply();
     }
     static boolean enabled(Context c) {
-        return c.getSharedPreferences("jit_pauth", Context.MODE_PRIVATE).getBoolean("enabled", false);
+        return c.getSharedPreferences("jit_pauth", Context.MODE_PRIVATE).getBoolean("enabled", true);
     }
     static void setEnabled(Context c, boolean enabled) {
         c.getSharedPreferences("jit_pauth", Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply();
