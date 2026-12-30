@@ -123,8 +123,10 @@ if ! $ADB install -r "$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.22.apk" > "$RESU
   echo "result=BLOCKED_APK_INSTALL" >> "$OUTPUT"
   exit 1
 fi
-$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.IpaSetupActivity \
-  > "$RESULTS/ipaengine-launch.txt" 2>&1 || true
+# IpaSetupActivity is intentionally NOT exported. Launch the exported app entry point;
+# IPAEngine routes first-time installs into its setup screen itself.
+$ADB shell monkey -p dev.wenli767.ipaengine.experimental -c android.intent.category.LAUNCHER 1 \
+  > "$RESULTS/ipaengine-launch.txt" 2>&1
 sleep 8
 $ADB shell screencap -p /sdcard/ipaengine-setup.png >/dev/null 2>&1 || true
 $ADB pull /sdcard/ipaengine-setup.png "$RESULTS/ipaengine-setup.png" >/dev/null 2>&1 || true
@@ -180,7 +182,7 @@ curl -fsSL --retry 3 -o "$RUNNER_TEMP/$GAME" \
 echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  $RUNNER_TEMP/$GAME" \
   | sha256sum -c - > "$RESULTS/game-checksum.txt"
 $ADB push "$RUNNER_TEMP/$GAME" "/sdcard/Download/$GAME" > "$RESULTS/game-push.txt"
-$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
+$ADB shell monkey -p dev.wenli767.ipaengine.experimental -c android.intent.category.LAUNCHER 1 \
   > "$RESULTS/ipaengine-home.txt" 2>&1 || true
 $ADB shell screencap -p /sdcard/ipaengine-home.png >/dev/null 2>&1 || true
 $ADB pull /sdcard/ipaengine-home.png "$RESULTS/ipaengine-home.png" >/dev/null 2>&1 || true
