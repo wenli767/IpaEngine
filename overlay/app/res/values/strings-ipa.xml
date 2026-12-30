@@ -116,4 +116,10 @@
     <string name="install_installed">Installed</string>
     <string name="install_left_out">Installed without these parts, which the App Store encrypted. Their features will not work:\n%1$s</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <string name="ipa_performance_logging">Performance logging</string>
+    <string name="ipa_performance_logging_detail">Record bounded performance timings from the next iOS start. Turning this off stops recording at the next restart. Share Logs remains available.</string>
+    <string name="ipa_mark_opening">Mark opening</string>
+    <string name="ipa_mark_playable">Mark playable</string>
+    <string name="ipa_mark_opening_a11y">Mark Tiny You opening</string>
+    <string name="ipa_mark_playable_a11y">Mark Tiny You playable</string>
 </resources>

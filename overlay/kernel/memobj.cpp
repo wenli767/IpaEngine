@@ -26,6 +26,7 @@
 #include "flush.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "jit_pauth.h"
 #include "lock.h"
 #include "log.h"
 #include "maps_reader.h"
@@ -1827,6 +1828,7 @@ void on_unmap(uint64_t addr, uint64_t len) {
   if (!len) return;
   bump_maps_gen(addr, addr + len);
   g_regions.forget(addr, addr + len);
+  isa_compat::jit_unmap(addr, len);
   isa_compat::forget(addr, len);
   uint64_t u0 = addr, u1 = addr + len;
   if (g && u0 < kRemoteHi && u1 > kRemoteLo) {
@@ -2717,12 +2719,16 @@ int remap(uint64_t* addr_io, uint64_t size, uint64_t mask, uint32_t flags, uint6
   // Unprotect CoW src before shared remap so share_range sees the real private/shared state,
   // and preserve logical guest protection for both copy and shared paths.
   if (!copy) prepare_write(start, len);
+  const uint64_t jit_origin = !copy && (flags & 1) ? isa_compat::jit_origin(start, len) : 0;
   MapInfo mi;
   if (!map_info(start, &mi)) return 1;
   mi.prot = logical_prot(start, mi.prot);
   const int dst_prot = prot_inout ? req_cur : mi.prot;
   uint64_t addr = *addr_io;
   const bool whole = start + len <= mi.hi;
+  // Provenance is captured before mapping and rechecked after; never enroll
+  // a fixed, copied, multi-VMA or fallback remap as a JIT alias.
+  const uint64_t jit_token = whole && mi.shared ? jit_origin : 0;
   const bool overlap = !(flags & 1) && (flags & 0x4000) &&
                        vm::range_in_guest(addr, len) && addr < start + len && start < addr + len;
   // MAP_PRIVATE can still observe shared writes on clean pages. Only reuse
@@ -2794,6 +2800,8 @@ int remap(uint64_t* addr_io, uint64_t size, uint64_t mask, uint32_t flags, uint6
     else __builtin___clear_cache(reinterpret_cast<char*>(addr), reinterpret_cast<char*>(addr + len));
   }
   if (!shared) bump_maps_gen();
+  if (shared && jit_token)
+    isa_compat::note_jit_alias(jit_token, start, addr, len, mi.prot, dst_prot);
   *addr_io = addr + off_in_page;
   *cur = dst_prot;
   *max = prot_inout ? req_max : 7;

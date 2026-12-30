@@ -52,3 +52,10 @@ kernel/darwin.cpp	0dba798d3e54d2fb23d73941780952600447e7e7
 kernel/isa_compat.cpp	b1ba3546b517a9ff6b9a893605dfefef9af24421
 app/src/dev/idroid/panel/LogShare.java	c34a7904dcc77bdcc9d18bddd1d41d6b7d8e5db6
 kernel/log.cpp	4cc0f19da68d2f5afde0fbbbdcec6e4a469836f9
+app/jni/display.c	f3ec929a10676e1f6c499ecaad8ba831fb189f0f
+app/src/dev/idroid/panel/Gpu.java	477eca74e751864e7f67fe2abcd8f63d93b45b1b
+app/src/dev/idroid/panel/AudioLink.java	94188c0302d982f448b303c679d62f1b570e6de1
+kernel/mach.cpp	4d8990301351bd01eabde5b8a22b467909ede884
+kernel/mig.cpp	8ec5fa869f142b0adbd01e479359db5c3e576735
+kernel/hostlink.cpp	dfbf0d37062822945cf381450441667e9f743ead
+kernel/ipc.h	fad2af779ab3ae98e8436aefbb6e7366b079f6a9

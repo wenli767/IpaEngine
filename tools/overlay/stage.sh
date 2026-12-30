@@ -11,8 +11,8 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${OUT:-$ROOT/out}
-APP_ID=${APP_ID:-ma7moud3ly.ipaengine}
-APP_NAME=${APP_NAME:-IpaEngine}
+APP_ID=${APP_ID:-dev.wenli767.ipaengine.performance}
+APP_NAME=${APP_NAME:-IPAEngine Performance}
 T=$OUT/tree
 cd "$ROOT"
 

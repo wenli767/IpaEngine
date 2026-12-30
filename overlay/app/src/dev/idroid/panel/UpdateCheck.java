@@ -118,6 +118,11 @@ final class UpdateCheck {
 
     /** Asks GitHub on a thread of its own; the answer comes on the main thread. */
     static void check(Context c, Result result) {
+        // Performance edition must not offer normal IPAEngine APKs for a different package.
+        if ("dev.wenli767.ipaengine.performance".equals(c.getPackageName())) {
+            new Handler(Looper.getMainLooper()).post(() -> result.done(null, null));
+            return;
+        }
         final String current = currentVersion(c);
         final boolean chinese = AppLanguage.locale(c).getLanguage().equals("zh");
         final boolean beta = beta(c);

@@ -101,6 +101,7 @@ final class Kernel {
         // A surviving guest child can still answer the panel after launchd was killed.
         // Only trust the socket when we have no launchd handle (an earlier app process).
         if (process == null && panelAnswers(c)) {
+            PerformanceCapture.reattach(c);
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)
@@ -120,6 +121,7 @@ final class Kernel {
             killAll();  // what is left of a boot that no longer serves the panel
             ++generation;  // a watcher of the last boot's end belongs to that one, not this
         }
+        PerformanceCapture.start(c);
         BootStats boot = new BootStats(android.os.SystemClock.elapsedRealtime(), DisplayLink.frames());
         stats = boot;
         File home = home(c);
@@ -180,7 +182,7 @@ final class Kernel {
         String macPanelSpec = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            int quality = prefs.getInt(PhoneDisplay.SCALE, 2);
             int points = prefs.getInt(PhoneDisplay.WIDTH, 390);
             try {
                 display = Device.phoneDisplay(c, points, quality).effective(extra);
@@ -320,11 +322,16 @@ final class Kernel {
         }
         try {
             LogShare.beforeBoot(home);
-            process = new ProcessBuilder(cmd)
+            ProcessBuilder launcher = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
-                    .start();
+                    .redirectOutput(new File(home, "ikernel.log"));
+            // Exact working JIT/PAuth port: normal guest boots only; Safe Boot disables.
+            if (!safe && device.ios()) launcher.environment().put("IPA_JIT_PAUTH", "1");
+            else launcher.environment().remove("IPA_JIT_PAUTH");
+            PerformanceCapture.enrollGuest(c, launcher);
+            process = launcher.start();
+            PerformanceCapture.mark(PerformanceCapture.LAUNCH, 0, 0, 0, 0);
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
                 boot.child = process;
@@ -480,6 +487,7 @@ final class Kernel {
      * never takes the old one's last moments for the new one running.
      */
     static synchronized void switchTo(Context c, Device d) {
+        PerformanceCapture.stop(PerformanceCapture.STOP);
         BackgroundService.stop();
         WifiLink.stop();
         ExitReport.finish();
@@ -836,6 +844,7 @@ final class Kernel {
 
     /** Powers the phone off: ends every guest process. */
     static synchronized void shutdown() {
+        PerformanceCapture.stop(PerformanceCapture.STOP);
         BackgroundService.stop();
         WifiLink.stop();
         ExitReport.finish();

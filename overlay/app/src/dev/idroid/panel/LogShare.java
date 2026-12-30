@@ -42,13 +42,39 @@ final class LogShare {
     private LogShare() {}
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
+    private static String runningVersion(Context c) {
+        try {
+            String version = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+            return version == null || version.isEmpty() ? "unknown" : version;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "unknown"; // Fail closed if package identity is unavailable.
+        }
+    }
+
     static File collect(Context c) throws IOException {
         return archive(LogProvider.dir(c), out -> {
+            PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
+                    + "\nBuild: " + runningVersion(c) + "; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
+                    + "App version: " + runningVersion(c) + "\n"
+                    + "Source revision: " + c.getString(R.string.ipa_source_revision) + "\n"
+                    + "Official base: 70960304e824a29070440e5e31af3fe80ae77698\n"
+                    + "Recorder boot: " + PerformanceCapture.token() + "\n"
+                    + "Recorder applied: " + PerformanceCapture.effective() + "\n"
+                    + "Recording selected: " + PerformanceCapture.selected(c) + "\n"
+                    + "Tiny You phase markers: manual within Frenzy\n"
+                    + "App package: " + c.getPackageName() + "\n"
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
+                    + "\n- Performance recording selected: " + PerformanceCapture.selected(c)
+                    + "\n- Recorder active in this Android process: " + PerformanceCapture.effective()
+                    + (PerformanceCapture.selected(c) && !PerformanceCapture.effective()
+                            ? "\n- Capture status: unavailable or detached; no app-open auto-start" : "")
                     + (RecordLog.app(c) == null ? "" : "\n- Recorded app: " + RecordLog.app(c))
                     + "\n\n" + listing(home));
+            // One bounded, read-only inspection of the installed prepared cache
+            // on explicit Share Logs. No extra recorder or root preparation.
+            text(out, "cache-guard.txt", installedCacheGuard(c, home));
             ends(out, "ikernel.log", new File(home, "ikernel.log"), LOG_HEAD, KERNEL_TAIL);
             tail(out, "ipa-board.log", new File(home, "root/private/var/tmp/ipa-board.log"), LOG_TAIL);
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
@@ -57,6 +83,40 @@ final class LogShare {
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
+    }
+
+    private static String installedCacheGuard(Context c, File home) {
+        File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
+        if (!fwprep.isFile()) return "cache-guard v1 state=unknown reason=fwprep-unavailable\n";
+        Process p = null;
+        try {
+            p = new ProcessBuilder(fwprep.getPath(), "inspect-objc", "-root",
+                    new File(home, "root").getPath()).redirectErrorStream(true).start();
+            if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return "cache-guard v1 state=unknown reason=inspection-timeout\n";
+            }
+            if (p.exitValue() != 0)
+                return "cache-guard v1 state=unknown reason=inspection-failed\n";
+            // The Go inspector emits one short redacted line. Never include
+            // arbitrary stdout, paths or raw cache bytes in the shared ZIP.
+            try (InputStream in = p.getInputStream()) {
+                byte[] data = new byte[2048];
+                int count = in.read(data);
+                if (count <= 0) return "cache-guard v1 state=unknown reason=empty-report\n";
+                String line = new String(data, 0, count, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!line.startsWith("cache-guard v1 ") || line.indexOf('\n') >= 0 || line.length() > 512)
+                    return "cache-guard v1 state=unknown reason=invalid-report\n";
+                return line + "\n";
+            }
+        } catch (IOException | SecurityException e) {
+            return "cache-guard v1 state=unknown reason=inspection-unavailable\n";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "cache-guard v1 state=unknown reason=inspection-interrupted\n";
+        } finally {
+            if (p != null) p.destroy();
+        }
     }
 
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.
