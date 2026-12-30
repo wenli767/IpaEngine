@@ -55,3 +55,4 @@ kernel/log.cpp	4cc0f19da68d2f5afde0fbbbdcec6e4a469836f9
 kernel/mach.cpp	4d8990301351bd01eabde5b8a22b467909ede884
 kernel/mig.cpp	8ec5fa869f142b0adbd01e479359db5c3e576735
 app/jni/display.c	f3ec929a10676e1f6c499ecaad8ba831fb189f0f
+app/src/dev/idroid/panel/Gpu.java	477eca74e751864e7f67fe2abcd8f63d93b45b1b
