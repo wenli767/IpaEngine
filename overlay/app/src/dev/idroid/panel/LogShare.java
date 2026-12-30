@@ -42,12 +42,22 @@ final class LogShare {
     private LogShare() {}
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
+    private static String runningVersion(Context c) {
+        try {
+            String version = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+            return version == null || version.isEmpty() ? "unknown" : version;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "unknown"; // Fail closed if package identity is unavailable.
+        }
+    }
+
     static File collect(Context c) throws IOException {
         return archive(LogProvider.dir(c), out -> {
             PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
-                    + "\nBuild: 0.3.20; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
+                    + "\nBuild: " + runningVersion(c) + "; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
+                    + "App version: " + runningVersion(c) + "\n"
                     + "Source revision: " + c.getString(R.string.ipa_source_revision) + "\n"
                     + "Official base: 70960304e824a29070440e5e31af3fe80ae77698\n"
                     + "Recorder boot: " + PerformanceCapture.token() + "\n"
