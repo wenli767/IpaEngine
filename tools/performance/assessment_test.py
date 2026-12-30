@@ -140,6 +140,19 @@ class AssessmentTest(unittest.TestCase):
         self.assertIsNone(result["domains"]["loading"]["loading_attempts"][0]["load_to_playable_s"])
         self.assertIsNone(result["domains"]["gameplay"]["post_playable_sampled_swaps"])
 
+    def test_v0321_and_archived_v0320_build_provenance(self):
+        wire, old = self.fixture()
+        session = read_session(io.BytesIO(wire))
+        self.assertTrue(assess_session(session, old)["recorder"]["source"]["boot_join_verified"])
+        current = old.replace("Build: 0.3.20;", "Build: 0.3.21;")
+        self.assertTrue(assess_session(session, current)["recorder"]["source"]["boot_join_verified"])
+        for bad in (
+            current.replace("Build: 0.3.21;", "Build: 0.3.22;"),
+            current.replace("Recorder boot: 99", "Recorder boot: 101"),
+            current.replace("4dd8a9ade0fcb81839612122e55c1730877cf5cc", "f" * 40),
+        ):
+            self.assertFalse(assess_session(session, bad)["recorder"]["source"]["boot_join_verified"])
+
     def test_boot_mismatch_cannot_claim_verified_source(self):
         wire, status = self.fixture(boot_match=False)
         result = assess_session(read_session(io.BytesIO(wire)), status)
