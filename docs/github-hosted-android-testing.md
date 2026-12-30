@@ -35,6 +35,18 @@ The historical [run 52807703316](https://github.com/wenli767/IpaEngine/actions/r
 
 The [version-specific UI catalogue](hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness first explores Home, read-only Settings choices, and the installed app's menu, then saves a per-run `ui-catalog.md` with the screenshot/XML paths and actual visible labels in the diagnostic artifact. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. No preferences or installed apps are modified during catalogue capture.
 
+## Evidence-driven development loop
+
+Use this loop for IPAEngine compatibility and performance work, including but not limited to this hosted test. **Do not implement speculative fixes when existing evidence can be investigated first.**
+
+1. **Inspect existing evidence first.** Reuse the latest relevant IPAEngine/iOS guest logs, Android `logcat`, screenshots and UI hierarchy. Identify the exact build, environment, failed operation and observed outcome. Avoid repeating an unchanged test.
+2. **Trace the cause in source.** Follow the blocked operation through its caller, producer, consumer and required service or file. Compare upstream and known-working references. Separate confirmed defects from coincidental errors and hypotheses.
+3. **Make the smallest justified change.** Work on an isolated branch; keep unrelated code untouched and the change reversible where practical. If the evidence is insufficient, add only the focused diagnostic needed to distinguish causes—not a speculative fix.
+4. **Run a targeted comparison.** Reuse the preserved ARM64 Android/iOS installation and [UI catalogue](hosted-android-ui-catalog.md) when this environment reproduces the issue. Capture the same post-launch logs and screenshots before and after, and inspect the actual behavior. GitHub Actions success can mean **evidence collected**, not **game playable**.
+5. **Verify and hand off.** State whether the specific blocker disappeared, what remains unverified, the exact source commit and evidence run, and **one next action** in [`PENDING.md`](../PENDING.md). If the problem persists, investigate the new evidence before another change. Build and deliver a signed APK only when source/hosted tests cannot answer a device-specific question or an APK is otherwise needed; preserve package/signature and update compatibility. GPU behavior, performance and real gameplay still require physical S20 acceptance.
+
+**Division of work:** the agent investigates, implements and reviews evidence; GitHub runs repeatable tests and preserves state; the owner sets priorities and provides real-device verification when necessary. Do not add new controllers or instrumentation unless a demonstrated gap requires them.
+
 ## Running it
 
 1. Go to [Actions](https://github.com/wenli767/IpaEngine/actions), select **IPAEngine ARM64 preserved v0.3 test**, then **Run workflow** on `work/free-arm64-game-staging`. Normal documentation commits on `main` do not launch this test.
