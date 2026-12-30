@@ -10,8 +10,7 @@ TREE=$(cd "$1" && { pwd -W 2>/dev/null || pwd; })
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 (cd "$1" && bash scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools)
 (cd "$1/work/src/metal2vulkan" &&
- patch --batch --forward --fuzz=0 -p1 <
- "$ROOT/tools/overlay/patches/ipa-v0322-m2v-xr.patch")
+ patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/ipa-v0322-m2v-xr.patch")
 MSYS_NO_PATHCONV=1 docker run --rm -v "$TREE:/work" -w /work ipa-apk-builder sh -eu -c '
 N=/opt/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
 R=work/src/reims-vgpu
