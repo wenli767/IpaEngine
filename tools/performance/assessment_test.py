@@ -175,7 +175,7 @@ class AssessmentTest(unittest.TestCase):
         for version in ("0.3.23", "0.3.24"):
             good = (v20.replace("- iDroid: 0.3.20", "- iDroid: " + version)
                        .replace("Build: 0.3.20;", "Build: " + version + ";")
-                       .replace("Source revision:", "App version: " + version + "\\nSource revision:"))
+                       .replace("Source revision:", "App version: " + version + "\nSource revision:"))
             result = assess_session(session, good)
             self.assertTrue(result["recorder"]["source"]["boot_join_verified"], version)
             self.assertEqual(result["domains"]["loading"]["loading_attempts"][0]["load_to_playable_s"], 0.4)
@@ -183,15 +183,15 @@ class AssessmentTest(unittest.TestCase):
             self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 1)
             self.assertIn("verified", human_assessment(result))
             for bad in (
-                good.replace("App version: " + version + "\\n", ""),
+                good.replace("App version: " + version + "\n", ""),
                 good.replace("App version: " + version, "App version: 0.3.21"),
                 good.replace("Source revision: " + "a"*40, "Source revision: bogus"),
                 good.replace("Recorder boot: 99", "Recorder boot: 100"),
                 good.replace("Recorder applied: true", "Recorder applied: false"),
                 good.replace("4dd8a9ade0fcb81839612122e55c1730877cf5cc", "b"*40),
-                good + "\\nApp version: " + version,
-                good + "\\nSource revision: " + "a"*40,
-                good + "\\nRecorder applied: true",
+                good + "\nApp version: " + version,
+                good + "\nSource revision: " + "a"*40,
+                good + "\nRecorder applied: true",
                 good.replace("Build: " + version, "Build: 0.3.99"),
             ):
                 invalid = assess_session(session, bad)
