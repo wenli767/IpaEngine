@@ -1,5 +1,13 @@
 # IPAEngine 0.14 Lab — independent APK line
 
+## v0.14.2 Lab — Frenzy root-cause plan (2026-12-30)
+
+**Planned, not implemented:** [v0.14.2 root-cause development plan](docs/v0.14.2-frenzy-root-cause-plan.md) (committed and read back). The real S20 v0.14.1 result remains **FAILED**: early AppProduction SIGSEGV with no faulting PC/address despite the existing recorder; [evidence](docs/v0.14.1-s20-crash-result.md). Current published Lab remains versionCode **141161**, source **9e63538**. No new APK, source fix or CI build.
+
+**One next action:** When implementation is authorized, first trace the child SIGSEGV handler/crash-report lifecycle and audit the actual v0.14.1 merged process/loader/signal/lazy source against pristine iDroid v0.14 and official IPAEngine v0.3.0. Correct a **proven** incompatibility; if source evidence is insufficient, add only a validated bounded signal/PC/fault incident path to the **existing** Share Logs and verify it survives a deliberate child crash. Then build **one** install-safe v0.14.2 Lab test APK when the code/evidence gates are met. Preserve the current S20 iOS root and other IPAEngine app.
+
+---
+
 ## v0.14.1 Galaxy S20 result — startup crash persists (2026-12-30)
 
 **Real device result: FAILED.** Owner installed the published `0.14.1-test.9e63538` on Galaxy S20 (SM-G981U1, Android 13). [Sanitized log/source analysis](docs/v0.14.1-s20-crash-result.md) is committed and read back. `ipa-board` records **11 confirmed AppProduction host SIGSEGV crashes** across two rounds of attempts on this boot and six in a previous boot; app scene never reached content state 2. The recorder correctly identifies guest app execs but **does not include fault PC/address/registers/backtrace**. GPU starts after system-Vulkan fallback; firmware prefetch reports no failures. **Root cause remains unproven; do not claim the clean port fixes Frenzy.** No app/root reset or source fix was performed during this log review.
