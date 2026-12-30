@@ -1,5 +1,5 @@
 # Android /data is preserved between disposable ARM64 Actions runners.
-# Preserve true firmware sparse extents; one-shot GPU trial now applies to restored test sessions.
+# Preserve only true firmware sparse extents; repair prior checkpoint damage to guest binaries.
 # Already-mapped Settings/menu screens are skipped unless the user explicitly requests a fresh catalogue.
 # One explicitly authorized initialization only; never reinstall on cache misses.
 name: IPAEngine ARM64 preserved v0.3 test
@@ -105,7 +105,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_UI_CATALOG: ${{ inputs.capture_ui_catalog || 'false' }}
-          IPAENGINE_GPU_TRIAL: "true" # one-shot source-supported SwiftShader probe; no APK changes
         run: bash tools/ci/ipaengine-native-arm64-game.sh
 
       # Review evidence as soon as the game test exits, without waiting for
@@ -118,7 +117,6 @@ jobs:
           path: |
             native-arm64-results/capabilities.txt
             native-arm64-results/cache-guest-file-repair.txt
-            native-arm64-results/gpu-trial-diagnostic.txt
             native-arm64-results/restored-ios-validation.txt
             native-arm64-results/guest-launch-boundary.txt
             native-arm64-results/guest-after-game-launch.txt
