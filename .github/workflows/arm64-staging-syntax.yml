@@ -1,5 +1,6 @@
-# Isolated zero-cost native ARM64 touch/installer diagnosis. Not a release.
-name: IPAEngine ARM64 in-app iOS touch probe
+# Single zero-cost native ARM64 Android -> IPAEngine 0.3.22 -> iOS -> public game.
+# No paid devices, no separate x86 emulator, no new APK build or release.
+name: IPAEngine Native ARM64 iOS and Game Test
 
 on:
   push:
@@ -11,28 +12,38 @@ permissions:
   actions: read
 
 concurrency:
-  group: free-ipaengine-arm64-touch-probe
+  group: free-ipaengine-arm64-game
   cancel-in-progress: true
 
 jobs:
-  touch-probe:
+  ios-game:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate current and full game test scripts
+      - name: Checkout isolated testing source
+        uses: actions/checkout@v4
+      - name: Validate all shell and screenshot scripts
         run: |
-          bash -n tools/ci/native-arm64-touch-probe.sh
           bash -n tools/ci/ipaengine-native-arm64-game.sh
-      - name: Diagnose iOS download button on native ARM64 Android
+          bash -n tools/ci/native-arm64-touch-probe.sh
+          node --check tools/ci/live-checkpoint.cjs
+      - name: Install in-run screenshot uploader
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare bounded checkpoint uploads
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ipaengine-checkpoint-client" --no-audit --no-fund --silent '@actions/artifact@6.3.1'
+          echo "IPA_ARTIFACT_CLIENT_DIR=$RUNNER_TEMP/ipaengine-checkpoint-client" >> "$GITHUB_ENV"
+      - name: Run native ARM64 IPAEngine, in-app iOS and offline game
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/native-arm64-touch-probe.sh
-      - name: Upload UI screenshots, input and service evidence
+        run: bash tools/ci/ipaengine-native-arm64-game.sh
+      - name: Preserve complete setup, game, screenshot and diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ipaengine-arm64-ios-touch-probe
+          name: ipaengine-native-arm64-game-evidence
           path: native-arm64-results/
           retention-days: 7
           if-no-files-found: warn
