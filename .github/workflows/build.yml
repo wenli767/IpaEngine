@@ -198,7 +198,7 @@ jobs:
             SHA=$(sha256sum "dist/$NAME.apk" | awk '{print $1}')
             # Installed v0.3.19's parser requires exactly one provenance line.
             sed -i '/^IPAEngine-Release:/d' dist/notes.md
-            printf 'IPAEngine-Release: versionCode=103242 asset=IpaEngine-v0.3.20.apk sha256=%s\\n' "$SHA" >> dist/notes.md
+            printf 'IPAEngine-Release: versionCode=103242 asset=IpaEngine-v0.3.20.apk sha256=%s\n' "$SHA" >> dist/notes.md
           fi
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
