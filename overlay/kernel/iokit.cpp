@@ -55,6 +55,7 @@
 #include "scaler.h"
 #include "shm.h"
 #include "signals.h"
+#include "ipa_perf_guest.h"
 #include "trap.h"
 #include "vm.h"
 #include "wifi.h"
@@ -2406,7 +2407,22 @@ struct Swap {
   uint64_t requested = 0;  // the presentation time it asks for, a mach continuous time (0: none)
   bool blank = false;      // no swap: the panel is turned off, and shows no surface
   bool held = false;       // extra queue reference if no layer holds the eventless swap's surface
+  uint64_t diagnostic_key = 0;  // one sampled swap's generation, no picture data
 };
+
+// Trace one in four swaps, retaining one key across the asynchronous worker.
+void diagnostic_swap(const Swap& s, uint32_t stage, uint64_t detail = 0) {
+  if (s.diagnostic_key && performance::ring)
+    ipa_perf_mark(performance::ring, IPA_GUEST, 131, performance::process,
+                  s.diagnostic_key, (uint64_t(stage) << 32) | s.id, detail);
+}
+void diagnostic_swap_span(const Swap& s, uint32_t stage, uint64_t started,
+                          uint64_t stopped, uint64_t detail = 0) {
+  if (s.diagnostic_key && performance::ring && stopped >= started)
+    ipa_perf_write(performance::ring, IPA_GUEST, 132, started, stopped,
+                   performance::process, s.diagnostic_key,
+                   (uint64_t(stage) << 32) | s.id, detail);
+}
 // How long a swap waits for its picture before it is shown as it is.
 constexpr uint32_t kSwapWaitMs = 1000;
 
@@ -2461,14 +2477,19 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   using Result = gpulink::SwapResult;
   const bool changed = surface_id != g_front.id;
   hostlink::Picture picture{};
+  const uint64_t picture_start = swap && swap->diagnostic_key ? ipa_perf_now() : 0;
   const bool valid = surface_id && (!changed || prepare_picture(swap_id, surface_id, &picture));
+  if (picture_start) diagnostic_swap_span(*swap, 14, picture_start, ipa_perf_now(), valid ? 1 : 0);
   const uint64_t period_ns = hostlink::g_refresh_hz > 0 ? 1000000000ull / hostlink::g_refresh_hz : 0;
   Result result = Result::Separate;
   if (swap && valid && combine && swap->waits.size() == 1 && swap->signals.size() == 1) {
     const auto& w = swap->waits.front();
     const auto& s = swap->signals.front();
+    const uint64_t combined_start = swap->diagnostic_key ? ipa_perf_now() : 0;
     result = gpu::swap_surface(surface_id, swap->queued_ns, period_ns, w.name, w.value, kSwapWaitMs, s.name, s.value,
                                swap_id, not_before_ns);
+    if (combined_start) diagnostic_swap_span(*swap, 11, combined_start, ipa_perf_now(),
+                                              static_cast<uint64_t>(result));
     if (result == Result::Unconfirmed) {
       // The source may be writable again, even if it has the same id as the
       // previous front. Retire both holds without publishing or scanning it.
@@ -2500,8 +2521,12 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
     }
   }
   if (swap && result == Result::Separate) {
-    for (const SwapEvent& e : swap->waits)
-      if (!gpu::event_wait(e.name, e.value, kSwapWaitMs)) wait_failed(swap_id, e);
+    for (const SwapEvent& e : swap->waits) {
+      const uint64_t wait_start = swap->diagnostic_key ? ipa_perf_now() : 0;
+      const bool ready = gpu::event_wait(e.name, e.value, kSwapWaitMs);
+      if (wait_start) diagnostic_swap_span(*swap, 12, wait_start, ipa_perf_now(), ready ? 1 : 0);
+      if (!ready) wait_failed(swap_id, e);
+    }
   }
   if (!valid) return false;
   if (changed) {
@@ -2517,8 +2542,12 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   hostlink::set_scanout(front_lock, front_unlock);
   bool copied = result == Result::Copied || result == Result::Released;
   bool on_host = copied || result == Result::Held;
-  if (swap && (result == Result::Separate || result == Result::WaitFailed))
+  if (swap && (result == Result::Separate || result == Result::WaitFailed)) {
+    const uint64_t present_start = swap->diagnostic_key ? ipa_perf_now() : 0;
     on_host = gpu::present_surface(surface_id, &copied, swap->queued_ns, period_ns, swap_id, not_before_ns);
+    if (present_start) diagnostic_swap_span(*swap, 13, present_start, ipa_perf_now(),
+                                            (uint64_t(on_host) << 32) | copied);
+  }
   // A picture the panel link carries (one the CPU made: the host holds no texture of it) is
   // shown only where the host's display lets go of the GPU picture it showed before.
   if (!swap && g_front_on_host.load()) gpu::present_surface(0);
@@ -2527,6 +2556,7 @@ bool present(uint32_t swap_id, uint32_t surface_id, Swap* swap = nullptr, bool c
   // The host's screen tells of its swaps itself (carry_frame_info); of any other nothing does,
   // nor of those an older host shows.
   if (!on_host || frame_info_untold()) frame_info_tell(swap_id, 0, 0);
+  if (swap) diagnostic_swap(*swap, 18, (uint64_t(on_host) << 32) | copied);
   return copied;
 }
 
@@ -2704,6 +2734,8 @@ void* show_swaps(void*) {
       swap = std::move(g_swaps.front());
       g_swaps.pop_front();
     }
+    diagnostic_swap(swap, 4, swap.queued_ns ? ipa_perf_now() - swap.queued_ns : 0);
+    const uint64_t diagnostic_work_start = swap.diagnostic_key ? ipa_perf_now() : 0;
     if (swap.blank) {
       // The GPU's host shows the surface no longer, so the compositor may let go of it
       // and any pending release signals from the previous swap can fire immediately.
@@ -2731,8 +2763,12 @@ void* show_swaps(void*) {
       kept = pace.later();
     }
     if (composed) {
-      for (const SwapEvent& e : swap.waits)
-        if (!gpu::event_wait(e.name, e.value, kSwapWaitMs)) wait_failed(swap.id, e);
+      for (const SwapEvent& e : swap.waits) {
+        const uint64_t started = swap.diagnostic_key ? ipa_perf_now() : 0;
+        const bool ready = gpu::event_wait(e.name, e.value, kSwapWaitMs);
+        if (started) diagnostic_swap_span(swap, 7, started, ipa_perf_now(), ready ? 1 : 0);
+        if (!ready) wait_failed(swap.id, e);
+      }
       // A swap put together here is a copy as well, made before it is shown: the swap before's
       // surfaces are off the glass as the copy starts. (The compositor's next frame, which the
       // copy's reading of a surface the GPU draws waits for, may wait for them.)
@@ -2746,6 +2782,9 @@ void* show_swaps(void*) {
       // A previous surface still on the glass must be released first.
       copied = present(swap.id, swap.surface, &swap, shown.empty() && g_front_on_host.load(), not_before_ns);
     }
+    if (diagnostic_work_start)
+      diagnostic_swap_span(swap, 5, diagnostic_work_start, ipa_perf_now(), copied ? 1 : 0);
+    diagnostic_swap(swap, 6, copied ? 1 : 0);
     if (copied) timeline::swap();
     if (asked_ns && copied) {
       const uint64_t replied_ns = frames_now_ns();
@@ -2824,6 +2863,7 @@ uint64_t swap_event_name(uint32_t port) {
 }
 
 void swap_end(Swap swap) {
+  diagnostic_swap(swap, 2, swap.waits.size());
   frame_info_asked(swap.id, swap.requested);
   std::unique_lock<std::mutex> hold(g_swaps_lock);
   if (g_swaps_pid != getpid()) {
@@ -2835,6 +2875,7 @@ void swap_end(Swap swap) {
     if (swap.waits.empty() && swap.signals.empty() && (!gpu::present() || gpu::kept_from_here())) {
       hold.unlock();
       if (uint32_t shown = g_composer.shown(swap)) present(swap.id, shown);
+      diagnostic_swap(swap, 8, 1);  // synchronous fallback, not queued
       return;
     }
     g_swaps.clear();
@@ -2843,6 +2884,7 @@ void swap_end(Swap swap) {
       logf("ikernel: no thread for the display's swaps (errno %d)", errno);
       hold.unlock();
       if (uint32_t shown = g_composer.shown(swap)) present(swap.id, shown);
+      diagnostic_swap(swap, 8, 1);  // synchronous fallback, not queued
       return;
     }
     pthread_detach(thread);
@@ -2878,9 +2920,11 @@ void swap_end(Swap swap) {
       g_swaps.pop_back();
     }
   }
+  diagnostic_swap(swap, 3, g_swaps.size());
   g_swaps.push_back(std::move(swap));
   hold.unlock();
   g_swaps_changed.notify_all();
+  for (const Swap& displaced : dropped) diagnostic_swap(displaced, 9, 1);
   release_swaps(dropped);
 }
 
@@ -5658,6 +5702,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           const bool cursor_only = active_mask == kCursorLayer;
           Swap swap;
           swap.id = ids[0];
+          if (performance::ring && (swap.id & 3u) == 0)
+            swap.diagnostic_key = ipa_perf_producer(performance::ring);
+          diagnostic_swap(swap, 1);
           swap.requested = delta ? 0 : stamps[0];
           for (int l = 1; !cursor_only && l <= 4 && !swap.surface; ++l) {
             if (!ids[l]) continue;
