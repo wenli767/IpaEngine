@@ -1,0 +1,244 @@
+# Owner-authorized diagnostic v0.3.24 APK and testing prerelease.
+# Build/publish only after source, signer, package, version and asset checksum gates.
+# NO real-device testing, firmware write, or runtime repair is claimed.
+name: v0.3.24 Signed Diagnostic Test APK
+
+on:
+  push:
+    branches: [work/v0.3.24-implementation]
+    paths:
+      - '.github/workflows/v0.3.24-apk.yml'
+      - 'overlay/**'
+      - 'overlay.lock'
+      - 'tools/overlay/**'
+      - 'tools/performance/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v0324-signed-apk
+  cancel-in-progress: true
+
+env:
+  IDROID_TAG: v0.11.0
+  IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
+  APP_ID: dev.wenli767.ipaengine.experimental
+  VERSION_NAME: '0.3.24'
+  VERSION_CODE: '103282'
+  BASE_SOURCE_SHA: 4c36104648452b00edc3b42e10628b902fe8c6fd
+  RELEASE_TAG: ipaengine-v0.3.24-s20-test.1
+  EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Require reviewed diagnostic-only source diff and pinned iDroid
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || { echo "::error::Existing testing signing bundle is unavailable; no substitute allowed"; exit 1; }
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          git merge-base --is-ancestor "$BASE_SOURCE_SHA" HEAD
+          changes="$(git diff --name-only "$BASE_SOURCE_SHA" HEAD -- overlay overlay.lock tools/overlay tools/performance)"
+          while IFS= read -r changed; do
+            [ -n "$changed" ] || continue
+            case "$changed" in
+              overlay/tools/fwprep/objc_inspect.go|overlay/tools/fwprep/objc_inspect_test.go|tools/performance/assessment.py|tools/performance/assessment_test.py) ;;
+              *) echo "::error::Unreviewed production change: $changed"; exit 1 ;;
+            esac
+          done <<< "$changes"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sh tools/overlay/check.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Source regressions from production overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/overlay/stage.sh
+          (cd out/tree/tools/fwprep && ./with-apfs.sh vet ./... && ./with-apfs.sh test -skip Sileo ./...)
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
+          tmp=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -Iout/tree/kernel tools/performance/cache-map-test.cpp -o "$tmp/cache-map"
+          "$tmp/cache-map"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$tmp/jit-pauth"
+          "$tmp/jit-pauth"
+
+  build:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Require same reviewed source and persistent signing key
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASE_SOURCE_SHA" HEAD
+          changes="$(git diff --name-only "$BASE_SOURCE_SHA" HEAD -- overlay overlay.lock tools/overlay tools/performance)"
+          while IFS= read -r changed; do
+            [ -n "$changed" ] || continue
+            case "$changed" in
+              overlay/tools/fwprep/objc_inspect.go|overlay/tools/fwprep/objc_inspect_test.go|tools/performance/assessment.py|tools/performance/assessment_test.py) ;;
+              *) echo "::error::Unreviewed production change: $changed"; exit 1 ;;
+            esac
+          done <<< "$changes"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || { echo "::error::Persistent test signing key missing"; exit 1; }
+      - name: Obtain checksum-pinned iDroid v0.11 prebuilt assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream/idroid rev-parse HEAD)" = "$(git -C upstream/idroid rev-parse "$IDROID_TAG^{commit}")"
+          apk="$RUNNER_TEMP/iDroid-$IDROID_TAG.apk"
+          curl -fsSL --retry 3 -o "$apk" "https://github.com/tiann/iDroid/releases/download/$IDROID_TAG/iDroid-$IDROID_TAG.apk"
+          echo "$IDROID_SHA256  $apk" | sha256sum -c -
+          sh tools/overlay/prebuilt.sh "$apk"
+      - name: Prepare official pinned Android build image
+        run: docker build -q -t ipa-apk-builder tools/apk-builder
+      - name: Build and sign IpaEngine 0.3.24 with persistent experimental key
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+          export SIGN_KEY_PASS="$SIGN_KS_PASS"
+          export SIGN_ALIAS=ipaexperimental
+          export SIGN_KS="$RUNNER_TEMP/ipaexperimental-signing.p12"
+          trap 'rm -f "$SIGN_KS"' EXIT
+          (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
+          test -s "$SIGN_KS"
+          keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+          sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then
+            echo "::error::A required build component was missing"
+            exit 1
+          fi
+          test -s out/ipa-engine.apk
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -F ">$GITHUB_SHA<" out/tree/app/res/values/ipa-source-revision.xml
+      - name: Verify APK signer, package, version and standalone artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" verify --print-certs /o/ipa-engine.apk
+            "$BT/aapt2" dump badging /o/ipa-engine.apk | head -1
+          ' > "$RUNNER_TEMP/apk-info.txt"
+          cat "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
+          mkdir -p dist
+          cp out/ipa-engine.apk dist/IpaEngine-v0.3.24.apk
+          sha256sum dist/IpaEngine-v0.3.24.apk > dist/IpaEngine-v0.3.24.sha256
+          {
+            printf 'Git source SHA: %s\n' "$GITHUB_SHA"
+            printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
+            printf 'Package: %s\n' "$APP_ID"
+            printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
+            printf 'Diagnostic only: no demonstrated S20 runtime repair or root modification.\n'
+          } > dist/build-metadata.txt
+          cat dist/IpaEngine-v0.3.24.sha256
+          test -s dist/build-metadata.txt
+          test -s dist/IpaEngine-v0.3.24.apk
+      - name: Upload strictly verified APK and metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: IpaEngine-v0.3.24
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-testing-prerelease:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - name: Download only APK verified by signed build job
+        uses: actions/download-artifact@v7
+        with:
+          name: IpaEngine-v0.3.24
+          path: dist
+      - name: Verify artifact integrity, source, and immutable prerelease target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "work/v0.3.24-evidence-closure-plan"
+          test "$GITHUB_EVENT_NAME" = "push"
+          test -s dist/IpaEngine-v0.3.24.apk
+          test -s dist/IpaEngine-v0.3.24.sha256
+          test -s dist/build-metadata.txt
+          (cd dist && sha256sum -c IpaEngine-v0.3.24.sha256)
+          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
+          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
+          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
+          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
+          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Testing release tag already exists; never silently overwrite an APK"
+            exit 1
+          fi
+      - name: Publish direct APK download as explicitly authorized testing prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            dist/IpaEngine-v0.3.24.apk \
+            dist/IpaEngine-v0.3.24.sha256 \
+            dist/build-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine v0.3.24 - S20 diagnostic testing" \
+            --prerelease \
+            --latest=false \
+            --notes "Experimental, in-place update over v0.3.23. Same package, signer and pinned iDroid v0.11. Corrects read-only installed-libobjc guard inspection and offline causal assessment. Does NOT fix WebKit crashes, gameplay, load times or audio glitches. No firmware reset or reinstall required."
+      - name: Verify actual public prerelease asset and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .tag_name == $tag and .prerelease == true and .draft == false and
+            .target_commitish == $sha and
+            ([.assets[].name] | index("IpaEngine-v0.3.24.apk") != null) and
+            ([.assets[].name] | index("IpaEngine-v0.3.24.sha256") != null) and
+            ([.assets[].name] | index("build-metadata.txt") != null)
+          ' > /dev/null
+          mkdir -p fetched
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "IpaEngine-v0.3.24.apk" --dir fetched
+          cmp fetched/IpaEngine-v0.3.24.apk dist/IpaEngine-v0.3.24.apk
+          sha256sum fetched/IpaEngine-v0.3.24.apk
+          echo "Verified direct URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.24.apk"
