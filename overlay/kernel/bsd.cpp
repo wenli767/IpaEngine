@@ -76,6 +76,7 @@
 #include "threads.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "jit_pauth.h"
 #include "kevent.h"
 #include "proc.h"
 #include "trap.h"
@@ -1238,6 +1239,7 @@ Sys do_mmap(const uint64_t* a) {
     if (!(flags & d::MAP_FIXED_)) vm::release(addr, len);
     return Sys::fail(d::err(e));
   }
+  isa_compat::jit_mapping_replaced(addr, len);
   if (code) {
     if (meta.is_reg && meta.size > off) {
       uint64_t in_file = static_cast<uint64_t>(meta.size - off);
@@ -1276,6 +1278,9 @@ Sys do_mmap(const uint64_t* a) {
   }
   if (flags & d::MAP_FIXED_) vm::mark(addr, len, true);
   memobj::bump_maps_gen(addr, addr + len);
+  // The guest receives an anywhere mapping only after this registration.
+  if (anon && (flags & d::MAP_JIT_) && !(flags & d::MAP_FIXED_))
+    isa_compat::note_jit(addr, len, prot);
   ILOG(kVm, "mmap %#llx+%#llx prot %d flags %#x fd %d off %#llx", (unsigned long long)addr,
        (unsigned long long)len, prot, flags, fd, (unsigned long long)off);
   return Sys::ok(addr);
@@ -3369,9 +3374,26 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       uint64_t addr = a[0], len = 0;
       if (!vm::mprotect_range(addr, a[1], &len)) return Sys::fail(d::EINVAL_);
       int prot = linux_prot(a[2]);
+      if (!isa_compat::jit_current_allowed(addr, len, prot))
+        return Sys::fail(d::EACCES_);
+      if (isa_compat::jit_ceiling_overlaps(addr, len)) {
+        isa_compat::JitProtectChange jit_change(addr, len, prot);
+        const int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+        Sys r = host(result);
+        if (result == 0) {
+          memobj::on_protect(addr, len, prot);
+          lazy::after_protect(addr, len, prot);
+          memobj::bump_maps_gen(addr, addr + len);
+          jit_change.succeeded = true;
+        }
+        return r;
+      }
       if (prot & PROT_WRITE) vm::note_ro_cache_write(addr, len);
+      isa_compat::JitProtectChange jit_change(addr, len, prot);
       memobj::on_protect(addr, len, prot);
-      Sys r = host(mprotect(reinterpret_cast<void*>(addr), len, prot));
+      int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+      Sys r = host(result);
+      jit_change.succeeded = result == 0;
       lazy::after_protect(addr, len, prot);
       memobj::bump_maps_gen();
       return r;
