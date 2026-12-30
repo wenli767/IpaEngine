@@ -1,6 +1,7 @@
 # Owner-requested v0.3.27: build v0.13 XR renderer with pinned v0.14 partial memory-map fix.
 # Includes direct Downloads log saving without changing firmware, Turnip or GPU guest bundle.
 # Build only after source, signer, package, version and asset checksum gates.
+# CI self-trigger: scoped v0.3.27 partial-map workflow file.
 # User has specifically requested delivery of an APK; publish verified testing prerelease only.
 name: v0.3.27 XR Blend Partial IOSurface Map Fix Test APK
 
