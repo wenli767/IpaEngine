@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
 #include "signals.h"
 
 #include <asm/sigcontext.h>
@@ -1058,6 +1059,7 @@ ThreadHost* thread_prepare() {
   asm volatile("mrs %0, tpidr_el0" : "=r"(tpidr));
   th->host_tpidr = tpidr;
   th->host_tid = static_cast<int32_t>(gettid());
+  performance::register_thread();
   th->suspend_count = 0;
   th->terminating = 0;
   th->pthread_made = 0;
