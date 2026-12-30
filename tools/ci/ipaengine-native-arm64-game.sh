@@ -8,7 +8,7 @@ mkdir -p "$RESULTS"
 OUTPUT="$RESULTS/capabilities.txt"
 STATUS="unsupported"
 REASONS=()
-MIN_FREE_BYTES=50000000000
+MIN_FREE_BYTES=3000000000
 VERSION="0.3.22"
 SOURCE="fa9d56aec5533b2b2570dce4b92394f404a41a41"
 GAME="Highway Afterglow (unsigned, no account)"
@@ -42,10 +42,10 @@ if [ "$BINDER_KERNEL" != "present" ] && [ "$BINDER_DEVICES" = "none" ]; then
   REASONS+=("Host kernel lacks Android Binder IPC: an ARM64 Android container cannot boot")
 fi
 if [ "$FREE_BYTES" -lt "$MIN_FREE_BYTES" ]; then
-  REASONS+=("Free disk $FREE_BYTES bytes is below 50 GB needed for in-app iOS firmware setup")
+  REASONS+=("Free disk $FREE_BYTES bytes is below IPAEngine's 3 GB lazy in-app iOS installer requirement")
 fi
-if [ "$RAM_KIB" -lt $((8 * 1024 * 1024)) ]; then
-  REASONS+=("RAM below the recommended 8 GiB for iOS")
+if [ "$RAM_KIB" -lt $((3 * 1024 * 1024)) ]; then
+  REASONS+=("RAM below IPAEngine's 3 GiB setup warning threshold")
 fi
 
 {
@@ -76,11 +76,114 @@ if [ "${#REASONS[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# This exact environment has never reached Android Binder + storage readiness.
-# Do not silently fall back to upstream 0.14, x86 Android, a Linux-only
-# iDroid Docker image, or an unverified IPA. A proper Android/0.3.22 game
-# stage must be implemented and independently validated before it may run.
-printf 'result=PREREQUISITES_AVAILABLE_BUT_GAME_STAGE_UNIMPLEMENTED\n' >> "$OUTPUT"
-echo 'Prerequisites available, but no verified native ARM64 Android IPAEngine game harness exists.' \
-  | tee -a "$OUTPUT" "${GITHUB_STEP_SUMMARY:-/dev/null}"
+# A native ARM64 Android container does not require KVM; it requires Binder.
+# If the host has Binder, run Android 13 and use the exact tested v0.3.22 APK.
+STATUS="android-container-starting"
+echo "host_android_binder=present" >> "$OUTPUT"
+sudo apt-get update -qq > "$RESULTS/apt.txt" 2>&1
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq adb >> "$RESULTS/apt.txt" 2>&1
+docker pull --platform linux/arm64 redroid/redroid:13.0.0_64only-latest > "$RESULTS/redroid-pull.txt"
+docker run -d --rm --privileged --platform linux/arm64 \
+  --name ipaengine-free-arm64 \
+  -v "$RUNNER_TEMP/redroid-data:/data" \
+  -p 127.0.0.1:5555:5555 \
+  redroid/redroid:13.0.0_64only-latest \
+  androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 \
+  > "$RESULTS/redroid-id.txt"
+for i in $(seq 1 80); do
+  adb connect 127.0.0.1:5555 >> "$RESULTS/adb-connect.txt" 2>&1 || true
+  if [ "$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+    break
+  fi
+  sleep 5
+done
+if [ "$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; then
+  docker logs --tail 150 ipaengine-free-arm64 > "$RESULTS/redroid-log.txt" 2>&1 || true
+  echo "result=BLOCKED_ANDROID_BOOT" >> "$OUTPUT"
+  exit 1
+fi
+ADB="adb -s 127.0.0.1:5555"
+$ADB shell getprop ro.product.cpu.abilist > "$RESULTS/android-abi.txt"
+grep -q arm64 "$RESULTS/android-abi.txt" || { echo "result=BLOCKED_NOT_ARM64_ANDROID" >> "$OUTPUT"; exit 1; }
+
+# Reuse exact existing signed v0.3.22; no build, signing credentials or releases.
+mkdir -p "$RUNNER_TEMP/ipaengine-apk"
+gh run download 52693817433 --repo "$GITHUB_REPOSITORY" --name IpaEngine-v0.3.22 --dir "$RUNNER_TEMP/ipaengine-apk" \
+  > "$RESULTS/apk-download.txt"
+python3 - "$RUNNER_TEMP/ipaengine-apk" <<'PY'
+import pathlib,hashlib,re,sys
+folder=pathlib.Path(sys.argv[1])
+notes=(folder/"notes.md").read_text()
+apk=folder/"IpaEngine-v0.3.22.apk"
+m=re.search(r"(?m)^IPAEngine-Release: versionCode=103262 asset=IpaEngine-v0\.3\.22\.apk sha256=([0-9a-f]{64})$",notes)
+if not m or hashlib.file_digest(apk.open("rb"),"sha256").hexdigest()!=m.group(1):
+    raise SystemExit("v0.3.22 signed APK checksum verification failed")
+PY
+if ! $ADB install -r "$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.22.apk" > "$RESULTS/apk-install.txt" 2>&1; then
+  echo "result=BLOCKED_APK_INSTALL" >> "$OUTPUT"
+  exit 1
+fi
+$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.IpaSetupActivity \
+  > "$RESULTS/ipaengine-launch.txt" 2>&1 || true
+sleep 8
+$ADB shell screencap -p /sdcard/ipaengine-setup.png >/dev/null 2>&1 || true
+$ADB pull /sdcard/ipaengine-setup.png "$RESULTS/ipaengine-setup.png" >/dev/null 2>&1 || true
+$ADB shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+$ADB pull /sdcard/window.xml "$RESULTS/ipaengine-setup.xml" >/dev/null 2>&1 || true
+
+# Start iOS only via the visible IPAEngine setup button; no fake success or
+# bypass of missing CPU features, missing firmware assets, or blocked UI.
+coords="$(python3 - "$RESULTS/ipaengine-setup.xml" <<'PY'
+import pathlib,sys,re,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1])
+if p.exists():
+    root=ET.parse(p).getroot()
+    for n in root.iter('node'):
+        text=(n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()
+        if 'download' in text and 'ios' in text and n.attrib.get('enabled')=='true':
+            nums=re.findall(r'\d+',n.attrib.get('bounds',''))
+            if len(nums)==4:
+                x1,y1,x2,y2=map(int,nums)
+                print((x1+x2)//2,(y1+y2)//2)
+                break
+PY
+)"
+if [ -z "$coords" ]; then
+  echo "result=BLOCKED_IPAENGINE_IOS_SETUP_UI" >> "$OUTPUT"
+  exit 1
+fi
+$ADB shell input tap $coords
+echo "ios_download_tapped=true" >> "$OUTPUT"
+# Observe setup rather than assert iOS installation or game launch without proof.
+for i in $(seq 1 150); do
+  sleep 8
+  $ADB shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+  $ADB pull /sdcard/window.xml "$RESULTS/ios-progress.xml" >/dev/null 2>&1 || true
+  if [ -s "$RESULTS/ios-progress.xml" ] &&
+     grep -Eiq 'iOS installed|iOS is installed|iOS ready' "$RESULTS/ios-progress.xml"; then
+    echo "ios_installed=ui-reported" >> "$OUTPUT"
+    break
+  fi
+done
+$ADB logcat -d -t 4000 > "$RESULTS/logcat.txt" 2>&1 || true
+$ADB shell screencap -p /sdcard/ios-result.png >/dev/null 2>&1 || true
+$ADB pull /sdcard/ios-result.png "$RESULTS/ios-result.png" >/dev/null 2>&1 || true
+if ! grep -q 'ios_installed=ui-reported' "$OUTPUT"; then
+  echo "result=BLOCKED_IOS_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
+  exit 1
+fi
+
+# Public, offline solo iOS test game. Verify against publisher's manifest.
+GAME="Highway-Afterglow-WKWebView-latest-unsigned.ipa"
+curl -fsSL --retry 3 -o "$RUNNER_TEMP/$GAME" \
+  "https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
+echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  $RUNNER_TEMP/$GAME" \
+  | sha256sum -c - > "$RESULTS/game-checksum.txt"
+$ADB push "$RUNNER_TEMP/$GAME" "/sdcard/Download/$GAME" > "$RESULTS/game-push.txt"
+$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
+  > "$RESULTS/ipaengine-home.txt" 2>&1 || true
+$ADB shell screencap -p /sdcard/ipaengine-home.png >/dev/null 2>&1 || true
+$ADB pull /sdcard/ipaengine-home.png "$RESULTS/ipaengine-home.png" >/dev/null 2>&1 || true
+echo "result=BLOCKED_GAME_IMPORT_REQUIRES_ANDROID_DOCUMENT_PICKER" >> "$OUTPUT"
+# Do not mark game execution successful without its own actual frame/boot proof.
 exit 1
