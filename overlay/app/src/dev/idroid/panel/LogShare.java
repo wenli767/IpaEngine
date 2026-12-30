@@ -4,13 +4,19 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
@@ -189,6 +195,44 @@ final class LogShare {
         }
         lastArchive = zip;
         return zip;
+    }
+
+    /**
+     * Save a generated ZIP to the user's public Downloads collection, without storage
+     * permissions or a share sheet (Android 10+ scoped storage).
+     * Keep the app-private copy if the MediaStore transaction fails.
+     */
+    static void saveToDownloads(Context c, File zip) throws IOException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+            throw new IOException("Direct Downloads storage needs Android 10 or newer");
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, zip.getName());
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        android.content.ContentResolver resolver = c.getContentResolver();
+        android.net.Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) throw new IOException("Cannot create Downloads ZIP");
+        boolean complete = false;
+        try {
+            try (InputStream in = new FileInputStream(zip);
+                 OutputStream out = resolver.openOutputStream(uri, "w")) {
+                if (out == null) throw new IOException("Cannot open Downloads ZIP for writing");
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(uri, values, null, null) != 1)
+                throw new IOException("Cannot finish Downloads ZIP");
+            complete = true;
+        } finally {
+            if (!complete) {
+                try { resolver.delete(uri, null, null); }
+                catch (RuntimeException ignored) { /* best effort cleanup */ }
+            }
+        }
     }
 
     static void shareSummary(Activity a, String text) {
