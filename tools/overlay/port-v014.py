@@ -178,7 +178,7 @@ if phone.is_file():
     import re
     body = phone.read_text()
     if "saving" in body:
-        adjusted = re.sub(r"\\bsaving\\b", "prefer2x", body)
+        adjusted = re.sub(r"\bsaving\b", "prefer2x", body)
         if adjusted == body or "boolean prefer2x" not in adjusted:
             fail.append("PhoneDisplay.java: unreviewed display-scale ABI")
         else:
