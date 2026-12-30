@@ -60,3 +60,9 @@ kernel/mig.cpp	8ec5fa869f142b0adbd01e479359db5c3e576735
 kernel/hostlink.cpp	dfbf0d37062822945cf381450441667e9f743ead
 kernel/ipc.h	fad2af779ab3ae98e8436aefbb6e7366b079f6a9
 app/src/dev/idroid/panel/HostSocket.java	f651f0cd357b85d6b3033228de74888c777522c3
+gpu/host/gpu-host.cpp	bdc635fbe1e0fd222f29b2a2a7530f782a65c5b7
+kernel/gpu.cpp	08ff20c41cbc7b74d9cffe89566982b5af9fccf4
+kernel/gpu.h	479dfa99282b84a470a253f0865883f028957249
+kernel/gpu_link.h	bd37a1fde44cf2f15f6020f079a640cd348970df
+kernel/iosurface.cpp	635a48fcb2c90e11d721070d5b1d8757c18cc105
+kernel/iosurface.h	965b0311a018d495e90afdcf24a65d365b9f3d0

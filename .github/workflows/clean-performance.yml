@@ -1,10 +1,10 @@
 # Clean official IPAEngine 0.3.0 performance-edition candidate.
 # No tag, GitHub Release, or publication job. Never overwrites the existing IPAEngine/0.14 package.
-name: IPAEngine 0.3 Performance Candidate
+name: IPAEngine 0.3 Performance 2 Candidate
 
 on:
   push:
-    branches: ['work/v0.3.0-performance-clean']
+    branches: ['work/v0.3.0-performance-2']
     paths:
       - '.github/workflows/clean-performance.yml'
       - 'overlay/**'
@@ -22,8 +22,8 @@ concurrency:
 env:
   APP_ID: dev.wenli767.ipaengine.performance
   APP_NAME: IPAEngine Performance
-  VERSION_NAME: 0.3.0-perf.1
-  VERSION_CODE: '103301'
+  VERSION_NAME: 0.3.0-perf.2
+  VERSION_CODE: '103302'
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   TEST_CERT: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
@@ -46,6 +46,8 @@ jobs:
           test -f overlay/app/src/dev/idroid/panel/PerformanceCapture.java
           grep -Fq 'IPA_JIT_PAUTH' overlay/app/src/dev/idroid/panel/Kernel.java
           grep -Fq 'IDROID_DISPLAY_DIRECT=1' overlay/app/src/dev/idroid/panel/Gpu.java
+          grep -Fq 'kSurfacePoll' overlay/kernel/gpu_link.h
+          grep -Fq 'block_worker_' overlay/gpu/host/gpu-host.cpp
       - uses: actions/setup-go@v7
         with:
           go-version: '1.26.0'
@@ -63,6 +65,7 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror tools/performance/jscvt-calc-test.cpp -o "$TEMP_DIR/jscvt-calc"
           "$TEMP_DIR/jscvt-calc"
           python3 tools/performance/jscvt-frame-test.py
+          python3 tools/performance/test_gpu_block_return.py
       - name: fwprep checks
         working-directory: out/tree/tools/fwprep
         run: |
@@ -119,18 +122,18 @@ jobs:
           ' > "$RUNNER_TEMP/apk-meta.txt"
           cat "$RUNNER_TEMP/apk-meta.txt"
           grep -Fq "package: name='dev.wenli767.ipaengine.performance'" "$RUNNER_TEMP/apk-meta.txt"
-          grep -Fq "versionCode='103301'" "$RUNNER_TEMP/apk-meta.txt"
-          grep -Fq "versionName='0.3.0-perf.1'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionCode='103302'" "$RUNNER_TEMP/apk-meta.txt"
+          grep -Fq "versionName='0.3.0-perf.2'" "$RUNNER_TEMP/apk-meta.txt"
           grep -Fq "certificate SHA-256 digest: $TEST_CERT" "$RUNNER_TEMP/apk-meta.txt"
           test -s out/ipa-engine.apk
           mkdir -p dist
-          cp out/ipa-engine.apk dist/IPAEngine-0.3.0-perf.1.apk
+          cp out/ipa-engine.apk dist/IPAEngine-0.3.0-perf.2.apk
           cp "$RUNNER_TEMP/apk-meta.txt" dist/apk-metadata.txt
-          sha256sum dist/IPAEngine-0.3.0-perf.1.apk > dist/apk-sha256.txt
+          sha256sum dist/IPAEngine-0.3.0-perf.2.apk > dist/apk-sha256.txt
           printf 'source=%s\nbase=70960304e824a29070440e5e31af3fe80ae77698\nidroid=4dd8a9ade0fcb81839612122e55c1730877cf5cc\npackage=%s\n' "$GITHUB_SHA" "$APP_ID" > dist/source-manifest.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: IPAEngine-0.3.0-perf.1-${{ github.sha }}
+          name: IPAEngine-0.3.0-perf.2-${{ github.sha }}
           path: dist/
           retention-days: 14
           if-no-files-found: error
