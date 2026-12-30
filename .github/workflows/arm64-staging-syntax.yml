@@ -1,4 +1,5 @@
 # Android /data is preserved between disposable ARM64 Actions runners.
+# Read-only test: capture launch-service logs and sparse-file metadata before changing anything.
 # The harness also inventories Settings/menu screens before its game launch; it never changes preferences during catalogue capture.
 # One explicitly authorized initialization only; never reinstall on cache misses.
 name: IPAEngine ARM64 preserved v0.3 test
