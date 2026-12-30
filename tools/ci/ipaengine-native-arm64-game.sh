@@ -123,9 +123,7 @@ if ! $ADB install -r "$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.22.apk" > "$RESU
   echo "result=BLOCKED_APK_INSTALL" >> "$OUTPUT"
   exit 1
 fi
-# Android 13 requires first-run notification permission. Grant it through
-# the system test shell before HomeActivity requests it, just as automated
-# device test harnesses grant runtime permissions.
+# Avoid Android 13's notification permission dialog covering Import IPA.
 $ADB shell pm grant dev.wenli767.ipaengine.experimental android.permission.POST_NOTIFICATIONS \
   > "$RESULTS/notification-permission.txt" 2>&1 || true
 # HomeActivity is the exported launcher; IPAEngine redirects to private setup.
@@ -339,89 +337,8 @@ $ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.Home
   > "$RESULTS/ipaengine-home.txt" 2>&1 || true
 sleep 5
 ui_capture before-import
-# AOSP may still show the first-run notification prompt. It is a system
-# permission gate covering IPAEngine's Import IPA button, not a game failure.
-if ui_tap "$RESULTS/before-import.xml" '^(ALLOW|Allow)
-  echo "result=BLOCKED_IMPORT_BUTTON_UNAVAILABLE" >> "$OUTPUT"
-  exit 1
-fi
-sleep 4
-ui_capture picker-initial
-
-# Android DocumentsUI may open in Recent, Downloads or its navigation drawer.
-if ! ui_tap "$RESULTS/picker-initial.xml" 'Highway-Afterglow.*\.ipa'; then
-  if ui_tap "$RESULTS/picker-initial.xml" '^Downloads?$'; then
-    sleep 3
-    ui_capture picker-downloads
-  else
-    # Look for the document picker navigation button.
-    if ui_tap "$RESULTS/picker-initial.xml" 'Show roots|Navigate up|Open navigation drawer|Menu'; then
-      sleep 2
-      ui_capture picker-roots
-      if ui_tap "$RESULTS/picker-roots.xml" '^Downloads?$'; then
-        sleep 3
-        ui_capture picker-downloads
-      fi
-    fi
-  fi
-  if ! ui_tap "$RESULTS/picker-downloads.xml" 'Highway-Afterglow.*\.ipa' 2>/dev/null; then
-    ui_capture picker-unresolved
-    echo "result=BLOCKED_GAME_NOT_VISIBLE_IN_DOCUMENT_PICKER" >> "$OUTPUT"
-    exit 1
-  fi
-fi
-sleep 3
-ui_capture after-game-selection
-# Multi-file picker sometimes requires confirming the selection.
-if ui_tap "$RESULTS/after-game-selection.xml" '^Select$|^Open$'; then
-  sleep 3
-fi
-echo "game_import_selected=true" >> "$OUTPUT"
-
-# Watch the game's appearance in IPAEngine's own installed-app list.
-INSTALLED=false
-for i in $(seq 1 48); do
-  sleep 5
-  ui_capture game-install-progress
-  if ui_find "$RESULTS/game-install-progress.xml" 'Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
-    INSTALLED=true
-    break
-  fi
-done
-$ADB logcat -d -t 4000 > "$RESULTS/game-install-logcat.txt" 2>&1 || true
-if [ "$INSTALLED" != true ]; then
-  echo "result=BLOCKED_GAME_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
-  exit 1
-fi
-echo "game_in_installed_app_list=true" >> "$OUTPUT"
-if ! ui_tap "$RESULTS/game-install-progress.xml" 'Highway|Afterglow'; then
-  echo "result=BLOCKED_GAME_LAUNCH_BUTTON" >> "$OUTPUT"
-  exit 1
-fi
-echo "game_open_requested=true" >> "$OUTPUT"
-sleep 20
-ui_capture game-at-20s
-
-# Exercise a minimal deterministic touch path and collect evidence at 60 s.
-# A changing screen by itself does not establish successful WebGL gameplay.
-ui_tap "$RESULTS/game-at-20s.xml" '^Play$|^Start$|^Solo$|^Drive$' || true
-$ADB shell input tap 540 1200 || true
-sleep 30
-ui_capture game-at-60s
-$ADB shell input tap 800 1800 || true
-sleep 10
-ui_capture game-at-70s
-$ADB logcat -d -t 6000 > "$RESULTS/game-run-logcat.txt" 2>&1 || true
-$ADB shell dumpsys activity activities > "$RESULTS/game-activities.txt" 2>&1 || true
-$ADB shell dumpsys meminfo dev.wenli767.ipaengine.experimental \
-  > "$RESULTS/game-android-memory.txt" 2>&1 || true
-$ADB shell dumpsys gfxinfo dev.wenli767.ipaengine.experimental \
-  > "$RESULTS/game-android-frames.txt" 2>&1 || true
-$ADB shell top -b -n 1 -m 20 > "$RESULTS/game-processes.txt" 2>&1 || true
-sha256sum "$RESULTS"/game-at-*.png > "$RESULTS/game-frame-hashes.txt"
-echo "result=GAME_OPENED_AND_INPUT_EXERCISED_VISUAL_REVIEW_REQUIRED" >> "$OUTPUT"
-echo "Game launch and input were attempted; inspect screenshots and logs before claiming playable 3D gameplay." >> "$GITHUB_STEP_SUMMARY"
-; then
+# If the OS prompt still appears, dismiss it before touching IPAEngine's button.
+if ui_tap "$RESULTS/before-import.xml" '^(ALLOW|Allow)$'; then
   echo "android_notification_permission_confirmed=true" >> "$OUTPUT"
   sleep 2
   ui_capture before-import
