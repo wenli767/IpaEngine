@@ -460,7 +460,6 @@ final class Kernel {
                     .redirectOutput(logging ? new File(home, "ikernel.log") : RuntimeLogging.DISCARD);
             if (!safe && JitPauth.enabled(c)) builder.environment().put("IPA_JIT_PAUTH", "1");
             else builder.environment().remove("IPA_JIT_PAUTH");
-            else builder.environment().remove("IPA_FAST_CONVERT");
             PerformanceCapture.enrollGuest(c, builder);
             PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
                     cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
