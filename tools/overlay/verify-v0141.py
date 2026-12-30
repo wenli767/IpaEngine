@@ -58,8 +58,11 @@ for rel in ("app/src/dev/idroid/panel/GuestRootPreflight.java",
         raise SystemExit(f"v0.14.1: missing required component {rel}")
 if "LabUpdates.check(c, result)" not in sources["app/src/dev/idroid/panel/UpdateCheck.java"]:
     raise SystemExit("v0.14.1: updater still points at incompatible stable release line")
-if "GuestRootPreflight.verify(root)" not in sources["app/src/dev/idroid/panel/Kernel.java"]:
-    raise SystemExit("v0.14.1: root preflight not called before guest prep")
+boot = sources["app/src/dev/idroid/panel/Kernel.java"]
+preflight = 'GuestRootPreflight.verify(new File(home(c), "root"))'
+airdrop = 'if (Device.current(c) == Device.PHONE) GuestAirDrop.start(c);'
+if preflight not in boot or airdrop not in boot or boot.index(preflight) >= boot.index(airdrop):
+    raise SystemExit("v0.14.1: guest-root preflight must precede GuestAirDrop root mutation")
 if 'com.apple.mediaparserd' not in (tree / "tools/fwprep/board.go").read_text():
     raise SystemExit("v0.14.1: Frenzy media parser service missing from app-mode allowlist")
 print("v0.14.1: upstream GPU/audio preserved, optional experiments excluded, "
