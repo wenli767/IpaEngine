@@ -96,7 +96,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.14.2-lab'
     needs: test
     permissions:
-      contents: write  # only signed, verified builds can publish prereleases
+      contents: read   # signing and packaging only; publish job has write access
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -232,20 +232,40 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
-      - name: Publish verified v0.14.2 Lab APK as direct-download prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.14.2-lab'
+  publish:
+    # Rerunning publishing never recompiles; use only the signed build artifact
+    # that the immediately preceding build job already verified.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.14.2-lab'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: IpaEngine-TEST-*
+          merge-multiple: true
+          path: dist
+      - name: Publish previously verified v0.14.2 Lab APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$SIGNING_MODE" = persistent
+          grep -Fxq "signing=persistent" dist/build-info.txt
+          grep -Fxq "commit=$GITHUB_SHA" dist/build-info.txt
+          grep -Fxq "package=$APP_ID" dist/build-info.txt
           test "$APP_ID" = "dev.wenli767.ipaengine.idroid14"
           test "$IDROID_TAG" = "v0.14.0"
-          NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
-          APK="dist/$NAME.apk"
+          shopt -s nullglob
+          FILES=(dist/IpaEngine-TEST-*.apk)
+          test "${#FILES[@]}" -eq 1
+          APK="${FILES[0]}"
+          NAME="${APK##*/}"
+          SHORT="${NAME#IpaEngine-TEST-}"
+          SHORT="${SHORT%.apk}"
+          [[ "$GITHUB_SHA" == "$SHORT"* ]]
           test -s "$APK"
           (cd dist && sha256sum -c apk.sha256)
-          SHORT=$(git rev-parse --short HEAD)
           TAG="ipaengine-idroid14-v${MILESTONE}-test.${SHORT}-r${GITHUB_RUN_NUMBER}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release tag $TAG already exists; refusing overwrite"
