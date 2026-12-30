@@ -1,6 +1,8 @@
-# Zero-cost compatibility probe; independent of APK build/signing workflows.
-# Public standard GitHub runner, Android 15 emulator, no IPA or personal data.
-name: Free IPAEngine Emulator Feasibility
+# Single zero-cost native ARM64 feasibility gate for IPAEngine 0.3.22.
+# No x86 fallback, no paid devices, no new APK builds or prereleases.
+# Do not fetch Apple firmware unless an actual ARM64 Android runtime and 50 GB
+# free installation space are first established.
+name: Free IPAEngine Native ARM64 Game Test
 
 on:
   push:
@@ -9,42 +11,25 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
-  group: free-emulator-feasibility
+  group: free-ipaengine-native-arm64
   cancel-in-progress: true
 
 jobs:
-  android-launch:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  native-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
     steps:
-      - name: Checkout isolated test branch
+      - name: Checkout isolated feasibility branch
         uses: actions/checkout@v4
-      - name: Allow KVM access on standard GitHub runner
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
-      - name: Probe signed IPAEngine 0.3.22 on Android 15 emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_5
-          emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          disable-animations: true
-          script: bash tools/ci/ipaengine-emulator-probe.sh
-      - name: Preserve bounded compatibility evidence
+      - name: Check native ARM64 Android container and in-app iOS prerequisites
+        run: bash tools/ci/ipaengine-native-arm64-game.sh
+      - name: Preserve blocker evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ipaengine-free-emulator-feasibility
-          path: emulator-results/
+          name: ipaengine-native-arm64-game-readiness
+          path: native-arm64-results/
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
