@@ -286,8 +286,11 @@ jobs:
 
           This independent package has separate Android app data; it does not
           transfer iOS installations or accounts from the existing package.
-          This candidate targets early Frenzy AppProduction startup diagnostics/compatibility.
-          Check Frenzy startup and fault evidence first; do not infer a fix from CI.
+          **Diagnostic-only build:** Frenzy startup SIGSEGV is NOT claimed fixed.
+          Captures the last native child fault stage, PC and address in the
+          existing bounded ikernel.log and optional Share Logs recorder, with
+          an explicit unknown state when the child never reaches the handler.
+          Check Frenzy launch and export one ordinary Share Logs ZIP after a failed attempt.
           CI passed, but actual device behavior is not yet established.
           EOF
           gh release create "$TAG" "$APK" dist/apk.sha256 dist/apk-metadata.txt \
