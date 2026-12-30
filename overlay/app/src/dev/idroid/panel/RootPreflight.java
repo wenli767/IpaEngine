@@ -30,11 +30,8 @@ final class RootPreflight {
         return Files.readAllBytes(file.toPath());
     }
 
-    private static boolean plist(byte[] bytes) {
-        return (bytes.length > 8 && new String(bytes, 0, 8, StandardCharsets.US_ASCII)
-                        .equals("bplist00"))
-                || (bytes.length > 5 && new String(bytes, 0, 5, StandardCharsets.US_ASCII)
-                        .equals("<?xml"));
+    private static boolean plist(byte[] bytes, boolean original) {
+        return LaunchdPlistCheck.valid(bytes, original);
     }
 
     private static String sha256(byte[] bytes) {
@@ -61,13 +58,13 @@ final class RootPreflight {
         File stamp = new File(xpc, ".launchd.pruned");
         File checksum = new File(xpc, ".launchd.sha256");
         byte[] current = bounded(active);
-        if (!plist(current)) throw new IOException("launchd.plist has an unrecognized format");
+        if (!plist(current, false)) throw new IOException("launchd.plist has an unrecognized format");
         boolean hasOriginal = Files.exists(original.toPath(), LinkOption.NOFOLLOW_LINKS);
         boolean hasStamp = Files.exists(stamp.toPath(), LinkOption.NOFOLLOW_LINKS);
         boolean hasChecksum = Files.exists(checksum.toPath(), LinkOption.NOFOLLOW_LINKS);
         if (hasStamp && !hasOriginal)
             throw new IOException("Existing pruned jobs have no launchd.plist.orig; refusing rewrite");
-        if (hasOriginal && !plist(bounded(original)))
+        if (hasOriginal && !plist(bounded(original), true))
             throw new IOException("Saved original launchd jobs are incomplete");
         if (hasOriginal != hasStamp)
             throw new IOException("Partial or unknown launchd jobs migration state");
