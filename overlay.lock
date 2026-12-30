@@ -66,3 +66,4 @@ kernel/gpu.h	479dfa99282b84a470a253f0865883f028957249
 kernel/gpu_link.h	bd37a1fde44cf2f15f6020f079a640cd348970df
 kernel/iosurface.cpp	635a48fcb2c90e11d721070d5b1d8757c18cc105
 kernel/iosurface.h	965b0311a018d495e90afdcf24a65d365b9f3d0e
+kernel/threads.cpp	f77d38be2a118c07b98717788a18127585b05cab
