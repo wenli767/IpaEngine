@@ -484,53 +484,61 @@ if ui_tap "$RESULTS/before-import.xml" '^(ALLOW|Allow)$'; then
   sleep 2
   ui_capture before-import
 fi
-# Map the main navigation without changing any preferences or installed apps.
-# If a label is not exposed, keep the screenshot for later visual investigation
-# instead of guessing coordinates or making an unsafe tap.
-if ui_tap "$RESULTS/before-import.xml" '^Settings$'; then
-  sleep 2
-  ui_capture catalog-settings-top
-  SETTINGS_XML="$RESULTS/catalog-settings-top.xml"
-  for option in Theme Language Graphics; do
-    case "$option" in
-      Theme) screen=catalog-theme-options ;;
-      Language) screen=catalog-language-options ;;
-      Graphics) screen=catalog-graphics-options ;;
-    esac
-    if ui_tap "$SETTINGS_XML" "^$option$"; then
-      sleep 2
-      ui_capture "$screen"
-      # View choices only. BACK dismisses the dialog without changing state.
-      $ADB shell input keyevent KEYCODE_BACK || true
-      sleep 1
-      ui_capture catalog-settings-current
-      SETTINGS_XML="$RESULTS/catalog-settings-current.xml"
-    else
-      echo "catalog_unavailable_option=$option" >> "$OUTPUT"
-    fi
-  done
-  $ADB shell input swipe 540 1800 540 620 330 || true
-  sleep 2
-  ui_capture catalog-settings-bottom
-  $ADB shell input keyevent KEYCODE_BACK || true
-  sleep 2
-  ui_capture catalog-home-return
-else
-  echo "catalog_unavailable_screen=Settings;see_before-import.png" >> "$OUTPUT"
-  ui_capture catalog-home-return
-fi
+# The official v0.3.0 settings/menu catalogue was already verified.
+# Repeat this read-only exploration only when explicitly requested, not on
+# every startup-debug run. Unrecognized UI still yields screenshots and XML.
+if [ "${CAPTURE_UI_CATALOG:-false}" = true ]; then
+  # Map the main navigation without changing any preferences or installed apps.
+  # If a label is not exposed, keep the screenshot for later visual investigation
+  # instead of guessing coordinates or making an unsafe tap.
+  if ui_tap "$RESULTS/before-import.xml" '^Settings$'; then
+    sleep 2
+    ui_capture catalog-settings-top
+    SETTINGS_XML="$RESULTS/catalog-settings-top.xml"
+    for option in Theme Language Graphics; do
+      case "$option" in
+        Theme) screen=catalog-theme-options ;;
+        Language) screen=catalog-language-options ;;
+        Graphics) screen=catalog-graphics-options ;;
+      esac
+      if ui_tap "$SETTINGS_XML" "^$option$"; then
+        sleep 2
+        ui_capture "$screen"
+        # View choices only. BACK dismisses the dialog without changing state.
+        $ADB shell input keyevent KEYCODE_BACK || true
+        sleep 1
+        ui_capture catalog-settings-current
+        SETTINGS_XML="$RESULTS/catalog-settings-current.xml"
+      else
+        echo "catalog_unavailable_option=$option" >> "$OUTPUT"
+      fi
+    done
+    $ADB shell input swipe 540 1800 540 620 330 || true
+    sleep 2
+    ui_capture catalog-settings-bottom
+    $ADB shell input keyevent KEYCODE_BACK || true
+    sleep 2
+    ui_capture catalog-home-return
+  else
+    echo "catalog_unavailable_screen=Settings;see_before-import.png" >> "$OUTPUT"
+    ui_capture catalog-home-return
+  fi
 
-# The app menu contains Pin and Uninstall. Do NOT select either action.
-if ui_tap "$RESULTS/catalog-home-return.xml" '^More for Highway Afterglow$'; then
-  sleep 2
-  ui_capture catalog-app-menu
-  $ADB shell input keyevent KEYCODE_BACK || true
-  sleep 1
+  # The app menu contains Pin and Uninstall. Do NOT select either action.
+  if ui_tap "$RESULTS/catalog-home-return.xml" '^More for Highway Afterglow$'; then
+    sleep 2
+    ui_capture catalog-app-menu
+    $ADB shell input keyevent KEYCODE_BACK || true
+    sleep 1
+  else
+    echo "catalog_unavailable_screen=app_menu;see_catalog-home-return.png" >> "$OUTPUT"
+  fi
+  build_ui_catalog
+  echo "ui_catalog=ui-catalog.md" >> "$OUTPUT"
+
 else
-  echo "catalog_unavailable_screen=app_menu;see_catalog-home-return.png" >> "$OUTPUT"
+  echo "ui_catalog_skipped=verified_v0.3_screen_map_unchanged" >> "$OUTPUT"
 fi
-build_ui_catalog
-echo "ui_catalog=ui-catalog.md" >> "$OUTPUT"
 
 # An installed game is preserved across runs; never reimport it unnecessarily.
 INSTALLED=false
@@ -714,8 +722,8 @@ $ADB shell dumpsys gfxinfo ma7moud3ly.ipaengine \
   > "$RESULTS/game-android-frames.txt" 2>&1 || true
 $ADB shell top -b -n 1 -m 20 > "$RESULTS/game-processes.txt" 2>&1 || true
 sha256sum "$RESULTS"/game-at-*.png > "$RESULTS/game-frame-hashes.txt" || true
-# Refresh the screen index now that the game-loading screenshots exist.
-build_ui_catalog
+# Refresh the screen index only when the catalogue is explicitly requested.
+if [ "${CAPTURE_UI_CATALOG:-false}" = true ]; then build_ui_catalog; fi
 
 # Check that essential evidence exists, not whether the game is playable.
 for capture in game-at-20s.png game-at-60s.png game-at-70s.png game-run-logcat.txt guest-after-game-launch.txt; do
