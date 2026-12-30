@@ -1,4 +1,16 @@
-# IPAEngine fork — v0.3.20 corrected source-only handoff
+# IPAEngine fork — v0.3.21 plan-only handoff (2026-12-29)
+
+**Status:** v0.3.21 root-cause development plan and source-backed Technical Review completed and corrected on this isolated documentation branch. **No v0.3.21 functional implementation, APK build, signing, release or S20 test has occurred.** See [development plan](docs/v0.3.21-root-cause-development-plan.md) and [technical review](docs/v0.3.21-technical-review.md). The reviewed baseline is v0.3.20 source 470e2580983de62743c09e0081a01d90627dbbda with pinned iDroid v0.11; preserve the working JIT, existing opt-in one-ZIP diagnostics and the three Tiny You targets only.
+
+**Review closure:** F-1 v0.3.20-only assessment source/boot verification; F-2 Rust GPU patch applicability/rebuild; F-3 app-UID audio scheduling permission and safety; F-4 unproven pre-swap/scene-readiness dependency; F-5 event validators/retention; F-6 stale installation status. Resolved **in the written plan only**, not in production. Conditional fixes are omitted if unprovable; no additional logging without a source-visible discriminating edge.
+
+**Actual installation:** the prior v0.3.20 recordings establish test evidence but do not by themselves verify the current installed APK's certificate/versionCode or guest-root state. Main's older v0.3.18 installation note is historical. Check device evidence before proposing any next install.
+
+**ONE NEXT ACTION:** Owner reviews the corrected v0.3.21 plan and Technical Review. Subsequent source implementation, an exact-commit APK build, and publication each require their own authorization. Do not modify the older v0.3.19/v0.3.20 releases.
+
+---
+
+## Historical v0.3.20 source-only checkpoint (superseded as current handoff)
 
 **Status: independent audit corrections passed host-only CI; STOP for owner inspection and exact-commit build approval. No APK built, signed, published or installed.**
 
