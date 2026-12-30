@@ -1,0 +1,62 @@
+name: v0.3.23 source-only verification (NO APK)
+on:
+  push:
+    branches:
+      - work/v0.3.23-implementation
+permissions:
+  contents: read
+jobs:
+  verified-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Stage exact pinned iDroid and fork overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          sh tools/overlay/check.sh
+          APP_ID=dev.wenli767.ipaengine.experimental sh tools/overlay/stage.sh
+          cmp overlay/tools/fwprep/main.go out/tree/tools/fwprep/main.go
+          cmp overlay/tools/fwprep/cache.go out/tree/tools/fwprep/cache.go
+          cmp overlay/tools/fwprep/objc_inspect.go out/tree/tools/fwprep/objc_inspect.go
+          cmp overlay/tools/fwprep/feature_preflight_test.go out/tree/tools/fwprep/feature_preflight_test.go
+          cmp overlay/kernel/ipa_cache_map.h out/tree/kernel/ipa_cache_map.h
+          cmp overlay/kernel/loader.cpp out/tree/kernel/loader.cpp
+          cmp overlay/kernel/signals.cpp out/tree/kernel/signals.cpp
+      - name: Validate preflight + installed-cache inspector with production fwprep package
+        shell: bash
+        working-directory: out/tree/tools/fwprep
+        run: |
+          set -euo pipefail
+          ./with-apfs.sh vet ./...
+          ./with-apfs.sh test -skip Sileo ./...
+          ./with-apfs.sh build -o /tmp/v0323-fwprep ./...
+          test -s /tmp/v0323-fwprep
+      - name: Mapping identity and preserved JIT/native/ZIP regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          g++ -std=c++20 -Wall -Wextra -Werror -Iout/tree/kernel tools/performance/cache-map-test.cpp -o "$tmp/cache-map"
+          "$tmp/cache-map"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$tmp/jit-pauth"
+          "$tmp/jit-pauth"
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
+      - name: Assert diagnostic scope and no firmware rewrite/API changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check 04dc714b9ddcc6f0901a7a162cfd90596f4195af HEAD
+          test ! -e overlay/tools/fwprep/install.go
+          ! grep -R "fwprep cache -cpu-only" overlay/app/src/dev/idroid/panel/LogShare.java
+          ! grep -R "patchCache(" overlay/app/src/dev/idroid/panel/LogShare.java
