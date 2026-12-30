@@ -47,7 +47,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= {1: 99, 2: 121, 3: 124}[schema]):
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= {1: 99, 2: 121, 3: 125}[schema]):
                 raise ValueError("invalid record bounds")
             if (partition, seq) in seen:
                 raise ValueError("duplicate partition sequence")
