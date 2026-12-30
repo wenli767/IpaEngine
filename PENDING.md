@@ -1,3 +1,15 @@
+# IPAEngine v0.3.27 — XR shader retained; targeted GPU memory-map repair (2026-12-30)
+
+**Current source:** [work/v0.3.27-gpu-investigation-downloads](https://github.com/wenli767/IpaEngine/tree/work/v0.3.27-gpu-investigation-downloads), tested candidate commit `86bb36ca28cf35fe40e54829872cd9e1eac8f7a2`. [GitHub CI run 52733090157](https://github.com/wenli767/IpaEngine/actions/runs/52733090157): source regression/provenance and signer availability gates **pass**; native rebuild and APK packaging not yet verified. No v0.3.27 release has been confirmed.
+
+**Device evidence:** v0.3.26 user log `idroid-logs-20261230-041824-2202188790752861333.zip` on SM-G981U1/Adreno 650 shows a 16 MiB GPU host allocation refused at an effective 1 GiB `HostMemory` limit, `AppProduction` SIGTRAP with `Error creating mps kernel: q=0`, failed IOSurface layout, and a black screen. The host allocation and the MPS crash are both real; causal linkage is **not established**. The original v0.3.25 XR dual-source attachment-limit refusal was not seen in this current log.
+
+**Narrow code change:** Keep v0.13 XR blending and pinned Turnip 27, v0.11 ikernel/guest bundle, JIT, firmware and installed root. Source-rebuild matching v0.13 GPU host, Rust library and shader helper using iDroid v0.14's `memory_map_is_partial` semantics, adapted to v0.13's older C ABI with checked code locations (reference patch Git blob `871084942fad1b469fbc6c06f6458c9deb40c68f`). The patch ensures a partial 1 GiB IOSurface map is still used for in-place pages without artificially bounding all host GPU allocations. Also change Settings' Share Logs action to save a bounded ZIP to public Downloads via Android MediaStore on Android 10+, preserving the Android 8–9 chooser and recording-privacy warning. In-place install package/signing unchanged; version target 0.3.27 (103312).
+
+**One next action:** Finish the source-based CI build, verify signed APK package/version/signer and all three actually packaged GPU binaries, publish and verify a direct public testing APK; on S20 check Frenzy/MPS, XR refusal and direct Downloads ZIP. The GPU fix is unproven until that device test; do not revert XR based on a single mixed-origin failure. The separately confirmed `LazyStore.start` gap remains out of scope.
+
+---
+
 # IPAEngine v0.3.26 — signed XR GPU testing APK verified (2026-12-30)
 
 **Delivered:** [Direct v0.3.26 APK](https://github.com/wenli767/IpaEngine/releases/download/ipaengine-v0.3.26-xr-blend-gpu-test.1/IpaEngine-v0.3.26.apk) from [verified GitHub Actions run 52728042289](https://github.com/wenli767/IpaEngine/actions/runs/52728042289); source `d96498b2a10ee8da66cb3a9ae93fcf9475ea9b76`, versionName `0.3.26`, versionCode `103302`, package `dev.wenli767.ipaengine.experimental`, persistent signer SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`; published APK SHA-256 `8641ad4b82a36267abe2a831d70e1b29ec0b62b3ebcfa30369cba16346b818fb` (41,500,708 bytes). CI verify, build, certificate/package/version check, GPU asset checks, published release and byte-for-byte download verification succeeded.
