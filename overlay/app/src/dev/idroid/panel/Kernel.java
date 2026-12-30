@@ -170,6 +170,15 @@ final class Kernel {
         BootStats boot = new BootStats(android.os.SystemClock.elapsedRealtime(), DisplayLink.frames());
         stats = boot;
         File home = home(c);
+        File root = new File(home, "root");
+        // A Lab in-place upgrade must never alter a partial or unknown iOS root.
+        // Run this read-only gate before firmware helpers, display refresh, cache cleanup
+        // or guest job preparation.
+        try {
+            GuestRootPreflight.verify(root);
+        } catch (IllegalStateException e) {
+            return launchFailed(c, boot, "Existing iOS root is incomplete; no files were changed", e);
+        }
         Device device = Device.current(c);
         java.util.List<String> extra = safe ? java.util.Collections.emptyList() : lines(new File(home, "ikernel.args"));
         // Before the options below are taken out: any kernel option makes this a custom boot.
@@ -226,7 +235,6 @@ final class Kernel {
             Gamepad.bootArguments(cmd);
         }
         // Read once so a change during startup takes effect on the next boot.
-        File root = new File(home, "root");
         android.content.SharedPreferences panelPrefs = c.getSharedPreferences("panel", Context.MODE_PRIVATE);
         boolean camera = device != Device.PHONE || !safe && panelPrefs.getBoolean(CameraLink.ENABLED, true);
         // Keep --packages enabled on non-safe iOS/tvOS boots so first-time online bootstrap
