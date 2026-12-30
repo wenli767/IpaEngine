@@ -116,6 +116,8 @@
     <string name="install_installed">Installed</string>
     <string name="install_left_out">Installed without these parts, which the App Store encrypted. Their features will not work:\n%1$s</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <string name="ipa_iosurface_poll">Experimental IOSurface retirement</string>
+    <string name="ipa_iosurface_poll_detail">OFF (recommended): legacy surface release. ON: experimental coordinated GPU surface polling. This phone previously suffered a full reboot in the performance build. Applies after restarting iOS; do not enable on a primary phone.</string>
     <string name="ipa_performance_logging">Performance logging</string>
     <string name="ipa_performance_logging_detail">Record bounded performance timings from the next iOS start. Turning this off stops recording at the next restart. Share Logs remains available.</string>
     <string name="ipa_mark_opening">Mark opening</string>

@@ -100,6 +100,13 @@ public final class IpaSettingsActivity extends Activity {
         ui.switchRow(g, getString(R.string.ipa_performance_logging),
                 getString(R.string.ipa_performance_logging_detail), PerformanceCapture.selected(this),
                 (button, checked) -> { PerformanceCapture.select(this, checked); render(); });
+        ui.switchRow(g, getString(R.string.ipa_iosurface_poll),
+                getString(R.string.ipa_iosurface_poll_detail), Gpu.coordinatedSurfacePolling(this),
+                (button, checked) -> {
+                    Gpu.chooseCoordinatedSurfacePolling(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                    render();
+                });
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
         ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 

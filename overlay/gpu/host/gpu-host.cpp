@@ -485,6 +485,10 @@ class Host {
     // Surfaces in place need both of the device: its use of their pages, and a cache of its own.
     surfaces_in_place_ = ram_size_ != 0 && (features_ & RGFX_FEATURE_SURFACE_PAGES) &&
                          (features_ & RGFX_FEATURE_SURFACE_CACHE);
+    // The Dec 30 S20 fatal NoC reset makes coordinated IOSurface polling opt-in.
+    // Legacy kSurfaceGone is the default. Latch once per host boot, not per guest.
+    const char* surface_mode = getenv("IPA_IOSURFACE_POLL");
+    coordinated_surface_polling_ = surfaces_in_place_ && surface_mode && !strcmp(surface_mode, "1");
     // Negotiate commit ordering whenever offered (needed for cross-queue ordering such as async
     // replaceRegion: uploads even when surfaces are copied). For cached surfaces in place, also
     // negotiate surface ordering: an import-time wait cannot order later writes to the same
@@ -531,6 +535,8 @@ class Host {
     say("surfaces: %s (surface RAM %llu MiB, linear textures' rows aligned to %u bytes)",
         surfaces_in_place_ ? "in place, cached" : "copied", (unsigned long long)(ram_size_ >> 20),
         info.version == RGFX_DEVICE_INFO_VERSION ? info.min_linear_alignment_bgra8 : 0);
+    say("iosurface retirement: %s (opt-in coordinated polling)",
+        coordinated_surface_polling_ ? "coordinated" : "legacy");
     apply_placement();
     return true;
   }
@@ -757,15 +763,21 @@ class Host {
             rp.result = kIOReturnUnsupported;
             break;
           }
-          rp.scalars_out = 2;
+          // Legacy reply has only size; enhanced reply advertises kSurfacePolling.
+          // The guest selects its existing synchronous kSurfaceGone path otherwise.
+          rp.scalars_out = coordinated_surface_polling_ ? 2 : 1;
           rp.out[0] = ram_size_;
-          rp.out[1] = gpulink::kSurfacePolling;
+          if (coordinated_surface_polling_) rp.out[1] = gpulink::kSurfacePolling;
           pass_fd = ram_fd_;
           break;
         case gpulink::kSurfaceLock:
           rp.result = surface_lock(fd, static_cast<uint32_t>(rq.in[0]), rq.in[1] != 0);
           break;
         case gpulink::kSurfacePoll: {
+          if (!coordinated_surface_polling_) {
+            rp.result = kIOReturnUnsupported;
+            break;
+          }
           // A buffer's deallocator may still owe us its block after the last
           // IOSurface reference goes away, sometimes on this very guest thread.
           // Keep making, syncing and releasing blocks busy until actually erased.
@@ -4134,6 +4146,7 @@ class Host {
   int ram_fd_ = -1;        // the surface RAM's file
   uint64_t ram_size_ = 0;  // its bytes, 0 for none
   bool surfaces_in_place_ = false;
+  bool coordinated_surface_polling_ = false;  // boot-latched, false is legacy SurfaceGone
   std::mutex surface_lock_;  // all below; before lock_, and held over no wait for the device
   std::condition_variable surface_changed_;
   size_t surface_retire_waiters_ = 0;  // under surface_lock_
