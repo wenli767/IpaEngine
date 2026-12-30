@@ -1340,6 +1340,7 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
   if (trap::entitlement(resolved, "com.apple.private.security.container-required", value, sizeof value)) profile = true;
   if (profile) set_sandboxed();
   performance::exec(resolved);
+  ipc::diagnostic_exec_identity(performance::process, performance::image, performance::wait_role);
   sandbox::on_exec(resolved);
   probes_enable(only_matches(resolved));
   ThreadHost* th = current_thread();
