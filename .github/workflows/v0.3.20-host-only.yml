@@ -46,3 +46,15 @@ jobs:
           T=$(mktemp -d)
           javac --release 8 -d "$T" overlay/app/src/dev/idroid/panel/RootPreflight.java tools/android/RootPreflightTest.java
           java -cp "$T" dev.idroid.panel.RootPreflightTest
+      - name: Check installed v0.3.19 updater parser accepts v0.3.20 metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          REF=efee83741e8d92c18cfe47c8516c9e464dfd3921
+          git show "$REF:overlay/app/src/dev/idroid/panel/ReleaseVersion.java" > "$T/ReleaseVersion.java"
+          git show "$REF:tools/android/ReleaseVersionTest.java" | \
+            sed -e 's/v0\.3\.18/v0.3.20/g' -e 's/103114/103241/g' \
+                -e 's/103115/103242/g' -e 's/103116/103243/g' > "$T/ReleaseVersionTest.java"
+          javac --release 8 -d "$T" "$T/ReleaseVersion.java" "$T/ReleaseVersionTest.java"
+          java -cp "$T" dev.idroid.panel.ReleaseVersionTest
