@@ -20,7 +20,7 @@ git clone --quiet --depth 1 --branch "$TAG" https://github.com/tiann/iDroid.git 
 [ "$(git -C "$SOURCE" rev-parse HEAD)" = "$SOURCE_COMMIT" ] || {
     echo "gpu-partial: unexpected iDroid $TAG source" >&2; exit 1;
 }
-PATCH_PATH="$SOURCE/gpu/patches/reims-vgpu/$PATCH_NAME"
+PATCH_PATH="$SOURCE/partial-memory-map-reference.patch"
 curl -fsSL --retry 3 --connect-timeout 30 \
   -o "$PATCH_PATH" "https://raw.githubusercontent.com/tiann/iDroid/$FIX_COMMIT/gpu/patches/reims-vgpu/$PATCH_NAME"
 [ "$(git hash-object "$PATCH_PATH")" = "$PATCH_SHA" ] || {
