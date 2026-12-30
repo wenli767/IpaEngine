@@ -1,21 +1,13 @@
-# Emergency stop: cancel the previous wasteful native ARM64 full-install run.
-# This change invokes the existing concurrency cancellation once; all future
-# automatic full-install tests are removed. Do not run IPAEngine/iOS here.
-name: IPAEngine Native ARM64 iOS and Game Test
+# PAUSED: full ephemeral test environments were repeatedly rebuilt at significant
+# GitHub compute cost. Keep this test DISABLED until a persistent Android+iOS
+# environment has been demonstrated and APK-only in-place upgrades are verified.
+# Historical workflow preserved in git history. No runner should launch here.
+name: IPAEngine ARM64 full-install test (paused)
 on:
-  push:
-    branches: [work/free-arm64-game-staging]
-    paths:
-      - .github/workflows/arm64-staging-syntax.yml
-permissions:
-  contents: read
-concurrency:
-  group: free-ipaengine-arm64-game
-  cancel-in-progress: true
+  workflow_dispatch:
 jobs:
-  stop-old-run:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 1
+  paused:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - name: Cancel prior full installation via concurrency and exit
-        run: echo "Full ARM64 Android/iOS reinstall loop stopped; no game test performed."
+      - run: echo 'This ephemeral test is intentionally disabled.'
