@@ -74,7 +74,7 @@ class AssessmentTest(unittest.TestCase):
                     *({"partition": p, "missing": 0, "dropped": 0, "overwritten": 0}
                       for p in range(8))]).encode()
         status = (
-            "- iDroid: 0.3.20\\n"
+            "- iDroid: 0.3.20\n"
             + "Build: 0.3.20; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
             + "Source revision: " + "a"*40 + "\n"
             + f"Recorder boot: {99 if boot_match else 100}\n"
