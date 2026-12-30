@@ -1,7 +1,7 @@
-# Owner-requested v0.3.25 S20 Vulkan 1.3 adapter and digest-pinned Turnip 26.3.3.
+# Owner-requested v0.3.25 S20 Vulkan 1.3 adapter and digest-pinned Turnip 27.0.0-devel.
 # Build only after source, signer, package, version and asset checksum gates.
 # User has specifically requested delivery of an APK; publish verified testing prerelease only.
-name: v0.3.25 System Adapter and Turnip 26.3.3 Test APK
+name: v0.3.25 System Adapter and Turnip 27.0.0-devel Test APK
 
 on:
   push:
@@ -119,6 +119,7 @@ jobs:
           sh tools/overlay/prebuilt.sh "$apk"
           sh tools/overlay/install-turnip.sh
           test -s artifacts/gpu/driver/libvulkan_freedreno.so
+          echo '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac  artifacts/gpu/driver/libvulkan_freedreno.so' | sha256sum -c -
           readelf -h artifacts/gpu/driver/libvulkan_freedreno.so | grep -q AArch64
       - name: Prepare official pinned Android build image
         run: docker build -q -t ipa-apk-builder tools/apk-builder
@@ -161,18 +162,19 @@ jobs:
           built_turnip=$(sha256sum artifacts/gpu/driver/libvulkan_freedreno.so | awk '{print $1}')
           apk_turnip=$(unzip -p out/ipa-engine.apk lib/arm64-v8a/libvulkan_freedreno.so | sha256sum | awk '{print $1}')
           test "$built_turnip" = "$apk_turnip" || { echo '::error::Turnip in APK does not match pinned replacement'; exit 1; }
+          test "$apk_turnip" = '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac' || { echo '::error::Wrong Turnip release library'; exit 1; }
           mkdir -p dist
           cp out/ipa-engine.apk dist/IpaEngine-v0.3.25.apk
           (cd dist && sha256sum IpaEngine-v0.3.25.apk > IpaEngine-v0.3.25.sha256)
-          printf '%s  %s\n' "$apk_turnip" 'lib/arm64-v8a/libvulkan_freedreno.so' > dist/turnip-26.3.3-binary.sha256
+          printf '%s  %s\n' "$apk_turnip" 'lib/arm64-v8a/libvulkan_freedreno.so' > dist/turnip-27.0.0-devel-binary.sha256
           {
             printf 'Git source SHA: %s\n' "$GITHUB_SHA"
             printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
             printf 'Package: %s\n' "$APP_ID"
             printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
             printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
-            printf 'Explicit System choice tries Vulkan 1.3 adapter ahead of Turnip; bundled Turnip upgraded to Mesa 26.3.3.\n'
-            printf 'Turnip release archive sha256: d4e0d058e14a4973d39267cb6606de24ccbb6a171d425766613fb9bc48a16de0\n'
+            printf 'Explicit System choice tries Vulkan 1.3 adapter ahead of Turnip; bundled Turnip upgraded to Mesa 27.0.0-devel.\n'
+            printf 'Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6\n'
             printf 'Turnip packaged library sha256: %s\n' "$apk_turnip"
             printf 'S20 compatibility, FPS and audio impact unverified; no root changes.\n'
           } > dist/build-metadata.txt
@@ -195,7 +197,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ipaengine-v0.3.25-s20-system-turnip-test.1
+      RELEASE_TAG: ipaengine-v0.3.25-s20-system-turnip27-test.1
     steps:
       - name: Retrieve validated signed APK
         uses: actions/download-artifact@v7
@@ -212,7 +214,7 @@ jobs:
           test "$GITHUB_REF_NAME" = work/v0.3.25-system-vulkan-adapter
           test -s dist/IpaEngine-v0.3.25.apk
           test -s dist/IpaEngine-v0.3.25.sha256
-          test -s dist/turnip-26.3.3-binary.sha256
+          test -s dist/turnip-27.0.0-devel-binary.sha256
           test -s dist/build-metadata.txt
           (cd dist && sha256sum -c IpaEngine-v0.3.25.sha256)
           grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
@@ -220,7 +222,8 @@ jobs:
           grep -Fx "Package: $APP_ID" dist/build-metadata.txt
           grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
           grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
-          grep -Fx "Turnip release archive sha256: d4e0d058e14a4973d39267cb6606de24ccbb6a171d425766613fb9bc48a16de0" dist/build-metadata.txt
+          grep -Fx "Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6" dist/build-metadata.txt
+          grep -Fx "Turnip packaged library sha256: 6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac" dist/build-metadata.txt
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
             echo "::error::Testing release tag already exists, refusing overwrite"
             exit 1
@@ -234,14 +237,14 @@ jobs:
           gh release create "$RELEASE_TAG" \
             dist/IpaEngine-v0.3.25.apk \
             dist/IpaEngine-v0.3.25.sha256 \
-            dist/turnip-26.3.3-binary.sha256 \
+            dist/turnip-27.0.0-devel-binary.sha256 \
             dist/build-metadata.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "IPAEngine v0.3.25 - S20 System Vulkan adapter + Turnip 26.3.3" \
+            --title "IPAEngine v0.3.25 - S20 System Vulkan adapter + Turnip 27.0.0-devel" \
             --prerelease \
             --latest=false \
-            --notes "Experimental in-place update over v0.3.24; same package, signing certificate and iDroid v0.11. Only an explicit GPU Driver: System choice tests Samsung's Vulkan 1.1 device via existing 1.3 adapter before bundled drivers. Auto unchanged. Turnip updated to Mesa 26.3.3 with pinned upstream checksum and arm64 checks, retains fallback role. System driver usability and game/audio performance are not yet verified on S20. No firmware reset."
+            --notes "Experimental in-place update over v0.3.24; same package, signing certificate and iDroid v0.11. Only an explicit GPU Driver: System choice tests Samsung's Vulkan 1.1 device via existing 1.3 adapter before bundled drivers. Auto unchanged. Turnip updated to Mesa 27.0.0-devel (source cc5337883e; bmdhacks axfl3-012) with pinned release archive and library SHA-256 and arm64 checks, retains fallback role. System driver usability and game/audio performance are not yet verified on S20. No firmware reset."
       - name: Verify public prerelease and exact signed bytes
         shell: bash
         env:
