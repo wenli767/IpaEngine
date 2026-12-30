@@ -24,7 +24,9 @@ jobs:
           git merge-base --is-ancestor 70960304e824a29070440e5e31af3fe80ae77698 HEAD
           [ "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc ]
           sh tools/overlay/check.sh
-          git diff --check 70960304e824a29070440e5e31af3fe80ae77698 -- . ':!docs/v0.3.20-clean-diagnostics-plan.md'
+          # The unified patch's blank context lines require one literal prefix space;
+          # stage.sh separately verifies that patch applies strictly with --fuzz=0.
+          git diff --check 70960304e824a29070440e5e31af3fe80ae77698 -- . ':!docs/v0.3.20-clean-diagnostics-plan.md' ':!tools/overlay/patches/ipa-performance.patch'
           ! grep -q 'IPA_PCM_QOS\|ipa_experiment::' overlay/kernel/ipa_diagnostic.h
           ! grep -q 'ipa_experiment::' overlay/kernel/ipc.cpp
       - name: Run JIT/PAuth native host regression test
