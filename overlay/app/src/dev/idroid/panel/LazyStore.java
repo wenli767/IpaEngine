@@ -30,13 +30,9 @@ final class LazyStore {
 
     private LazyStore() { }
 
-    static boolean preload(Context c) {
-        return c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).getBoolean("preload", false);
-    }
-
-    static void setPreload(Context c, boolean on) {
-        c.getSharedPreferences("lazy_store", Context.MODE_PRIVATE).edit().putBoolean("preload", on).apply();
-    }
+    // Optional preload is intentionally retired in 0.14.1; sparse materialization
+    // remains mandatory and starts independently of this retired preference.
+    static boolean preload(Context c) { return false; }
 
     static synchronized void start(Context c, File root) {
         File files = root.getParentFile();
