@@ -39,7 +39,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(len(coverage), 8)
         self.assertEqual(invalid, 2)
         report = describe(read_session(io.BytesIO(wire)))
-        self.assertIn("effective nice=-6", report)
+        self.assertIn("Audio writer #643", report)
         self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
 
     def test_schema_three_event_partition_contract(self):

@@ -485,23 +485,17 @@ def root_cause_coverage(by_event):
             else:
                 out.append(f"Audio writer #{generation} alias #{r[7]}: {len(good)} successful direct polls; "
                            "interval/deadline and handoff completeness still require verification.")
+            # Host-observed scheduling is diagnostic; the removed PCM QoS
+            # repair and event 126 must never be expected or credited.
             effective = [q for q in by_event[125] if q[5] in ids and q[3] >= r[3]]
-            requested = [q for q in by_event[126]
-                         if q[5] == generation and q[6] == r[7] and q[3] >= r[3]]
-            if not effective or not requested:
-                out.append(f"Root-cause coverage FAIL: audio writer #{generation}: "
-                           "missing matched effective Linux nice/policy or requested guest QoS; "
-                           "older captures cannot prove the scheduling fix.")
-            else:
+            if effective:
                 host = effective[-1]
-                guest = requested[-1]
-                signed_nice = host[6] - (1 << 64) if host[6] >= (1 << 63) else host[6]
-                actions = {0: "no boost requested", 1: "already sufficient", 2: "repaired",
-                           3: "permission denied", 4: "not available", 5: "host rejected"}
-                out.append(f"Audio writer #{generation}: effective nice={signed_nice}, "
-                           f"Linux policy={host[7]}, guest QoS state={guest[7]}, "
-                           f"bounded repair={actions.get(guest[8], 'unknown')}. "
-                           "These samples show scheduling, not continuous PCM supply.")
+                nice = host[6] - (1 << 64) if host[6] >= (1 << 63) else host[6]
+                out.append(f"Audio writer #{generation}: observed Linux nice={nice}, "
+                           f"policy={host[7]}; not proof of continued PCM availability.")
+            else:
+                out.append(f"Audio writer #{generation}: effective host scheduler state unavailable.")
+
     compilers = {r[5] for r in by_event[41] if r[7] == 7}
     for owner in sorted(compilers):
         edges = [r for r in by_event[107] if r[5] == owner]
