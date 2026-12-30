@@ -128,16 +128,16 @@ if [ -f "$STATE_MARKER" ]; then
     set -eu
     root=/data/user/0/ma7moud3ly.ipaengine/files/root
     test -d "$root" || { echo "Guest root missing: $root"; exit 1; }
-    for rel in \
-      System/Library/CoreServices/IPABoard.app/ipa-board \
-      usr/libexec/idroid-dns \
-      usr/libexec/idroid-installd \
-      usr/libexec/idroid-location; do
-      file="$root/$rel"
-      if [ ! -f "$file" ]; then
-        echo "missing=$rel"
-        continue
-      fi
+    # All these assets are supplied by IPAEngine, never by Apple firmware.
+    test -f "$root/System/Library/CoreServices/IPABoard.app/ipa-board" || {
+      echo "missing=IPABoard executable"; exit 1;
+    }
+    for file in \
+      "$root/System/Library/CoreServices/IPABoard.app/ipa-board" \
+      "$root/usr/libexec"/idroid-* \
+      "$root/usr/libexec"/ipa-*; do
+      [ -f "$file" ] || continue
+      rel="${file#"$root"/}"
       size="$(stat -c %s "$file")"
       blocks="$(stat -c %b "$file")"
       if [ "$((blocks * 512))" -ge "$size" ]; then
