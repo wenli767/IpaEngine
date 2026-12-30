@@ -27,10 +27,15 @@ for rel in ("gpu/host/gpu-host.cpp",
 # literals, so require these files to be excluded from IPAEngine override input,
 # rather than comparing them byte-for-byte to the unrenamed upstream tree.
 selected = set(Path("tools/overlay/v0141-allowlist.txt").read_text().splitlines())
-for rel in ("app/src/dev/idroid/panel/Gpu.java",
-            "app/src/dev/idroid/panel/AudioCatchUp.java"):
+for rel in ("app/src/dev/idroid/panel/Gpu.java",):
     if rel in selected:
         raise SystemExit(f"v0.14.1: old fork Java override unexpectedly selected: {rel}")
+
+# The stock AudioCatchUp algorithm is unchanged except an observation-only
+# counter recording the exact bytes dropped by the upstream join decision.
+catch = (tree / "app/src/dev/idroid/panel/AudioCatchUp.java").read_text()
+if "dropped = skip * frame;" not in catch:
+    raise SystemExit("v0.14.1: audio observer counter not integrated")
 
 for rel in ("app/src/dev/idroid/panel/NumberPad.java",
             "app/src/dev/idroid/panel/PadKeys.java"):
@@ -39,7 +44,8 @@ for rel in ("app/src/dev/idroid/panel/NumberPad.java",
 
 sources = {
     rel: (tree / rel).read_text()
-    for rel in ("app/src/dev/idroid/panel/MainActivity.java",
+    for rel in ("app/src/dev/idroid/panel/HomeActivity.java",
+                "app/src/dev/idroid/panel/MainActivity.java",
                 "app/src/dev/idroid/panel/Kernel.java",
                 "app/src/dev/idroid/panel/GuestFiles.java",
                 "app/src/dev/idroid/panel/IpaSettingsActivity.java",
