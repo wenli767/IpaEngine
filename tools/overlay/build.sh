@@ -47,9 +47,21 @@ if [ -z "$VERSION_NAME" ]; then
   [ -n "$VERSION_NAME" ] || VERSION_NAME=0.0-$VERSION_CODE-g$(git -C "$ROOT" describe --always --exclude '*' --dirty)
 fi
 export VERSION_NAME VERSION_CODE
-# Only after explicit approval and source-SHA verification, rebuild the pinned
-# v0.11 GPU host with diagnostics; no new renderer, driver or guest bundle.
-sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
+# Normal builds retain the pinned v0.11 host diagnostic rebuild.
+# This explicitly scoped GPU compatibility experiment must keep the verified
+# complete iDroid v0.13 prebuilt host/translator trio, not silently rebuild an
+# older v0.11 host over it. No iOS guest bundle or kernel is replaced.
+if [ "${IPA_USE_PINNED_V013_GPU:-0}" = 1 ]; then
+  for file in \
+      "$OUT/tree/build/gpu/host/bin/gpu-host" \
+      "$OUT/tree/build/gpu/host/bin/reims-vgpu-compile" \
+      "$OUT/tree/build/gpu/host/lib/libreims_vgpu.so"; do
+    [ -s "$file" ] || { echo "build.sh: missing verified prebuilt GPU $file" >&2; exit 1; }
+  done
+  echo "build.sh: keeping verified upstream v0.13 GPU trio (no old-host rebuild)"
+else
+  sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
+fi
 # Docker takes Windows paths from Git Bash: pwd -W where there is one, and no path rewriting.
 TREE=$(cd "$OUT/tree" && { pwd -W 2>/dev/null || pwd; })
 MSYS_NO_PATHCONV=1 docker run --rm -e APP_ID="$APP_ID" -e VERSION_NAME -e VERSION_CODE -e ENTITLEMENTS \
