@@ -17,8 +17,9 @@ cp "$T/build/gpu/host/bin/reims-vgpu-compile" "$T/build/gpu/dist/bin/"
 cp "$T/build/gpu/host/LICENSES.txt" "$T/build/gpu/dist/LICENSES.txt"
 cp "$T/work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h" "$T/build/gpu/dist/include/"
 TREE=$(cd "$T" && { pwd -W 2>/dev/null || pwd; })
-MSYS_NO_PATHCONV=1 docker run --rm --network none -v "$TREE:/work" -w /work \
-  ipa-apk-builder bash -ec 'bash scripts/build-gpu.sh host'
+MSYS_NO_PATHCONV=1 docker run --rm -e RUSTUP_HOME=/opt/rustup -e CARGO_HOME=/opt/cargo \
+  -v "$TREE:/work" -w /work ipa-apk-builder bash -ec \
+  'rustup target add aarch64-linux-android && bash scripts/build-gpu.sh lib host'
 test -s "$T/build/gpu/host/bin/gpu-host"
 printf 'performance gpu-host rebuilt: '
 sha256sum "$T/build/gpu/host/bin/gpu-host"

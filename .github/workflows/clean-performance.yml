@@ -4,7 +4,7 @@ name: IPAEngine 0.3 Performance 2 Candidate
 
 on:
   push:
-    branches: ['work/v0.3.0-performance-2']
+    branches: ['work/v0.3.0-perf2-pipeline-trial']
     paths:
       - '.github/workflows/clean-performance.yml'
       - 'overlay/**'
