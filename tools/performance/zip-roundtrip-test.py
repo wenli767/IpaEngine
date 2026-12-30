@@ -256,8 +256,14 @@ with tempfile.TemporaryDirectory(prefix="ipa-performance-roundtrip-") as temp:
     out = Path(temp)
     binary, archive, status_file = (out / "ring.bin", out / "logs.zip", out / "device.txt")
     status_file.write_text(status)
+    kernel = ROOT / "overlay/kernel"
+    ipc = (kernel / "ipc.cpp").read_text()
+    iokit = (kernel / "iokit.cpp").read_text()
+    (out / "production-probes.inc").write_text(
+        ipc[ipc.index("void diagnostic_message("):ipc.index("void destroy_msg(", ipc.index("void diagnostic_message("))]
+        + iokit[iokit.index("void diagnostic_swap("):iokit.index("// How long a swap waits")])
     subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-pthread", "-I" + str(ROOT / "overlay/kernel"),
+                    "-pthread", "-I" + str(kernel), "-I" + temp, "-I" + str(ROOT / "overlay/gpu/host"),
                     str(ROOT / "tools/performance/zip-roundtrip-emitter.cpp"),
                     "-o", str(out / "emitter")], check=True)
     subprocess.run([str(out / "emitter"), str(binary)],
@@ -284,11 +290,15 @@ with tempfile.TemporaryDirectory(prefix="ipa-performance-roundtrip-") as temp:
         assert read_status == status
     outcome = assess_session(session, read_status)
     assert outcome["recorder"]["source"]["boot_join_verified"], outcome["recorder"]
-    assert outcome["domains"]["loading"]["observed_complete_ipc_chains"] == 1
+    assert outcome["domains"]["loading"]["observed_complete_ipc_chains"] == 2
+    compiler = next(t for t in outcome["domains"]["loading"]["transactions"] if t["service"] == 320)
+    assert compiler["compiler_message_token"] and compiler["within_manual_loading_window"]
     assert outcome["domains"]["audio"]["joined_connections"] == 1
     assert outcome["domains"]["audio"]["no_client_discard_verified_bytes"] == 384
     speaker = outcome["domains"]["audio"]["no_client_incidents"][0]["speaker"]
     assert any(r[2] == 101 and r[5] == speaker and r[7] == 384 for r in session[1])
     assert any(r[2] == 112 and r[5] == speaker and r[7] for r in session[1])
-    assert outcome["domains"]["gameplay"]["fully_joined_swap_count"] == 1
+    assert outcome["domains"]["gameplay"]["fully_joined_swap_count"] == 2
+    assert any(s["guest_owner"] == 310 and s["joined"] and s["attempt"] == 2
+               for s in outcome["domains"]["gameplay"]["swaps"])
     print("Production native writer -> Java Share ZIP -> offline 3-domain assessment passed")
