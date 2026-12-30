@@ -27,13 +27,13 @@ This CI test is an **evidence collector**, not an automated judge of game playab
 
 - `result=EVIDENCE_CAPTURED_REVIEW_REQUIRED` means the launch was attempted and evidence was collected; it does **not** mean the game rendered or ran correctly.
 - If essential screenshots or logs are missing, the job fails with `result=BLOCKED_EVIDENCE_CAPTURE_MISSING`. Other infrastructure and installation failures continue to block.
-- The workflow still checkpoints installed Android/iOS state separately and uploads the bounded evidence artifact. Inspect the screenshots and guest logs together to identify the actual launch blocker.
+- The workflow uploads a **small focused evidence artifact immediately after the Android test**, before checkpoint compression or cache saving. It includes the result summary, guest launch/board diagnostics, post-launch guest and Android logs, and launch screenshots. **Full diagnostic files are uploaded separately only when a test step fails.** The large Android/iOS checkpoint is saved independently afterward and is not included in the evidence ZIP. Inspect the screenshots and guest logs together to identify the actual launch blocker.
 
 The historical [run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) showed **Starting…** at 60 and 70 seconds despite a green badge. That is why game acceptance must be decided by evidence review, not workflow success.
 
 ## UI navigation catalogue
 
-The [version-specific UI catalogue](hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness first explores Home, read-only Settings choices, and the installed app's menu, then saves a per-run `ui-catalog.md` with the screenshot/XML paths and actual visible labels in the diagnostic artifact. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. No preferences or installed apps are modified during catalogue capture.
+The [version-specific UI catalogue](hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness uses the already-verified v0.3.0 settings/menu map without re-exploring it on routine runs. Set `capture_ui_catalog=true` only when mapping a changed UI; that pass saves screenshot/XML pairs and a per-run `ui-catalog.md`. Normal runs capture only the app launch and diagnostic evidence. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. Catalogue passes never change preferences or installed apps.
 
 ## Evidence-driven development loop
 
@@ -52,7 +52,7 @@ Use this loop for IPAEngine compatibility and performance work, including but no
 1. Go to [Actions](https://github.com/wenli767/IpaEngine/actions), select **IPAEngine ARM64 preserved v0.3 test**, then **Run workflow** on `work/free-arm64-game-staging`. Normal documentation commits on `main` do not launch this test.
 2. For an ordinary retest, leave **`bootstrap=false`** and omit update fields. Set `bootstrap=true` **only** when a fresh first-time initialization is intentionally authorized and no usable checkpoint exists.
 3. To test an in-place replacement of the installed baseline, supply both **`update_apk_url`** and its exact lowercase 64-character **`update_sha256`**. First verify matching package and signing certificate; do not use a separate-package fork build.
-4. Open the resulting Actions run and download the `ipaengine-v03-highway-test-evidence` artifact. Review `capabilities.txt`, captured UI screenshots/XML, `guest-debug-logs.txt`, Android `logcat`, and the workflow step summary. Evidence artifacts have a **7-day** retention setting.
+4. Open the resulting Actions run as soon as the **Upload immediate focused diagnostic evidence** step finishes; its `ipaengine-v03-highway-test-evidence` artifact is available before checkpoint saving completes. Review `capabilities.txt`, game screenshots, `guest-launch-boundary.txt`, `guest-after-game-launch.txt`, and `game-run-logcat.txt`. On failed tests, `ipaengine-v03-highway-failure-details` contains additional traces. Set `capture_ui_catalog=true` only when the settings/menu UI needs remapping. Evidence artifacts have **7-day** retention.
 
 The companion **IPAEngine ARM64 game harness syntax verification** workflow checks shell syntax only; its success says nothing about Android or the game.
 
