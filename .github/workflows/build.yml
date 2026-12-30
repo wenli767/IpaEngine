@@ -173,28 +173,22 @@ jobs:
           done
           unzip -Z1 out/ipa-engine.apk > "$RUNNER_TEMP/entries"
           if grep -Eq '^assets/daemons/idroid-(installd|dns|location|cellular|pkgclient)$' "$RUNNER_TEMP/entries"; then exit 1; fi
-          # Check the rebuilt host actually made it into the APK. The builder
-          # repacks/strips the original library; compare it to the same stripped
-          # pinned binary, never to a 0.12 artifact.
+          # The upstream v0.14 GPU host, shim and libraries are release-matched.
+          # No v0.13 host rebuild, deferred-release or custom memory shim is packaged.
           docker run --rm --network none -v "$PWD/artifacts:/a:ro" -v "$PWD/out:/o:ro" ipa-apk-builder sh -eu -c '
             N=/opt/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
-            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libgpuhost.so > /tmp/packed-host
-            "$N/llvm-strings" /tmp/packed-host | grep -F "ipa-gpu v0.4"
             "$N/llvm-strip" -o /tmp/host /o/tree/build/gpu/host/bin/gpu-host
-            cmp /tmp/packed-host /tmp/host
-            "$N/llvm-strings" /tmp/packed-host > /tmp/host-strings
-            grep -Fxq "IPA_PERF_FILE" /tmp/host-strings
-            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroidpanel.so > /tmp/panel
-            "$N/llvm-nm" -D /tmp/panel > /tmp/panel-symbols
-            grep -Fq Java_dev_idroid_panel_PerformanceCapture_bind /tmp/panel-symbols
-            grep -Fq Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool /tmp/panel-symbols
-            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroid_vulkan.so > /tmp/packed-shim
-            "$N/llvm-nm" -D /tmp/packed-shim > /tmp/shim-symbols
-            grep -Fq ipa_vk_memory_sample /tmp/shim-symbols
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libgpuhost.so | cmp - /tmp/host
+            "$N/llvm-strip" -o /tmp/shim /o/tree/build/gpu/driver/libidroid_vulkan.so
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroid_vulkan.so | cmp - /tmp/shim
             "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
             "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile
             unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu_compile.so | cmp - /tmp/compile
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroidpanel.so > /tmp/panel
+            "$N/llvm-nm" -D /tmp/panel > /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_bind /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool /tmp/panel-symbols
           '
           cat "$RUNNER_TEMP/apk.txt"
           grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
