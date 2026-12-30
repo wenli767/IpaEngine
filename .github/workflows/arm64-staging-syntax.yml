@@ -24,6 +24,11 @@ on:
         description: "Required SHA-256 when updating the APK"
         type: string
         required: false
+      capture_ui_catalog:
+        description: "Remap settings and app menu (usually unchanged; off by default)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
             ipaengine-arm64-v03-
 
       - name: Restore Android data, or require explicit first-run authorization
+        id: restore_state
         timeout-minutes: 7
         shell: bash
         run: |
@@ -73,7 +79,9 @@ jobs:
             # Repair four previously damaged, locally bundled guest executables.
             # Only rewrite files actually sparse, byte-for-byte with their original
             # content and metadata. Do not touch iOS firmware's intended holes.
-            GUEST="$DATA/data/ma7moud3ly.ipaengine/files/root"
+            # /data/data is an absolute symlink inside Android and is not a
+            # usable host-side path. /data/user/0 is the real bind-mounted path.
+            GUEST="$DATA/user/0/ma7moud3ly.ipaengine/files/root"
             test -d "$GUEST" || {
               echo "::error::Restored app root not found: $GUEST"; exit 1;
             }
@@ -138,7 +146,42 @@ jobs:
       - name: Boot restored native ARM64 Android, test IPAEngine v0.3 and Highway Afterglow
         env:
           GH_TOKEN: ${{ github.token }}
+          CAPTURE_UI_CATALOG: ${{ inputs.capture_ui_catalog || 'false' }}
         run: bash tools/ci/ipaengine-native-arm64-game.sh
+
+      # Review evidence as soon as the game test exits, without waiting for
+      # the separate (large) Android cache compression/upload.
+      - name: Upload immediate focused diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipaengine-v03-highway-test-evidence
+          path: |
+            native-arm64-results/capabilities.txt
+            native-arm64-results/cache-guest-file-repair.txt
+            native-arm64-results/restored-ios-validation.txt
+            native-arm64-results/guest-launch-boundary.txt
+            native-arm64-results/guest-after-game-launch.txt
+            native-arm64-results/game-run-logcat.txt
+            native-arm64-results/game-activities.txt
+            native-arm64-results/game-at-*.png
+            native-arm64-results/game-at-*.xml
+            native-arm64-results/game-frame-hashes.txt
+            native-arm64-results/ui-catalog.md
+            native-arm64-results/catalog-*.png
+            native-arm64-results/catalog-*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+      # Full troubleshooting files only when a step actually fails.
+      - name: Upload full diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipaengine-v03-highway-failure-details
+          path: native-arm64-results/
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Stop Android and checkpoint installed iOS state even if game fails
         id: checkpoint
@@ -148,6 +191,12 @@ jobs:
           set -euo pipefail
           DATA="$RUNNER_TEMP/redroid-data"
           ARCHIVE="$RUNNER_TEMP/ipaengine-redroid-state.tar.zst"
+          # Never publish an untested checkpoint after a failed restore or repair.
+          if [ "${{ steps.restore_state.outcome }}" != success ]; then
+            echo "Restore/repair failed: retain the previous cached checkpoint."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Keep the last good cache when the restored iOS validation itself fails.
           if [ -f native-arm64-results/capabilities.txt ] &&
              grep -q '^result=BLOCKED_INVALID_RESTORED_IOS_STATE' native-arm64-results/capabilities.txt; then
@@ -177,11 +226,3 @@ jobs:
           path: ${{ runner.temp }}/ipaengine-redroid-state.tar.zst
           key: ipaengine-arm64-v03-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Upload bounded screenshots and diagnostic evidence, not Android data
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipaengine-v03-highway-test-evidence
-          path: native-arm64-results/
-          retention-days: 7
-          if-no-files-found: warn
