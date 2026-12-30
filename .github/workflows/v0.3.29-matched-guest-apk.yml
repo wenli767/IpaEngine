@@ -1,0 +1,516 @@
+# Owner-requested v0.3.29: build v0.13 XR renderer with pinned v0.14 partial memory-map fix.
+# Includes direct Downloads log saving without changing firmware, Turnip or GPU guest bundle.
+# Build only after source, signer, package, version and asset checksum gates.
+# CI self-trigger: scoped v0.3.29 partial-map workflow file.
+# User has specifically requested delivery of an APK; publish verified testing prerelease only.
+name: v0.3.29 Matched v0.13 iOS Metal Guest Test APK
+
+on:
+  push:
+    branches: [work/v0.3.29-matched-metal-guest]
+    paths:
+      - '.github/workflows/v0.3.29-matched-guest-apk.yml'
+      - 'overlay/**'
+      - 'overlay.lock'
+      - 'tools/overlay/**'
+      - 'tools/performance/**'
+      - 'tools/android/gpu-driver-priority-test.py'
+      - 'tools/overlay/install-turnip.sh'
+      - 'tools/overlay/build-v013-partial-gpu.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v0329-matched-guest-signed-apk
+  cancel-in-progress: true
+
+env:
+  IDROID_TAG: v0.11.0
+  IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
+  APP_ID: dev.wenli767.ipaengine.experimental
+  VERSION_NAME: '0.3.29'
+  VERSION_CODE: '103332'
+  IPA_USE_PINNED_V013_GPU: '1'
+  BASE_SOURCE_SHA: d96498b2a10ee8da66cb3a9ae93fcf9475ea9b76
+  EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Require exact scoped six-file production diff and pinned iDroid
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || { echo "::error::Existing testing signing bundle is unavailable; no substitute allowed"; exit 1; }
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          git merge-base --is-ancestor "$BASE_SOURCE_SHA" HEAD
+          changes="$(git diff --name-only "$BASE_SOURCE_SHA" HEAD -- overlay overlay.lock tools/overlay tools/performance)"
+          while IFS= read -r changed; do
+            [ -n "$changed" ] || continue
+            case "$changed" in
+              tools/overlay/build-v013-partial-gpu.sh|tools/overlay/build.sh|tools/overlay/install-v013-guest-bundle.sh|overlay/app/src/dev/idroid/panel/GuestFiles.java|overlay/app/src/dev/idroid/panel/LogShare.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java|overlay/app/res/values/strings-ipa.xml|overlay/app/res/values-ar/strings-ipa.xml) ;;
+              *) echo "::error::Unexpected production change: $changed"; exit 1 ;;
+            esac
+          done <<< "$changes"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sh -n tools/overlay/install-turnip.sh
+          sh -n tools/overlay/build-v013-partial-gpu.sh
+          sh -n tools/overlay/build.sh
+          sh -n tools/overlay/install-v013-guest-bundle.sh
+          grep -Fq '15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68' tools/overlay/install-v013-guest-bundle.sh
+          grep -Fq 'memory_map_is_partial = 1' tools/overlay/build-v013-partial-gpu.sh
+          grep -Fq 'PATCH_SHA=871084942fad1b469fbc6c06f6458c9deb40c68f' tools/overlay/build-v013-partial-gpu.sh
+          grep -Fq 'R.string.ipa_settings_save_logs' overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java
+          grep -Fq 'LogShare.saveToDownloads(app, zip)' overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java
+          grep -Fq 'MediaStore.Downloads.EXTERNAL_CONTENT_URI' overlay/app/src/dev/idroid/panel/LogShare.java
+          python3 - <<'PY'
+          from pathlib import Path
+          t = Path('overlay/app/src/dev/idroid/panel/GuestFiles.java').read_text()
+          before = 'static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) throws IOException {'
+          assert t.count('LazyStore.start(c, root);') == 1
+          assert t.index(before) < t.index('LazyStore.start(c, root);') < t.index('Device device = Device.current(c);')
+          assert Path('overlay/app/src/dev/idroid/panel/LazyStore.java').is_file()
+          PY
+          sh tools/overlay/check.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Execute shipped Java driver-priority method on the host
+        run: python3 tools/android/gpu-driver-priority-test.py
+      - name: Verify original v0.13 XR blend fix and v0.14 partial memory map provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          grep -Fq "wire's version 3" upstream/idroid/kernel/gpu.cpp
+          grep -Fq 'b.environment().put(ShaderPrecompile.ENV' upstream/idroid/app/src/dev/idroid/panel/Gpu.java
+          grep -Fq 'ShaderPrecompile.start(' upstream/idroid/app/src/dev/idroid/panel/Gpu.java
+          tmp=$(mktemp)
+          trap 'rm -f "$tmp"' EXIT
+          curl -fsSL --retry 3 -o "$tmp" 'https://raw.githubusercontent.com/tiann/iDroid/v0.13.0/gpu/patches/metal2vulkan/Use-in-place-XR-blending-past-the-dual-source-attach.patch'
+          test "$(git hash-object "$tmp")" = 9c5db63090d36135de0b8a1b283b7e0bd43a6d7c
+          grep -Fq 'use the existing shader blend over the input attachment or tile image' "$tmp"
+          grep -Fq 'maxFragmentDualSrcAttachments' "$tmp"
+          curl -fsSL --retry 3 -o "$tmp" 'https://raw.githubusercontent.com/tiann/iDroid/80bc3041164a58d7b3b6eb9b5d65a943c41d2015/gpu/patches/reims-vgpu/graphics-allow-partial-memory_map-without-capping-ho.patch'
+          test "$(git hash-object "$tmp")" = 871084942fad1b469fbc6c06f6458c9deb40c68f
+          grep -Fq 'memory_map_is_partial' "$tmp"
+      - name: Source regressions from production overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/overlay/stage.sh
+          (cd out/tree/tools/fwprep && ./with-apfs.sh vet ./... && ./with-apfs.sh test -skip Sileo ./...)
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
+          tmp=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -Iout/tree/kernel tools/performance/cache-map-test.cpp -o "$tmp/cache-map"
+          "$tmp/cache-map"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$tmp/jit-pauth"
+          "$tmp/jit-pauth"
+
+  build:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Require same reviewed source and persistent signing key
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASE_SOURCE_SHA" HEAD
+          changes="$(git diff --name-only "$BASE_SOURCE_SHA" HEAD -- overlay overlay.lock tools/overlay tools/performance)"
+          while IFS= read -r changed; do
+            [ -n "$changed" ] || continue
+            case "$changed" in
+              tools/overlay/build-v013-partial-gpu.sh|tools/overlay/build.sh|tools/overlay/install-v013-guest-bundle.sh|overlay/app/src/dev/idroid/panel/GuestFiles.java|overlay/app/src/dev/idroid/panel/LogShare.java|overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java|overlay/app/res/values/strings-ipa.xml|overlay/app/res/values-ar/strings-ipa.xml) ;;
+              *) echo "::error::Unexpected production change: $changed"; exit 1 ;;
+            esac
+          done <<< "$changes"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || { echo "::error::Persistent test signing key missing"; exit 1; }
+      - name: Stage checksum-verified v0.3.28 GPU host, translator and Turnip
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          baseline="$RUNNER_TEMP/IpaEngine-v0.3.28.apk"
+          curl -fsSL --retry 3 -o "$baseline" 'https://github.com/wenli767/IpaEngine/releases/download/ipaengine-v0.3.28-lazy-store-test.1/IpaEngine-v0.3.28.apk'
+          echo "e1ea0eb49dc8c3fff442d55ca3f3513130ac1a20c4169eb2bbee05d4e994ea93  $baseline" | sha256sum -c -
+          sh tools/overlay/prebuilt.sh "$baseline"
+          # Reuse exact released GPU binaries; do not rebuild the renderer.
+          for pair in \
+              'libgpuhost.so gpu/host/bin/gpu-host' \
+              'libreims_vgpu_compile.so gpu/host/bin/reims-vgpu-compile' \
+              'libreims_vgpu.so gpu/host/lib/libreims_vgpu.so'; do
+            set -- $pair
+            unzip -p "$baseline" "lib/arm64-v8a/$1" | cmp - "artifacts/$2"
+          done
+          test -s artifacts/gpu/bundle/reims-graphics.bundle/reims-graphics
+          echo '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac  artifacts/gpu/driver/libvulkan_freedreno.so' | sha256sum -c -
+          readelf -h artifacts/gpu/driver/libvulkan_freedreno.so | grep -q AArch64
+          readelf -h artifacts/gpu/host/lib/libreims_vgpu.so | grep -q AArch64
+      - name: Install official v0.13.0 iOS Metal guest bundle matching the GPU host
+        shell: bash
+        run: |
+          set -euo pipefail
+          guest_apk="$RUNNER_TEMP/iDroid-v0.13.0.apk"
+          curl -fsSL --retry 3 -o "$guest_apk" 'https://github.com/tiann/iDroid/releases/download/v0.13.0/iDroid-v0.13.0.apk'
+          echo "15ce45c1636adc0d69777b6eaf7499c42d876cc20ae7d689790e86d81407ef68  $guest_apk" | sha256sum -c -
+          sh tools/overlay/install-v013-guest-bundle.sh "$guest_apk"
+          test -s artifacts/gpu/bundle/reims-graphics.bundle/reims-graphics
+          baseline="$(unzip -p "$RUNNER_TEMP/IpaEngine-v0.3.28.apk" assets/gpu/reims-graphics.bundle/reims-graphics | sha256sum | cut -d' ' -f1)"
+          matched="$(sha256sum artifacts/gpu/bundle/reims-graphics.bundle/reims-graphics | cut -d' ' -f1)"
+          test "$matched" != "$baseline" || { echo "::error::Guest Metal bundle did not change"; exit 1; }
+          test "$matched" = "$(unzip -p "$guest_apk" assets/gpu/reims-graphics.bundle/reims-graphics | sha256sum | cut -d' ' -f1)"
+          echo "Matched iOS Metal guest is byte-identical to official pinned iDroid v0.13.0"
+      - name: Prepare official pinned Android build image
+        run: docker build -q -t ipa-apk-builder tools/apk-builder
+      - name: Build and sign IpaEngine 0.3.29 with persistent experimental key
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+          export SIGN_KEY_PASS="$SIGN_KS_PASS"
+          export SIGN_ALIAS=ipaexperimental
+          export SIGN_KS="$RUNNER_TEMP/ipaexperimental-signing.p12"
+          trap 'rm -f "$SIGN_KS"' EXIT
+          (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
+          test -s "$SIGN_KS"
+          keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+          sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          grep -Fq 'build.sh: keeping staged matching GPU trio (no old-host rebuild)' "$RUNNER_TEMP/build.log"
+          if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then
+            echo "::error::A required build component was missing"
+            exit 1
+          fi
+          test -s out/ipa-engine.apk
+          # Check every guest Metal asset against the exact upstream v0.13 APK.
+          official="$RUNNER_TEMP/iDroid-v0.13.0.apk"
+          unzip -Z1 "$official" | grep '^assets/gpu/reims-graphics.bundle/' | grep -v '/            old="$(unzip -p "$RUNNER_TEMP/IpaEngine-v0.3.28.apk" "lib/arm64-v8a/$library" | sha256sum | cut -d' ' -f1)"
+            new="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$library" | sha256sum | cut -d' ' -f1)"
+            test "$old" = "$new" || { echo "::error::Unexpected GPU binary change $library"; exit 1; }
+          done
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -F ">$GITHUB_SHA<" out/tree/app/res/values/ipa-source-revision.xml
+      - name: Verify APK signer, package, version and standalone artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" verify --print-certs /o/ipa-engine.apk
+            "$BT/aapt2" dump badging /o/ipa-engine.apk | head -1
+          ' > "$RUNNER_TEMP/apk-info.txt"
+          cat "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
+          built_turnip=$(sha256sum artifacts/gpu/driver/libvulkan_freedreno.so | awk '{print $1}')
+          apk_turnip=$(unzip -p out/ipa-engine.apk lib/arm64-v8a/libvulkan_freedreno.so | sha256sum | awk '{print $1}')
+          test "$built_turnip" = "$apk_turnip" || { echo '::error::Turnip in APK does not match pinned replacement'; exit 1; }
+          test "$apk_turnip" = '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac' || { echo '::error::Wrong Turnip release library'; exit 1; }
+          # The official iDroid build intentionally strips debug data from all
+          # three GPU binaries. Repeat the exact pinned NDK strip in the same
+          # Docker image used for this APK; never compare against unstripped bytes.
+          docker run --rm --network none \
+            -v "$PWD/artifacts/gpu/host:/source:ro" \
+            -v "$RUNNER_TEMP:/verified" \
+            ipa-apk-builder sh -euc '
+              ndkdir="$ANDROID_NDK/toolchains/llvm/prebuilt"
+              strip="$ndkdir/$(ls "$ndkdir" | head -1)/bin/llvm-strip"
+              "$strip" -o /verified/expected-libgpuhost.so /source/bin/gpu-host
+              "$strip" -o /verified/expected-libreims_vgpu_compile.so /source/bin/reims-vgpu-compile
+              "$strip" -o /verified/expected-libreims_vgpu.so /source/lib/libreims_vgpu.so
+            '
+          for name in libgpuhost.so libreims_vgpu_compile.so libreims_vgpu.so; do
+            expected="$(sha256sum "$RUNNER_TEMP/expected-$name" | awk '{print $1}')"
+            actual="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$name" | sha256sum | awk '{print $1}')"
+            test "$actual" = "$expected" || { echo "::error::GPU $name missing or different after exact LLVM strip"; exit 1; }
+            printf '%s  %s\n' "$actual" "$name" >> "$RUNNER_TEMP/gpu-trio.sha256"
+          done
+          mkdir -p dist
+          cp out/ipa-engine.apk dist/IpaEngine-v0.3.29.apk
+          (cd dist && sha256sum IpaEngine-v0.3.29.apk > IpaEngine-v0.3.29.sha256)
+          printf '%s  %s\n' "$apk_turnip" 'lib/arm64-v8a/libvulkan_freedreno.so' > dist/turnip-27.0.0-devel-binary.sha256
+          cp "$RUNNER_TEMP/gpu-trio.sha256" dist/idroid-v013-partial-gpu-trio.sha256
+          {
+            printf 'Git source SHA: %s\n' "$GITHUB_SHA"
+            printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
+            printf 'Package: %s\n' "$APP_ID"
+            printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
+            printf 'GPU host/translator from verified v0.3.28; phone Metal guest bundle from pinned official iDroid v0.13.0. v0.11 kernel (wire 3), Turnip 27, JIT, LazyStore unchanged.\n'
+            printf 'Source GPU: iDroid v0.13.0 commit 4303b0f16d2c339d9c2df44ad9711fa0fa5d4673\n'
+            printf 'Partial-map fix Git blob: 871084942fad1b469fbc6c06f6458c9deb40c68f\n'
+            printf 'Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6\n'
+            printf 'Turnip packaged library sha256: %s\n' "$apk_turnip"
+            printf 'S20 MPS/IOSurface rendering acceptance unverified. Only the iOS guest Metal driver is changed; no root reset.\n'
+          } > dist/build-metadata.txt
+          cat dist/IpaEngine-v0.3.29.sha256
+          test -s dist/build-metadata.txt
+          test -s dist/IpaEngine-v0.3.29.apk
+      - name: Upload strictly verified APK and metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: IpaEngine-v0.3.29
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish-testing-prerelease:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ipaengine-v0.3.29-matched-guest-test.1
+    steps:
+      - name: Retrieve validated signed APK
+        uses: actions/download-artifact@v7
+        with:
+          name: IpaEngine-v0.3.29
+          path: dist
+      - name: Verify immutable release gate and exact source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF_NAME" = work/v0.3.29-matched-metal-guest
+          test -s dist/IpaEngine-v0.3.29.apk
+          test -s dist/IpaEngine-v0.3.29.sha256
+          test -s dist/turnip-27.0.0-devel-binary.sha256
+          test -s dist/idroid-v013-partial-gpu-trio.sha256
+          test -s dist/build-metadata.txt
+          (cd dist && sha256sum -c IpaEngine-v0.3.29.sha256)
+          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
+          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
+          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
+          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
+          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
+          grep -Fx "Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6" dist/build-metadata.txt
+          grep -Fx "Source GPU: iDroid v0.13.0 commit 4303b0f16d2c339d9c2df44ad9711fa0fa5d4673" dist/build-metadata.txt
+          grep -Fx "Partial-map fix Git blob: 871084942fad1b469fbc6c06f6458c9deb40c68f" dist/build-metadata.txt
+          grep -Fx "Turnip packaged library sha256: 6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac" dist/build-metadata.txt
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Testing release tag already exists, refusing overwrite"
+            exit 1
+          fi
+      - name: Publish signed direct-APK testing prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            dist/IpaEngine-v0.3.29.apk \
+            dist/IpaEngine-v0.3.29.sha256 \
+            dist/turnip-27.0.0-devel-binary.sha256 \
+            dist/idroid-v013-partial-gpu-trio.sha256 \
+            dist/build-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine v0.3.29 - match v0.13 iOS guest Metal bundle to renderer" \
+            --prerelease \
+            --latest=false \
+            --notes "Experimental v0.3.29 in-place update over v0.3.28. FIX: v0.3.26-28 shipped iDroid v0.13 GPU host/Rust renderer alongside an old v0.11 iOS Metal reims-graphics bundle. This version stages only the official checksum-pinned v0.13 iOS phone Metal bundle, verified byte-for-byte, alongside EXACT unchanged v0.3.28 GPU host, translator, shader helper and Turnip 27. Retains v0.11 ikernel (wire version 3), JIT, audio, LazyStore, logging and installed iOS root/data. Corrects mixed guest/host implementation; Frenzy black screen, MPS and IOSurface success remain unverified until S20 test. No uninstall/reset."
+      - name: Verify public prerelease and exact signed bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .tag_name == $tag and .prerelease == true and .draft == false and
+            .target_commitish == $sha and
+            ([.assets[].name] | index("IpaEngine-v0.3.29.apk") != null) and
+            ([.assets[].name] | index("IpaEngine-v0.3.29.sha256") != null)
+          ' > /dev/null
+          mkdir -p fetched
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern IpaEngine-v0.3.29.apk --dir fetched
+          cmp fetched/IpaEngine-v0.3.29.apk dist/IpaEngine-v0.3.29.apk
+          sha256sum fetched/IpaEngine-v0.3.29.apk
+          echo "Verified direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.29.apk"
+ | while IFS= read -r entry; do
+            expected="$(unzip -p "$official" "$entry" | sha256sum | cut -d' ' -f1)"
+            actual="$(unzip -p out/ipa-engine.apk "$entry" | sha256sum | cut -d' ' -f1)"
+            test "$expected" = "$actual" || { echo "::error::Guest Metal file mismatch: $entry"; exit 1; }
+          done
+          for library in libgpuhost.so libreims_vgpu.so libreims_vgpu_compile.so; do
+            old="$(unzip -p "$RUNNER_TEMP/IpaEngine-v0.3.28.apk" "lib/arm64-v8a/$library" | sha256sum | cut -d' ' -f1)"
+            new="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$library" | sha256sum | cut -d' ' -f1)"
+            test "$old" = "$new" || { echo "::error::Unexpected GPU binary change $library"; exit 1; }
+          done
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -F ">$GITHUB_SHA<" out/tree/app/res/values/ipa-source-revision.xml
+      - name: Verify APK signer, package, version and standalone artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" verify --print-certs /o/ipa-engine.apk
+            "$BT/aapt2" dump badging /o/ipa-engine.apk | head -1
+          ' > "$RUNNER_TEMP/apk-info.txt"
+          cat "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
+          built_turnip=$(sha256sum artifacts/gpu/driver/libvulkan_freedreno.so | awk '{print $1}')
+          apk_turnip=$(unzip -p out/ipa-engine.apk lib/arm64-v8a/libvulkan_freedreno.so | sha256sum | awk '{print $1}')
+          test "$built_turnip" = "$apk_turnip" || { echo '::error::Turnip in APK does not match pinned replacement'; exit 1; }
+          test "$apk_turnip" = '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac' || { echo '::error::Wrong Turnip release library'; exit 1; }
+          # The official iDroid build intentionally strips debug data from all
+          # three GPU binaries. Repeat the exact pinned NDK strip in the same
+          # Docker image used for this APK; never compare against unstripped bytes.
+          docker run --rm --network none \
+            -v "$PWD/artifacts/gpu/host:/source:ro" \
+            -v "$RUNNER_TEMP:/verified" \
+            ipa-apk-builder sh -euc '
+              ndkdir="$ANDROID_NDK/toolchains/llvm/prebuilt"
+              strip="$ndkdir/$(ls "$ndkdir" | head -1)/bin/llvm-strip"
+              "$strip" -o /verified/expected-libgpuhost.so /source/bin/gpu-host
+              "$strip" -o /verified/expected-libreims_vgpu_compile.so /source/bin/reims-vgpu-compile
+              "$strip" -o /verified/expected-libreims_vgpu.so /source/lib/libreims_vgpu.so
+            '
+          for name in libgpuhost.so libreims_vgpu_compile.so libreims_vgpu.so; do
+            expected="$(sha256sum "$RUNNER_TEMP/expected-$name" | awk '{print $1}')"
+            actual="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$name" | sha256sum | awk '{print $1}')"
+            test "$actual" = "$expected" || { echo "::error::GPU $name missing or different after exact LLVM strip"; exit 1; }
+            printf '%s  %s\n' "$actual" "$name" >> "$RUNNER_TEMP/gpu-trio.sha256"
+          done
+          mkdir -p dist
+          cp out/ipa-engine.apk dist/IpaEngine-v0.3.29.apk
+          (cd dist && sha256sum IpaEngine-v0.3.29.apk > IpaEngine-v0.3.29.sha256)
+          printf '%s  %s\n' "$apk_turnip" 'lib/arm64-v8a/libvulkan_freedreno.so' > dist/turnip-27.0.0-devel-binary.sha256
+          cp "$RUNNER_TEMP/gpu-trio.sha256" dist/idroid-v013-partial-gpu-trio.sha256
+          {
+            printf 'Git source SHA: %s\n' "$GITHUB_SHA"
+            printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
+            printf 'Package: %s\n' "$APP_ID"
+            printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
+            printf 'GPU host/translator from verified v0.3.28; phone Metal guest bundle from pinned official iDroid v0.13.0. v0.11 kernel (wire 3), Turnip 27, JIT, LazyStore unchanged.\n'
+            printf 'Source GPU: iDroid v0.13.0 commit 4303b0f16d2c339d9c2df44ad9711fa0fa5d4673\n'
+            printf 'Partial-map fix Git blob: 871084942fad1b469fbc6c06f6458c9deb40c68f\n'
+            printf 'Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6\n'
+            printf 'Turnip packaged library sha256: %s\n' "$apk_turnip"
+            printf 'S20 MPS/IOSurface rendering acceptance unverified. Only the iOS guest Metal driver is changed; no root reset.\n'
+          } > dist/build-metadata.txt
+          cat dist/IpaEngine-v0.3.29.sha256
+          test -s dist/build-metadata.txt
+          test -s dist/IpaEngine-v0.3.29.apk
+      - name: Upload strictly verified APK and metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: IpaEngine-v0.3.29
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish-testing-prerelease:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ipaengine-v0.3.29-matched-guest-test.1
+    steps:
+      - name: Retrieve validated signed APK
+        uses: actions/download-artifact@v7
+        with:
+          name: IpaEngine-v0.3.29
+          path: dist
+      - name: Verify immutable release gate and exact source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF_NAME" = work/v0.3.29-matched-metal-guest
+          test -s dist/IpaEngine-v0.3.29.apk
+          test -s dist/IpaEngine-v0.3.29.sha256
+          test -s dist/turnip-27.0.0-devel-binary.sha256
+          test -s dist/idroid-v013-partial-gpu-trio.sha256
+          test -s dist/build-metadata.txt
+          (cd dist && sha256sum -c IpaEngine-v0.3.29.sha256)
+          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
+          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
+          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
+          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
+          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
+          grep -Fx "Turnip release archive sha256: ae055b9936da6292eccdfe3d0b03e35f37ebe0b5916045637835d84d5358eee6" dist/build-metadata.txt
+          grep -Fx "Source GPU: iDroid v0.13.0 commit 4303b0f16d2c339d9c2df44ad9711fa0fa5d4673" dist/build-metadata.txt
+          grep -Fx "Partial-map fix Git blob: 871084942fad1b469fbc6c06f6458c9deb40c68f" dist/build-metadata.txt
+          grep -Fx "Turnip packaged library sha256: 6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac" dist/build-metadata.txt
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Testing release tag already exists, refusing overwrite"
+            exit 1
+          fi
+      - name: Publish signed direct-APK testing prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            dist/IpaEngine-v0.3.29.apk \
+            dist/IpaEngine-v0.3.29.sha256 \
+            dist/turnip-27.0.0-devel-binary.sha256 \
+            dist/idroid-v013-partial-gpu-trio.sha256 \
+            dist/build-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine v0.3.29 - match v0.13 iOS guest Metal bundle to renderer" \
+            --prerelease \
+            --latest=false \
+            --notes "Experimental v0.3.29 update over v0.3.27, same experimental package and persistent signing key, no data reset. Restore the single LazyStore.start(c, root) call dropped from GuestFiles.install; upstream v0.3.0 starts this store before iOS boots. This addresses the observed store.sock Connection refused when iOS resources are requested. Reuses the verified v0.3.27 GPU host, reims renderer and shader compiler byte-for-byte: v0.13 XR shader and partial-memory-map fixes, Turnip 27, v0.11 guest GPU and kernel retained. Frenzy MPS kernel SIGTRAP may be independent; no on-device fix claimed. Test Frenzy and share logs."
+      - name: Verify public prerelease and exact signed bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .tag_name == $tag and .prerelease == true and .draft == false and
+            .target_commitish == $sha and
+            ([.assets[].name] | index("IpaEngine-v0.3.29.apk") != null) and
+            ([.assets[].name] | index("IpaEngine-v0.3.29.sha256") != null)
+          ' > /dev/null
+          mkdir -p fetched
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern IpaEngine-v0.3.29.apk --dir fetched
+          cmp fetched/IpaEngine-v0.3.29.apk dist/IpaEngine-v0.3.29.apk
+          sha256sum fetched/IpaEngine-v0.3.29.apk
+          echo "Verified direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.29.apk"
