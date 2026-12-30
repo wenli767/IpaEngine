@@ -126,6 +126,12 @@ def main():
     absent = sorted(ALLOWED.keys() - code)
     if absent:
         raise SystemExit("Approved source/hunk manifest drift (missing): " + ", ".join(absent))
+    # The pinned APK supplies the adapter; only the instrumented host may
+    # be replaced. A source-only gate must catch another shim rebuild.
+    gpu_host = (ROOT / "tools/overlay/build-gpu-host.sh").read_text()
+    if ("build-gpu.sh" in gpu_host or "gpu/driver/libidroid_vulkan.so" not in gpu_host
+            or "sha256sum -c" not in gpu_host):
+        raise SystemExit("GPU scope drift: preserve the pinned Vulkan adapter")
     total = 0
     for path in sorted(code):
         old = baseline(path)

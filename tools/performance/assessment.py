@@ -28,6 +28,13 @@ def _events(records):
     return result
 
 
+def _index(rows, key):
+    indexed = defaultdict(list)
+    for row in rows:
+        indexed[key(row)].append(row)
+    return indexed
+
+
 def _one(rows):
     return rows[0] if len(rows) == 1 else None
 
@@ -68,7 +75,9 @@ def _status_metadata(contents, recorder_boot):
             result["recorder_applied"] = {"true": True, "false": False}.get(
                 line.partition(": ")[2].strip().lower())
     result["boot_join_verified"] = bool(
-        result["source_revision"] and result["recorder_boot"] and
+        result["source_revision"] and result["build"] == "0.3.20" and
+        result["idroid_pin"] == "4dd8a9ade0fcb81839612122e55c1730877cf5cc" and
+        result["recorder_boot"] and
         result["recorder_boot"] == recorder_boot and result["recorder_applied"] is True)
     if not result["boot_join_verified"]:
         result["missing"].append("exact build/source and active recorder boot are not jointly verified")
@@ -87,15 +96,20 @@ def _writer_queue_observations(by, speaker, writer, host_aliases, start, finish,
         "writer_scheduler_samples": 0, "verified_queue_intervals": 0,
         "max_writer_queue_ms": None, "min_writer_queue_ms": None,
         "max_writer_queue_interval": None, "writer_queue_at_reprime_ms": None,
-        "reprime_overlapping_queue_intervals": 0,
+        "reprime_overlapping_queue_intervals": 0, "writer_queue_intervals": [],
     }
     if writer is None or len(host_aliases) != 1:
         return result
     alias = next(iter(host_aliases))
     polls = [r for r in by[122] if r[5] == speaker and r[6] == writer[7]
-             and r[7] == alias and r[8] == 0 and start <= r[3] <= finish]
-    samples = [r for r in by[116] if r[5] == alias and start <= r[3] <= finish
-               and any(0 <= poll[3] - r[3] <= 250 * MS for poll in polls)]
+             and r[7] == alias and start <= r[3] <= finish]
+    samples = []
+    for r in by[116]:
+        if r[5] != alias or not start <= r[3] <= finish:
+            continue
+        poll = _one([p for p in polls if 0 <= p[3] - r[3] <= 250 * MS])
+        if poll and poll[8] == 0:
+            samples.append(r)
     result["writer_scheduler_samples"] = len(samples)
     reprime_times = [r[3] for r in probe_rows if r[6] == 10]
     intervals = []
@@ -115,6 +129,7 @@ def _writer_queue_observations(by, speaker, writer, host_aliases, start, finish,
             "running_ms": round(run / MS, 3),
             "slices": slices, "overlapping_exact_reprime_events": overlaps,
         })
+    result["writer_queue_intervals"] = intervals
     result["verified_queue_intervals"] = len(intervals)
     if intervals:
         worst = max(intervals, key=lambda interval: interval["queued_ms"])
@@ -130,60 +145,169 @@ def _writer_queue_observations(by, speaker, writer, host_aliases, start, finish,
     return result
 
 
+def _counter_pairs(inputs, losses):
+    # A totals() call emits 135 then 136 from the same single relay thread.
+    # Pair only adjacent snapshots, not arbitrary latest cumulative values.
+    ordered = sorted(inputs + losses, key=lambda r: (r[3], r[1]))
+    pairs = []
+    for a, b in zip(ordered, ordered[1:]):
+        if a[2] != 135 or b[2] != 136 or not 0 <= b[3] - a[3] <= 10 * MS:
+            continue
+        if min(*a[6:9], *b[6:8]) < 0 or a[6] != a[7] + a[8] + b[6] + b[7]:
+            continue
+        if pairs:
+            prev_a, prev_b = pairs[-1]
+            if any(x < y for x, y in zip((a[6], a[7], b[6], b[7]),
+                                         (prev_a[6], prev_a[7], prev_b[6], prev_b[7]))):
+                continue  # same connection counters cannot reset
+        pairs.append((a, b))
+    return pairs
+
+
+def _time_s(t, origin):
+    return round((t - origin) / SECONDS, 3) if t is not None else None
+
+
 def _audio(by, coverage, origin):
     links = by[118]
     paired = []
     ambiguous = []
+    incidents = []
+    # 129 is cumulative for a speaker, including periods with NO socket.
+    # Do not count the same cumulative number again for every connection.
+    no_client = []
+    for speaker in sorted({r[5] for r in by[129] if r[5]}):
+        samples = [r for r in by[129] if r[5] == speaker]
+        opens = [r for r in by[106] if r[5] == speaker and r[8] == 1]
+        previous = None
+        for row in samples:
+            prior = previous[6] if previous else 0
+            start = previous[3] if previous else opens[0][3] if len(opens) == 1 else None
+            if row[6] < prior:
+                # Same-generation cumulative counters may not reset. Stop
+                # attribution rather than double-count a later value.
+                break
+            if row[6] > prior:
+                no_client.append({"speaker": speaker, "start_s": _time_s(start, origin),
+                                  "end_s": _time_s(row[3], origin),
+                                  "discarded_bytes": row[6]-prior,
+                                  "classification": "observed",
+                                  "first_observable_stage": "speaker relay: no Android client",
+                                  "missing": ["exact loss time within cumulative interval",
+                                              "upstream CoreAudio callback and impact on playback"]})
+            previous = row
+    incidents.extend(no_client)
     for link in links:
         connection, speaker, server, app = link[5:9]
-        closed = [r for r in by[119] if r[5] == connection and r[8] == speaker]
+        closed = [r for r in by[119] if r[5] == connection and r[8] == speaker and r[3] >= link[3]]
         close = _one(closed)
+        later = [r[3] for r in links if r[5] != connection
+                 and r[6] == speaker and r[3] > link[3]]
+        finish = close[3] if close else min(later) if later else float("inf")
+        # AudioTrack can drain after the relay socket closes, until its own
+        # event 97/11 termination. Enrollment itself must be in the socket life.
         tracks = [r for r in by[120] if r[6] == server and r[7] == app
-                  and r[3] >= link[3] and (close is None or r[3] <= close[3])]
+                  and link[3] <= r[3] <= finish]
         track = _one(tracks)
-        # Format can precede OR follow socket accept; it belongs to the
-        # speaker lifetime rather than the Android socket lifecycle.
-        formats = [r for r in by[121] if r[5] == speaker and
-                   (close is None or r[3] <= close[3])]
-        fmt = _newest(formats)
+        if track:
+            competing = []
+            for other in links:
+                if other is link or other[7:9] != link[7:9] or other[3] > track[3]:
+                    continue
+                closes = [r[3] for r in by[119] if r[5] == other[5] and r[8] == other[6]
+                          and r[3] >= other[3]]
+                if not closes or min(closes) >= track[3]:
+                    competing.append(other)
+            if competing:
+                track = None
+        formats = [r for r in by[121] if r[5] == speaker and r[3] <= finish]
+        fmt = _one(formats)
         if track and fmt:
             hz, channels, bits = fmt[6:9]
             frame = channels * (bits // 8)
-            if track[8] != ((hz << 32) | frame):
+            if not hz or not frame or track[8] != ((hz << 32) | frame):
                 track = None
         else:
             hz = frame = None
-        input_rows = [r for r in by[135] if r[5] == connection]
-        drop_rows = [r for r in by[136] if r[5] == connection]
+        input_rows = [r for r in by[135] if r[5] == connection and link[3] <= r[3] <= finish]
+        drop_rows = [r for r in by[136] if r[5] == connection and r[8] == speaker and link[3] <= r[3] <= finish]
+        pairs = _counter_pairs(input_rows, drop_rows)
+        # An unmatched/inconsistent final snapshot must not inherit proof
+        # from an earlier pair; valid earlier intervals are still retained.
         incoming, losses = _newest(input_rows), _newest(drop_rows)
-        unique = bool(server and app and track and fmt and incoming and losses
-                      and (close or not closed) and losses[8] == speaker)
-        probe_rows = [r for r in by[97] if track and r[5] == track[5]]
-        # The guest writer enrollment is explicitly keyed to the same speaker.
-        # Do not add cumulative guest bytes to a socket-lifetime total.
-        writer_enrollments = [r for r in by[112] if r[5] == speaker]
+        final_pair = bool(pairs and pairs[-1] == (incoming, losses))
+        relay_joined = bool(server and app and track and fmt and final_pair
+                            and (close or not closed)
+                            and len([r for r in links if r[5] == connection]) == 1)
+        track_ends = [r[3] for r in by[97] if track and r[5] == track[5]
+                      and r[6] == 11 and r[3] >= track[3]]
+        track_end = min(track_ends) if track_ends else finish
+        probe_rows = [r for r in by[97] if track and r[5] == track[5]
+                      and track[3] <= r[3] <= track_end]
+        writer_enrollments = [r for r in by[112] if r[5] == speaker and r[3] <= finish
+                              and all(r[6:9])]
         writer = _newest([r for r in writer_enrollments if r[3] <= link[3]])
         if not writer:
             writer = _newest(writer_enrollments)
-        pcm_totals = [r for r in by[101] if r[5] == speaker]
-        writer_pcm = _newest(pcm_totals)
+        # A handoff means a single writer cannot represent the entire socket.
+        writer_keys = {tuple(r[6:9]) for r in writer_enrollments
+                       if r[3] >= link[3] or r is writer}
+        if len(writer_keys) != 1:
+            writer = None
+        pcm_totals = [r for r in by[101] if r[5] == speaker and r[3] <= finish]
+        writer_pcm = _newest([r for r in pcm_totals if writer and r[3] >= writer[3]])
         alias_rows = [r for r in by[111] if writer and r[5] == writer[6] and
-                      r[6] == writer[7] and r[8] == writer[8]]
-        host_aliases = {r[7] for r in alias_rows}
-        # Bound a live socket to its own connection; a later socket must not
-        # borrow scheduler evidence from an older speaker incarnation.
-        if close is not None:
-            finish = close[3]
-        else:
-            later = [r[3] for r in links if r[5] != connection
-                     and r[6] == speaker and r[3] > link[3]]
-            finish = min(later) if later else float("inf")
+                      r[6] == writer[7] and r[8] == writer[8] and r[3] <= finish]
+        host_aliases = {r[7] for r in alias_rows if r[7]}
+        unique = bool(relay_joined and writer and writer_pcm)
         start = max(link[3], writer[3]) if writer else link[3]
         queue = _writer_queue_observations(by, speaker, writer, host_aliases,
                                            start, finish, probe_rows, origin)
         priority = _newest([r for r in by[125] if r[5] in host_aliases
                             and link[3] <= r[3] <= finish])
-        speaker_loss = _newest([r for r in by[129] if r[5] == speaker])
+        speaker_loss = _newest([r for r in by[129] if r[5] == speaker and r[3] <= finish])
+        # Examine every retained consistent counter interval, with no double
+        # counting of cumulative bytes. Keep only observed changes as incidents.
+        prev = None
+        healthy_relay = None
+        for a, b in pairs:
+            last = prev[1] if prev else None
+            base = last[6:8] if last else (0, 0)
+            delta = (b[6]-base[0], b[7]-base[1])
+            if min(delta) >= 0 and any(delta):
+                incidents.append({"connection": connection, "speaker": speaker,
+                                  "start_s": _time_s(last[3] if last else link[3], origin),
+                                  "end_s": _time_s(b[3], origin),
+                                  "backlog_drop_bytes": delta[0], "disconnect_drop_bytes": delta[1],
+                                  "classification": "observed" if relay_joined else "unresolved",
+                                  "first_observable_stage": "speaker relay backlog/disconnect",
+                                  "reference_loss_free_interval": healthy_relay,
+                                  "missing": ["precise loss time and upstream cause"]})
+            elif delta == (0, 0):
+                healthy_relay = {"start_s": _time_s(last[3] if last else link[3], origin),
+                                 "end_s": _time_s(b[3], origin), "discarded_bytes": 0}
+            prev = (a, b)
+        if relay_joined:
+            healthy_queue = [i for i in queue["writer_queue_intervals"]
+                             if not i["overlapping_exact_reprime_events"]]
+            reference = min(healthy_queue, key=lambda i: i["queued_ms"]) if healthy_queue else None
+            for interval in queue["writer_queue_intervals"]:
+                if interval["overlapping_exact_reprime_events"]:
+                    incidents.append({"connection": connection, "speaker": speaker,
+                                      "writer": writer[7], "classification": "observed",
+                                      "first_observable_stage": "verified writer runnable delay overlapping re-prime",
+                                      **interval, "reference_queue_interval": reference,
+                                      "missing": ["sub-sample ordering and upstream HAL timing"]})
+            for r in probe_rows:
+                if r[6] in (5, 7, 10):
+                    incidents.append({"connection": connection, "speaker": speaker,
+                                      "track": track[5], "start_s": _time_s(r[3], origin),
+                                      "end_s": _time_s(r[3], origin),
+                                      "classification": "observed",
+                                      "first_observable_stage": {5:"Android underrun", 7:"Android skipped PCM",
+                                                                 10:"Android re-prime"}[r[6]],
+                                      "event_values": r[7:9],
+                                      "missing": ["ordering of earlier writer/relay supply and opaque HAL"]})
         prime = _newest([r for r in probe_rows if r[6] == 14])
         counters = _newest([r for r in probe_rows if r[6] == 2])
         if not unique:
@@ -197,7 +321,7 @@ def _audio(by, coverage, origin):
                         if None not in (received, sent, backlog, disconnected, pending) else None)
         paired.append({
             "connection": connection, "speaker": speaker, "track": track[5] if track else None,
-            "identities_joined": unique, "closed": close is not None,
+            "identities_joined": unique, "relay_joined": relay_joined, "closed": close is not None,
             "duration_s": round((close[3] - link[3]) / SECONDS, 3) if close else None,
             "hz": hz, "bytes_per_frame": frame,
             "received_bytes": received, "forwarded_pcm_bytes": sent,
@@ -205,19 +329,20 @@ def _audio(by, coverage, origin):
             "pending_pcm_bytes": pending, "unaccounted_bytes_at_last_counters": conservation,
             "android_received_bytes": counters[7] if counters else None,
             "android_written_bytes_including_padding": counters[8] if counters else None,
+            "android_skipped_bytes": (_newest([r for r in probe_rows if r[6] == 3]) or [None]*9)[7],
             "android_reprimes": prime[7] if prime else None,
             "android_underrun_count": prime[8] if prime else None,
             "writer_enrollment_identity": writer[7] if writer else None,
-            "writer_accepted_bytes_cumulative": writer_pcm[6] if writer_pcm else None,
+            "writer_accepted_bytes_cumulative": writer_pcm[7] if writer_pcm else None,
             **queue,
             "writer_effective_nice": (
                 priority[6] - (1 << 64) if priority and priority[6] >= (1 << 63)
                 else priority[6] if priority else None),
             "speaker_no_client_drop_bytes_cumulative": speaker_loss[6] if speaker_loss else None,
             "relay_discard_verified_bytes": (backlog + disconnected
-                                            if backlog is not None and disconnected is not None else None),
+                                            if relay_joined and backlog is not None and disconnected is not None else None),
             "missing": (["unique Android peer/track lifecycle"] if not track else []) +
-                       (["per-connection input/send/drop snapshots"] if not (incoming and losses) else []) +
+                       (["paired, conserved per-connection input/send/drop snapshots"] if not final_pair else []) +
                        (["Android playback/underrun counters"] if not (prime and counters) else []) +
                        (["socket close record"] if close is None else []) +
                        (["speaker-matched PCM writer enrollment"] if writer is None else []) +
@@ -235,6 +360,8 @@ def _audio(by, coverage, origin):
         "writer_pcm_records": retained_writer,
         "connection_count": len(links), "joined_connections": sum(p["identities_joined"] for p in paired),
         "connections": paired, "truncated_connections": 0,
+        "relay_joined_connections": sum(p["relay_joined"] for p in paired),
+        "no_client_incidents": no_client, "incidents": incidents,
         "unmatched_connection_ids": ambiguous,
         "first_late_stage": "unresolved: observed guest writer vs relay vs Android playback requires joined interval analysis",
         "proven_mechanism": "Android reprime and PCM silence can follow starvation, not necessarily the earliest scheduling fault",
@@ -246,12 +373,33 @@ def _audio(by, coverage, origin):
     }
 
 
-def _graphics(by, coverage, origin, playable):
-    host_process = {r[5]: r[6] for r in by[60] if r[5] and r[6]}
-    display_peer = {r[5]: r[7] for r in by[85] if r[5] and r[7]}
+def _graphics(by, coverage, origin, phases):
+    host_process = defaultdict(set)
+    display_peer = defaultdict(set)
+    for r in by[60]:
+        if r[5] and r[6]:
+            host_process[r[5]].add(r[6])
+    for r in by[85]:
+        if r[5] and r[7]:
+            display_peer[r[5]].add(r[7])
+    windows = [(attempt, end, next_open) for attempt, _, _, end, next_open in phases
+               if end is not None]
+    def marked_attempt(when):
+        return next((attempt for attempt, start, end in windows
+                     if start <= when and (end is None or when <= end)), None)
+    swap_owners = defaultdict(set)
+    for r in by[131]:
+        if r[7] >> 32 == 1:
+            swap_owners[r[7] & 0xffffffff].add((r[5], r[6], r[3]))
     guest = defaultdict(list)
     for row in by[131]:
         guest[row[6]].append(row)
+    calls_by_swap = _index(by[75], lambda r: (r[5], r[6]))
+    maps_by_swap = _index(by[76], lambda r: (r[5], r[6]))
+    sends_by_sequence = _index(by[69], lambda r: (r[5], r[6]))
+    receives_by_sequence = _index(by[80], lambda r: r[6])
+    applies_by_sequence = _index(by[81], lambda r: (r[5], r[6]))
+    spans_by_swap = _index(by[132], lambda r: r[6])
     result = []
     for token, rows in sorted(guest.items()):
         first = _one([r for r in rows if (r[7] >> 32) == 1])
@@ -260,46 +408,80 @@ def _graphics(by, coverage, origin, playable):
             continue
         owner, swap, begin = first[5], first[7] & 0xffffffff, first[3]
         stages = {(r[7] >> 32) for r in rows}
+        enqueue = _one([r for r in rows if r[7] >> 32 == 3])
+        dequeue = _one([r for r in rows if r[7] >> 32 == 4])
         worker = _one([r for r in rows if (r[7] >> 32) == 6])
-        host_calls = [r for r in by[75] if r[5] == owner and r[6] == swap
-                      and begin <= r[3] <= begin + 5 * SECONDS]
+        attempt = marked_attempt(begin)
+        image = _newest([r for r in by[41] if r[5] == owner and r[3] <= begin])
+        host_calls = [r for r in calls_by_swap[owner, swap]
+                      if begin <= r[3] <= begin + 5 * SECONDS]
         host_id_rows = {r[8] for r in host_calls if r[8]}
         hostid = next(iter(host_id_rows)) if len(host_id_rows) == 1 else None
         host_phases = {r[7] >> 32 for r in host_calls}
-        host_completed = bool((1 in host_phases and 2 in host_phases) or
-                              (3 in host_phases and 4 in host_phases))
-        maps = [r for r in by[76] if hostid is not None and r[5] == hostid and
-                r[6] == swap and begin <= r[3] <= begin + 10 * SECONDS]
+        calls = []
+        for entry_phase, return_phase in ((1, 2), (3, 4)):
+            entries = [r for r in host_calls if r[7] >> 32 == entry_phase]
+            returns = [r for r in host_calls if r[7] >> 32 == return_phase]
+            e, r = _one(entries), _one(returns)
+            if entries or returns:
+                calls.append((e, r))
+        host_completed = bool(calls and all(e and r and e[3] <= r[3]
+                              for e, r in calls) and
+                              all(calls[i][1][3] <= calls[i+1][0][3]
+                                  for i in range(len(calls)-1)))
+        host_entry = calls[0][0] if host_completed else None
+        maps = [r for r in maps_by_swap[hostid, swap]
+                if hostid is not None and begin <= r[3] <= begin + 10 * SECONDS]
         mapping = _one(maps)
-        sent = _one([r for r in by[69] if mapping and r[5] == hostid and
-                     r[6] == mapping[7] and r[7] == 1 and
-                     abs(r[3] - mapping[3]) <= 10 * MS])
-        gen_candidates = {gen for gen, peer in display_peer.items()
-                          if hostid is not None and host_process.get(hostid) == peer}
-        receives = [r for r in by[80] if mapping and r[5] in gen_candidates and r[6] == mapping[7]]
+        sent = _one([r for r in sends_by_sequence[hostid, mapping[7]]
+                     if r[7] == 1 and abs(r[3] - mapping[3]) <= 10 * MS]) if mapping else None
+        gen_candidates = {gen for gen, peers in display_peer.items()
+                          if hostid is not None and len(peers) == 1 and host_process[hostid] == peers}
+        receives = [r for r in receives_by_sequence[mapping[7]] if r[5] in gen_candidates] if mapping else []
         recv = _one(receives)
-        apply = _one([r for r in by[81] if recv and r[5] == recv[5] and r[6] == recv[6]
-                      and r[3] >= recv[3]])
+        apply = _one([r for r in applies_by_sequence[recv[5], recv[6]]
+                      if r[3] >= recv[3]]) if recv else None
         sure = bool(mapping and mapping[8] & 1 and mapping[8] >> 32)
-        spans = [r for r in by[132] if r[6] == token]
+        spans = spans_by_swap[token]
         waits = [r for r in spans if (r[7] >> 32) in (7, 11, 12, 13, 14)]
         gaps = {str(r[7] >> 32): _round_ns(r[3], r[4]) for r in spans}
         missing = []
-        if 3 not in stages: missing.append("SwapEnd enqueue disposition")
-        if 4 not in stages and 8 not in stages and 9 not in stages: missing.append("worker dequeue or drop")
-        if not worker and 8 not in stages and 9 not in stages: missing.append("worker outcome")
+        if not enqueue: missing.append("unique SwapEnd enqueue disposition")
+        if not dequeue: missing.append("unique worker dequeue")
+        if not worker: missing.append("unique worker outcome")
+        if 8 in stages or 9 in stages:
+            missing.append("synchronous fallback/coalesced swap is not a delivered frame chain")
+        if any(r[5] != owner or (r[7] & 0xffffffff) != swap for r in rows + spans):
+            missing.append("conflicting guest swap identity")
+        if sum(abs(t - begin) <= 10 * SECONDS for _, _, t in swap_owners[swap]) != 1:
+            missing.append("ambiguous reused swap ID across guest owners/generations")
+        if enqueue and dequeue and worker and not begin <= enqueue[3] <= dequeue[3] <= worker[3]:
+            missing.append("guest stages out of order")
         if hostid is None: missing.append("unique GPU-host client identity")
         if not host_completed: missing.append("matched GPU host call entry and result")
+        if host_completed and worker and calls[-1][1][3] > worker[3]:
+            missing.append("worker outcome precedes GPU return")
+        if host_entry and dequeue and host_entry[3] < dequeue[3]:
+            missing.append("GPU call precedes worker dequeue")
+        if host_entry and mapping and mapping[3] < host_entry[3]:
+            missing.append("packet mapping precedes GPU call")
         if mapping is None: missing.append("GPU host swap-to-display-sequence mapping")
         if not sure: missing.append("confirmed mapping to actual displayed swap (not merely nearby frame)")
         if not sent: missing.append("host frame send confirmation")
         if not recv: missing.append("matching Android frame receipt")
+        if sent and recv and recv[3] < sent[3]:
+            missing.append("Android receipt precedes host send")
         if not apply: missing.append("matching Android apply")
         result.append({
             "swap_key": token, "swap_id": swap, "guest_owner": owner,
             "gpu_host_id": hostid, "display_sequence": mapping[7] if mapping else None,
             "android_generation": recv[5] if recv else None,
-            "post_playable": begin >= playable if playable else None,
+            "post_playable": bool(attempt) if windows else None,
+            "attempt": attempt, "guest_image": image[6] if image else None,
+            "guest_role": ROLES.get(image[7], "unknown") if image else "unknown",
+            "active_game_scene_verified": False,
+            "scene_activity": "unknown; owner-marked post-Playable window only",
+            "swap_at_s": _time_s(begin, origin),
             "stages_seen": sorted(stages),
             "gpu_host_call_phases": sorted(host_phases),
             "queue_delay_ms": _round_ns(_one([r for r in rows if (r[7] >> 32) == 3])[3],
@@ -324,13 +506,13 @@ def _graphics(by, coverage, origin, playable):
         "unobservable_boundary": "Tiny You scene content/cadence inside guest display surface",
         "unit": "sampled swaps and milliseconds", "denominator": "sampled guest SwapEnds",
         "sampled_swap_count": len(guest), "fully_joined_swap_count": complete,
-        "post_playable_sampled_swaps": len(samples) if playable else None,
+        "post_playable_sampled_swaps": len(samples) if windows else None,
         "swaps": result, "truncated_swaps": 0,
         "active_scene_content_fps_verified": False,
         "first_late_stage": "unresolved unless a delayed joined swap is contrasted with a healthy same-scene swap",
         "alternatives": ["guest never produced SwapEnd", "coalesced earlier swap",
                          "GPU event wait", "host present/scanout", "Android apply delay"],
-        "missing_evidence": (["playable/active scene marker"] if not playable else []) +
+        "missing_evidence": (["manual playable marker"] if not windows else []) +
                             (["no full guest-to-Android swap identity join retained"]
                              if not complete else []) +
                             ["distinct game scene content cadence unverified by frame delivery"],
@@ -347,6 +529,7 @@ def _loading(by, coverage, origin, records):
     by_key = defaultdict(list)
     for row in by[133]:
         by_key[row[6]].append(row)
+    waits_by_reply = _index(by[134], lambda r: r[6])
     for key, rows in sorted(by_key.items()):
         req = [r for r in rows if (r[8] >> 32) == 1]
         recv_service = [r for r in rows if (r[8] >> 32) == 4]
@@ -356,21 +539,27 @@ def _loading(by, coverage, origin, records):
         reasons = []
         if any(len(group) != 1 for group in (req, recv_service, replies, client)):
             reasons.append("ambiguous/reused reply port or missing stage")
+        if entry and service and response and taken and (
+                not all((entry[5], service[5], taken[7], entry[7], key, response[7]))):
+            reasons.append("missing nonzero process/thread/port identity")
         if entry and service and (entry[7] != service[7] or (entry[8] & 0xffffffff) !=
                                   (service[8] & 0xffffffff) or service[3] < entry[3]):
             reasons.append("provider request does not match original destination and message ID")
         if service and response and (response[5] != service[5] or response[3] < service[3]):
             reasons.append("response sender differs from observed provider or predates its receive")
+        if entry and response and response[7] != entry[5]:
+            reasons.append("reply recipient differs from requester")
         if entry and taken and (entry[5] != taken[5]):
             reasons.append("reply consumer differs from requester")
         if response and taken and (response[8] & 0xffffffff) != (taken[8] & 0xffffffff):
             reasons.append("received reply ID differs from enqueued reply")
         if response and taken and (taken[3] < response[3]):
             reasons.append("client received before reply was enqueued")
-        waits = [r for r in by[134] if r[6] == key and taken and
-                 r[7] == taken[7] and r[3] <= taken[3] and
-                 r[4] >= (entry[3] if entry else 0) and r[4] <= taken[3] + 10 * MS]
-        wait = _newest(waits)
+        waits = [r for r in waits_by_reply[key] if taken and
+                 r[5] == taken[5] and r[7] == taken[7] and r[8] == 1
+                 and entry and response and entry[3] <= r[3] <= response[3] <= r[4] <= taken[3]
+                 and r[4] - r[3] >= 20 * MS]
+        wait = _one(waits)
         if not wait:
             reasons.append("no matching >=20-ms wait span with receiving thread")
         complete = not reasons
@@ -381,6 +570,10 @@ def _loading(by, coverage, origin, records):
             "requester": entry[5] if entry else None,
             "service": service[5] if service else None,
             "request_message_id": entry[8] & 0xffffffff if entry else None,
+            "destination_port_generation": entry[7] if entry else None,
+            "receiving_thread": taken[7] if taken else None,
+            "wait_start_s": _time_s(wait[3], origin) if wait else None,
+            "wait_end_s": _time_s(wait[4], origin) if wait else None,
             "response_message_id": response[8] & 0xffffffff if response else None,
             "service_role": next((ROLES.get(x[7], "unknown") for x in reversed(by[41])
                                   if service and x[5] == service[5] and x[3] <= service[3]),
@@ -390,10 +583,13 @@ def _loading(by, coverage, origin, records):
             "reply_to_client_ms": _round_ns(response[3], taken[3]) if response and taken else None,
             "selected_thread_wait_ms": _round_ns(wait[3], wait[4]) if wait else None,
             "complete_observed_ipc_chain": complete,
+            "request_inside_manual_loading_window": bool(entry and
+                any(start <= entry[3] <= end for start, end in windows)),
             "within_manual_loading_window": bool(
                 complete and entry and taken and
                 any(start <= entry[3] <= taken[3] <= end for start, end in windows)),
             "proved_playable_dependency": False,
+            "internal_operation": "unobserved; matched service IPC is not internal compiler/cache/network timing",
             "missing": reasons,
         })
     loads = [{"attempt": attempt,
@@ -428,7 +624,7 @@ def _loading(by, coverage, origin, records):
 def diagnose_observed_boundaries(result):
     """Stage-local conclusions from *complete* identity joins, not time proximity."""
     audio = result["domains"]["audio"]
-    links = [p for p in audio["connections"] if p["identities_joined"]]
+    links = [p for p in audio["connections"] if p.get("relay_joined", p["identities_joined"])]
     relays = [p for p in links if (p.get("relay_discard_verified_bytes") or 0) > 0]
     starved = [p for p in links if (p.get("android_reprimes") or 0) > 0]
     queue_overlaps = [p for p in links if p.get("writer_queue_at_reprime_ms") is not None]
@@ -443,6 +639,9 @@ def diagnose_observed_boundaries(result):
             "of Linux runnable-queue time in an exact-writer-verified sample "
             "interval overlapping a downstream re-prime; this is correlation "
             "only, not proof of the initial cause.")
+    if audio.get("no_client_incidents"):
+        audio["no_client_discard_verified_bytes"] = sum(
+            x["discarded_bytes"] for x in audio["no_client_incidents"])
     if relays:
         audio["classification"] = "observed"
         total = sum(p["relay_discard_verified_bytes"] for p in relays)
@@ -450,6 +649,13 @@ def diagnose_observed_boundaries(result):
             f"At least {total} PCM bytes were lost at the identified speaker-relay "
             f"connection(s); this is proven downstream loss, not proof of its initial cause.")
         audio["strongest_observed_dependency"] = "specific socket connection PCM relay accept/discard/forward"
+    elif audio.get("no_client_incidents"):
+        audio["classification"] = "observed"
+        total = sum(x["discarded_bytes"] for x in audio["no_client_incidents"])
+        audio["first_late_stage"] = (
+            f"At least {total} PCM bytes discarded while no Android client was connected; "
+            "exact playback impact and initial cause remain unobserved.")
+        audio["strongest_observed_dependency"] = "speaker relay no-client loss"
     elif starved:
         audio["classification"] = "observed"
         matched_queue = [p for p in starved if p.get("writer_queue_at_reprime_ms") is not None]
@@ -470,6 +676,10 @@ def diagnose_observed_boundaries(result):
                 "buffered supply; exact upstream writer scheduling at this incident "
                 "and the first CoreAudio callback remain unobserved.")
             audio["strongest_observed_dependency"] = "Android track exhaustion after socket playback supply"
+    elif any(i["classification"] == "observed" for i in audio.get("incidents", [])):
+        audio["classification"] = "observed"
+        audio["first_late_stage"] = "Identity-matched downstream audio incident; earlier supply remains unobserved."
+        audio["strongest_observed_dependency"] = "observed relay / Android audio boundary"
     else:
         audio["strongest_observed_dependency"] = "no complete audio shortfall chain observed"
 
@@ -479,34 +689,64 @@ def diagnose_observed_boundaries(result):
               ("host_round_trip_ms", "GPU host request/return"),
               ("host_to_android_receive_ms", "GPU host display relay"),
               ("android_receive_to_apply_ms", "Android display apply"))
-    # Compare only identity-joined frames from the marked post-playable interval.
-    # No automatic assumption that those frames depict a changing Tiny You scene.
-    if len(joined) >= 3 and all(x.get("total_swapend_to_android_apply_ms") is not None
-                                for x in joined):
-        fastest = min(joined, key=lambda x: x["total_swapend_to_android_apply_ms"])
-        slowest = max(joined, key=lambda x: x["total_swapend_to_android_apply_ms"])
-        differences = [(name, label, (slowest.get(name) or 0) - (fastest.get(name) or 0))
-                       for name, label in stages if slowest.get(name) is not None
-                       and fastest.get(name) is not None]
-        positive = [(name, label, delta) for name, label, delta in differences if delta > 0]
-        if positive:
-            graphics["classification"] = "observed"
-            max_delta = max(x[2] for x in positive)
-            first = next(x for x in positive if x[2] == max_delta)
-            graphics["same_window_comparison"] = {
-                "worst_swap_key": slowest["swap_key"],
-                "reference_swap_key": fastest["swap_key"],
-                "worst_total_ms": slowest["total_swapend_to_android_apply_ms"],
-                "reference_total_ms": fastest["total_swapend_to_android_apply_ms"],
-                "largest_observed_stage_excess": first[1],
-                "stage_excess_ms": round(first[2], 3),
-                "same_game_scene_verified": False,
-            }
-            graphics["first_late_stage"] = (
-                f"Largest measured relative delay in joined post-playable swaps: "
-                f"{first[1]} +{first[2]:.3f} ms versus a faster observed frame; "
-                "actual game-scene FPS and whether scenes match remain unknown.")
-            graphics["strongest_observed_dependency"] = first[1]
+    # Assess every retained frame, including drops and incomplete traces,
+    # before choosing examples. Cohorts are the same marked attempt and actual
+    # producer/image/host/display generation, NOT proof of a changing scene.
+    cohorts = defaultdict(list)
+    for frame in joined:
+        key = tuple(frame.get(k) for k in ("attempt", "guest_owner", "guest_image",
+                                            "gpu_host_id", "android_generation"))
+        if all(v is not None for v in key) and frame.get("total_swapend_to_android_apply_ms") is not None:
+            cohorts[key].append(frame)
+    references = {}
+    for frames in cohorts.values():
+        reference = min(frames, key=lambda x: x["total_swapend_to_android_apply_ms"])
+        for frame in frames:
+            references[frame["swap_key"]] = reference
+    graphics["incidents"] = []
+    comparisons = []
+    for frame in graphics["swaps"]:
+        incident = {"swap_key": frame["swap_key"], "at_s": frame.get("swap_at_s"),
+                    "attempt": frame.get("attempt"), "scene_activity_verified": False,
+                    "classification": "unresolved", "missing": list(frame.get("missing", []))}
+        reference = references.get(frame["swap_key"])
+        if 9 in frame.get("stages_seen", []) and "conflicting guest swap identity" not in incident["missing"]:
+            incident.update(classification="observed", first_observable_stage="guest swap coalesced")
+            incident["missing"].append("whether this dropped swap affected active Tiny You gameplay")
+        elif reference:
+            different = [(label, frame[name]-reference[name])
+                         for name, label in stages if frame.get(name) is not None
+                         and reference.get(name) is not None and frame[name] > reference[name]]
+            if different:
+                largest = max(different, key=lambda x: x[1])
+                incident.update(classification="observed", first_observable_stage=different[0][0],
+                                first_stage_excess_ms=round(different[0][1], 3),
+                                reference_swap_key=reference["swap_key"],
+                                reference_total_ms=reference["total_swapend_to_android_apply_ms"],
+                                total_ms=frame["total_swapend_to_android_apply_ms"])
+                comparisons.append((frame, reference, largest))
+            else:
+                incident["missing"].append("no excess in observed stages versus faster same-producer frame")
+        else:
+            incident["missing"].append("no verified same-producer, same-attempt faster reference")
+        incident["missing"].append("active scene/content cadence unobservable")
+        graphics["incidents"].append(incident)
+    if comparisons:
+        slowest, fastest, largest = max(comparisons, key=lambda x:
+            x[0]["total_swapend_to_android_apply_ms"] - x[1]["total_swapend_to_android_apply_ms"])
+        label, delta = largest
+        graphics["classification"] = "observed"
+        graphics["same_window_comparison"] = {
+            "worst_swap_key": slowest["swap_key"], "reference_swap_key": fastest["swap_key"],
+            "worst_total_ms": slowest["total_swapend_to_android_apply_ms"],
+            "reference_total_ms": fastest["total_swapend_to_android_apply_ms"],
+            "largest_observed_stage_excess": label, "stage_excess_ms": round(delta, 3),
+            "same_game_scene_verified": False}
+        graphics["first_late_stage"] = (
+            f"Largest measured relative delay in joined post-playable swaps: "
+            f"{label} +{delta:.3f} ms versus a faster same-producer frame; "
+            "active game scene content and FPS remain unknown.")
+        graphics["strongest_observed_dependency"] = label
     if "strongest_observed_dependency" not in graphics:
         graphics["strongest_observed_dependency"] = (
             "swap-to-present-to-Android identity chain"
@@ -517,6 +757,36 @@ def diagnose_observed_boundaries(result):
     candidates = [t for t in loading["transactions"]
                   if t["complete_observed_ipc_chain"]
                   and t["within_manual_loading_window"]]
+    loading["incidents"] = []
+    fastest_by_request = {}
+    for t in candidates:
+        key = (t.get("requester"), t.get("service"), t.get("request_message_id"))
+        prior = fastest_by_request.get(key)
+        if prior is None or t["selected_thread_wait_ms"] < prior["selected_thread_wait_ms"]:
+            fastest_by_request[key] = t
+    for t in loading["transactions"]:
+        if not t["within_manual_loading_window"]:
+            if t.get("request_inside_manual_loading_window"):
+                loading["incidents"].append({
+                    "reply_port_generation": t["reply_port_generation"],
+                    "start_s": t.get("request_at_s"), "end_s": t.get("client_received_at_s"),
+                    "classification": "unresolved",
+                    "first_observable_stage": "incomplete or post-Playable client reply",
+                    "missing": t.get("missing", []) + ["complete chain wholly within marked loading window"]})
+            continue
+        key = (t.get("requester"), t.get("service"), t.get("request_message_id"))
+        ref = fastest_by_request[key]
+        stages = ("request_to_service_ms", "service_to_reply_ms", "reply_to_client_ms")
+        delta = [(k, t[k] - ref[k]) for k in stages if t.get(k) is not None and ref.get(k) is not None
+                 and t[k] > ref[k]]
+        loading["incidents"].append({
+            "reply_port_generation": t["reply_port_generation"],
+            "start_s": t.get("wait_start_s"), "end_s": t.get("wait_end_s"),
+            "classification": "observed", "wait_ms": t["selected_thread_wait_ms"],
+            "first_observable_stage": delta[0][0] if delta else "matched blocked-client IPC wait",
+            "first_stage_excess_ms": round(delta[0][1], 3) if delta else None,
+            "reference_reply_port_generation": ref["reply_port_generation"] if ref is not t else None,
+            "missing": ["internal provider operation and Tiny You readiness dependency unobservable"]})
     if candidates:
         loading["classification"] = "observed"
         biggest = max(candidates, key=lambda t: t["selected_thread_wait_ms"] or -1)
@@ -553,7 +823,7 @@ def _select_examples(result):
         links, key=lambda p: (
             # Unjoined numeric loss is not enough to attribute a speaker/track;
             # prefer complete identities before ranking severity.
-            bool(p.get("identities_joined")),
+            bool(p.get("relay_joined", p.get("identities_joined"))),
             max(0, p.get("relay_discard_verified_bytes") or 0),
             max(0, p.get("android_reprimes") or 0),
             max(0, p.get("writer_queue_at_reprime_ms") or 0),
@@ -589,13 +859,17 @@ def _select_examples(result):
 def assess_session(session, source_metadata=""):
     header, records, coverage, invalid = session
     origin = header["origin"]
+    meta = _status_metadata(source_metadata, header.get("boot"))
+    if header.get("schema") != 3:
+        meta["boot_join_verified"] = False
+        meta["missing"].append("v0.3.20 requires schema 3")
+    if not meta["boot_join_verified"]:
+        records = []  # Never diagnose an unverified/detached or wrong-boot file.
     by = _events(records)
     phases = list(capture_phases(records)) if records else []
-    playable = next((end for _, _, _, end, _ in phases if end is not None), None)
     partitions = {str(p): {"overwritten": value.get("overwritten", 0),
                            "missing": value.get("missing", 0), "dropped": value.get("dropped", 0)}
                   for p, value in sorted(coverage.items())}
-    meta = _status_metadata(source_metadata, header.get("boot"))
     common = {"window_start_s": round((min(r[3] for r in records)-origin)/SECONDS, 3) if records else None,
               "window_end_s": round((max(r[4] for r in records)-origin)/SECONDS, 3) if records else None}
     result = {
@@ -605,8 +879,8 @@ def assess_session(session, source_metadata=""):
                      "source": meta},
         "measurement_interval": common,
         "domains": {
-            "audio": _audio(by, partitions.get("2"), origin),
-            "gameplay": _graphics(by, partitions.get("3"), origin, playable),
+            "audio": _audio(by, {p: partitions.get(p) for p in ("1", "2", "6")}, origin),
+            "gameplay": _graphics(by, {p: partitions.get(p) for p in ("2", "3", "4", "6")}, origin, phases),
             "loading": _loading(by, partitions.get("2"), origin, records),
         },
         "limitations": [
@@ -619,10 +893,17 @@ def assess_session(session, source_metadata=""):
     for domain in result["domains"].values():
         domain["usable_interval"] = common
         domain["comparison"] = "no controlled before/after pair in this ZIP"
+    if not meta["boot_join_verified"]:
+        result["limitations"].append("No diagnosis: recorder boot/source provenance unverified.")
+        for domain in result["domains"].values():
+            domain["missing_evidence"].insert(0, "matching active boot/source provenance")
     if invalid:
         result["limitations"].append(f"{invalid} invalid recorder rows excluded")
     if any(any(v.values()) for v in partitions.values()):
         result["limitations"].append("recorder retention loss; chains may be incomplete")
+    if any(partitions.get("2", {}).values()):
+        result["domains"]["loading"]["missing_evidence"].append(
+            "guest partition lost/overwritten records; opening IPC coverage is not assured")
     return _select_examples(diagnose_observed_boundaries(result))
 
 
@@ -638,6 +919,11 @@ def human_assessment(result):
                       f"  Scope: directly observed stages are not necessarily the initial cause; "
                       f"internal limit: {item['unobservable_boundary']}.",
                       f"  Next missing evidence: {'; '.join(item['missing_evidence']) or 'none at this sampled boundary'}"])
+        if item.get("incidents"):
+            lines.append(f"  Incident-level records: {len(item['incidents'])}; identities, timing and missing links in JSON.")
+        if key == "audio" and item.get("no_client_discard_verified_bytes"):
+            lines.append(f"  No-client relay loss: {item['no_client_discard_verified_bytes']} PCM bytes "
+                         f"across {len(item['no_client_incidents'])} retained intervals.")
         if item.get("additional_observed_boundary"):
             lines.append(f"  Additional observation: {item['additional_observed_boundary']}")
     lines.append("Use --json or --json-out for ranked incident examples and full aggregate "
@@ -660,6 +946,8 @@ def read_export(archive):
         session = read_session(stream)
     status = ""
     if "device.txt" in names:
+        if sum(e.filename == "device.txt" for e in archive.infolist()) != 1:
+            raise ValueError("duplicate device metadata entry")
         entry = archive.getinfo("device.txt")
         if entry.file_size > 65536:
             raise ValueError("device metadata exceeds safe limit")
@@ -682,7 +970,7 @@ def main():
         if args.json_out:
             args.json_out.write_text(output + "\n", encoding="utf-8")
         print(output if args.json else human_assessment(result))
-        if args.detail and not args.json:
+        if args.detail and not args.json and result["recorder"]["source"]["boot_join_verified"]:
             print("\n--- Detailed retained evidence ---\n" + describe(session))
     except (ValueError, OSError, KeyError, TypeError, OverflowError, zipfile.BadZipFile) as e:
         ap.exit(1, f"assessment unavailable: {e}\n")

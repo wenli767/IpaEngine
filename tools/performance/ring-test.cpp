@@ -207,6 +207,19 @@ int main() {
   ipa_perf_write(ring, IPA_GUEST, 134, phase_begin, phase_end,
                  30, reply_generation, 51, 1);
   assert(ring->cursor[IPA_GUEST] == ipc_first + 5);
+  // Exact IPC dequeue lookup must recognize both normal and compiler-reserved
+  // messages, and reject a recycled/colliding pointer that was not enrolled.
+  const uint64_t generic_key = 0x1000, compiler_key = 0x2000;
+  auto& generic_slot = ring->diagnostic_ipc[ipa_perf_ipc_slot(generic_key, 0)];
+  auto& compiler_slot = ring->diagnostic_ipc[ipa_perf_ipc_slot(compiler_key, 1)];
+  generic_slot.key = generic_key;
+  compiler_slot.key = compiler_key;
+  assert(ipa_perf_ipc_tracked(ring, generic_key));
+  assert(ipa_perf_ipc_tracked(ring, compiler_key));
+  assert(!ipa_perf_ipc_tracked(ring, 0x3000));
+  compiler_slot.key = 0;
+  assert(!ipa_perf_ipc_tracked(ring, compiler_key));
+  generic_slot.key = 0;
   const uint64_t guest_before = ring->cursor[IPA_GUEST];
   struct ipa_perf_aggregate sample = {};
   for (uint64_t second = 1; second <= 325; ++second) {
@@ -219,11 +232,32 @@ int main() {
       if ((call & 127) == 0)
         ipa_perf_aggregate(ring, &sample, now, 1, 5007, 9000000);
     }
+    // 120 Hz display, every fourth SwapEnd sampled (30/s), with actual
+    // guest-side frame stages sharing IPA_GUEST with the opening IPC evidence.
+    for (unsigned frame = 0; frame < 30; ++frame) {
+      const auto key = second * 30 + frame;
+      for (uint64_t stage : {1ull, 2ull, 3ull, 4ull, 6ull, 18ull})
+        ipa_perf_write(ring, IPA_GUEST, 131, now, now, 20, key,
+                       (stage << 32) | (key * 4), 0);
+      for (uint64_t stage : {5ull, 11ull})
+        ipa_perf_write(ring, IPA_GUEST, 132, now, now + 1, 20, key,
+                       (stage << 32) | (key * 4), 0);
+    }
+    // Saturate the existing 64/s loading breadcrumb admission lane.
+    for (unsigned call = 0; call < 80; ++call)
+      if (ipa_perf_admit(ring, 38, now, 64))
+        ipa_perf_write(ring, IPA_GUEST, 133, now, now, 30, call,
+                       service_generation, (uint64_t{1} << 32) | 31);
+    // Background PCM cumulative counters are retained alongside swaps and IPC.
+    for (uint64_t event : {101ull, 102ull, 117ull, 128ull, 129ull, 135ull, 136ull})
+      ipa_perf_write(ring, IPA_GUEST, event, now, now, 600, second, 0, 0);
     for (unsigned frame = 0; frame < 500; ++frame)
       ipa_perf_write(ring, IPA_GPU, 63, now, now, 19, frame, 0, 0);
   }
   assert(ring->cursor[IPA_GPU] > ipa_perf_slots[IPA_GPU]);
-  assert(ring->cursor[IPA_GUEST] - guest_before <= 325 * 10);
+  assert(ring->cursor[IPA_GUEST] - guest_before >= 325 * (30 * 8 + 64 + 7));
+  assert(ring->cursor[IPA_GUEST] - guest_before <= 325 * (30 * 8 + 64 + 7 + 10));
+  assert(ring->cursor[IPA_GUEST] - ipc_first < ipa_perf_slots[IPA_GUEST]);
   assert(ring->cursor[IPA_SUMMARY] >= 324);
   assert(ring->cursor[IPA_IDENTITY] == mappings + 3);
   assert(identity[mappings].event == 60 && identity[mappings + 2].event == 62);

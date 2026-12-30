@@ -32,6 +32,7 @@ class AssessmentTest(unittest.TestCase):
         add(2, 118, 0.7, 501, 600, 10, 11)
         if not omit_audio_track:
             add(1, 120, 0.8, 700, 10, 11, (48000 << 32) | 8)
+        add(2, 112, 0.65, 600, 40, 123, 6000)
         add(2, 101, 0.8, 600, 96000, 96000, 800)
         add(2, 135, 1.0, 501, 48000, 46000, 1500)
         add(2, 136, 1.0, 501, 400, 100, 600)
@@ -39,6 +40,7 @@ class AssessmentTest(unittest.TestCase):
         add(1, 97, 1.2, 700, 14, 3, 4)
         add(2, 119, 1.8, 501, 46016, 0, 600)
 
+        add(6, 41, 0.3, 20, 200, 6, 0)
         add(2, 131, 0.9, 20, 900, (1 << 32) | 44, 0)
         add(2, 131, 0.91, 20, 900, (3 << 32) | 44, 0)
         add(2, 131, 0.92, 20, 900, (4 << 32) | 44, 0)
@@ -142,12 +144,16 @@ class AssessmentTest(unittest.TestCase):
         result = assess_session(read_session(io.BytesIO(wire)), status)
         self.assertFalse(result["recorder"]["source"]["boot_join_verified"])
         self.assertTrue(result["recorder"]["source"]["missing"])
+        self.assertTrue(all(x["classification"] == "unresolved" for x in result["domains"].values()))
+        self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 0)
 
     def test_most_delayed_joined_post_playable_stage_is_exposed_as_observation(self):
         # A speed difference among matched post-playable frames is an observable
         # stage comparison, not automatically a cause of scene-motion stutter.
         frame = lambda key, total, queue: {
             "swap_key": key, "joined": True, "post_playable": True,
+            "attempt": 1, "guest_owner": 20, "guest_image": 200,
+            "gpu_host_id": 555, "android_generation": 777,
             "total_swapend_to_android_apply_ms": total,
             "queue_delay_ms": queue, "host_round_trip_ms": 3.0,
             "host_to_android_receive_ms": 2.0,
@@ -204,7 +210,7 @@ class AssessmentTest(unittest.TestCase):
                 read_export(z)
 
 
-    def with_events(self, append):
+    def with_events(self, append, edit=None):
         """Keep the actual schema-3 ZIP/session and add later retained events."""
         wire, status = self.fixture()
         pieces = [json.loads(line) for line in wire.decode().splitlines()]
@@ -222,6 +228,8 @@ class AssessmentTest(unittest.TestCase):
                          source, a, b, c])
 
         append(add)
+        if edit:
+            edit(rows)
         content = "\n".join(json.dumps(x) for x in [pieces[0], *rows, *coverage]).encode()
         return assess_session(read_session(io.BytesIO(content)), status)
 
@@ -258,8 +266,13 @@ class AssessmentTest(unittest.TestCase):
         # overlap must be described, but never promoted to proved causation.
         def reprime_without_relay_loss(add):
             append(add)
-            add(2, 136, 1.55, 501, 0, 0, 600)
-        downstream = self.with_events(reprime_without_relay_loss)["domains"]["audio"]
+        def zero_relay_loss(rows):
+            for row in rows:
+                if row[2] == 135 and row[5] == 501:
+                    row[8] = 2000
+                if row[2] == 136 and row[5] == 501:
+                    row[6] = row[7] = 0
+        downstream = self.with_events(reprime_without_relay_loss, zero_relay_loss)["domains"]["audio"]
         self.assertEqual(downstream["classification"], "observed")
         self.assertIn("130.000 ms", downstream["first_late_stage"])
         self.assertIn("does not prove the cause", downstream["first_late_stage"])
@@ -298,8 +311,10 @@ class AssessmentTest(unittest.TestCase):
                 add(2, 121, t - 0.005, speaker, 48000, 2, 32)
                 add(2, 118, t, conn, speaker, server, app)
                 add(1, 120, t + 0.002, track, server, app, (48000 << 32) | 8)
+                add(2, 112, t + 0.003, speaker, server, 1300+i, 1400+i)
+                add(2, 101, t + 0.04, speaker, 10000, 10000, 1)
                 add(2, 135, t + 0.05, conn, 10000, 10000-lost, 0)
-                add(2, 136, t + 0.06, conn, lost, 0, speaker)
+                add(2, 136, t + 0.051, conn, lost, 0, speaker)
                 add(1, 97, t + 0.07, track, 14, 0, 0)
                 add(2, 119, t + 0.09, conn, 10000-lost, 0, speaker)
         result = self.with_events(append)["domains"]["audio"]
@@ -325,7 +340,7 @@ class AssessmentTest(unittest.TestCase):
                 add(2, 131, t+0.01, 20, token, (3 << 32) | swap, 0)
                 add(2, 131, t+(0.6 if slow else 0.02), 20,
                     token, (4 << 32) | swap, 0)
-                add(2, 131, t+(0.62 if slow else 0.03), 20,
+                add(2, 131, t+(0.69 if slow else 0.075), 20,
                     token, (6 << 32) | swap, 0)
                 add(3, 75, t+(0.65 if slow else 0.04), 20, swap, (3 << 32), 555)
                 add(3, 75, t+(0.68 if slow else 0.07), 20, swap, (4 << 32), 555)
@@ -398,6 +413,82 @@ class AssessmentTest(unittest.TestCase):
         self.assertNotIn("longest_matched_loading_wait", result)
 
 
+
+    def test_audit_graphics_rejects_coalescing_reversed_calls_and_receive(self):
+        for defect in ("coalesced", "reversed_host", "early_receive", "conflicting_owner"):
+            def edit(rows):
+                if defect == "coalesced":
+                    next(r for r in rows if r[2] == 131 and r[7] >> 32 == 6)[7] = (9 << 32) | 44
+                elif defect == "reversed_host":
+                    r = next(r for r in rows if r[2] == 75 and r[7] >> 32 == 4)
+                    r[3] = r[4] = 920_000_000
+                elif defect == "early_receive":
+                    r = next(r for r in rows if r[2] == 80)
+                    r[3] = r[4] = 990_000_000
+                else:
+                    next(r for r in rows if r[2] == 131 and r[7] >> 32 == 4)[5] = 999
+            with self.subTest(defect=defect):
+                g = self.with_events(lambda add: None, edit)["domains"]["gameplay"]
+                self.assertEqual(g["fully_joined_swap_count"], 0)
+                self.assertFalse(g["swaps"][0]["active_game_scene_verified"])
+
+    def test_audit_audio_requires_writer_and_conserved_in_lifetime_pairs(self):
+        for defect in ("no_writer", "nonconservation", "after_close"):
+            def edit(rows):
+                if defect == "no_writer":
+                    rows[:] = [r for r in rows if r[2] != 112]
+                elif defect == "nonconservation":
+                    next(r for r in rows if r[2] == 135)[6] = 1
+                else:
+                    r = next(r for r in rows if r[2] == 136)
+                    r[3] = r[4] = 3 * SEC
+            with self.subTest(defect=defect):
+                audio = self.with_events(lambda add: None, edit)["domains"]["audio"]
+                self.assertEqual(audio["joined_connections"], 0)
+                self.assertEqual(audio["relay_joined_connections"], 1 if defect == "no_writer" else 0)
+                self.assertEqual(audio["classification"], "observed" if defect == "no_writer" else "unresolved")
+
+    def test_no_client_loss_distinct_intervals_not_cumulative_sum(self):
+        def append(add):
+            add(2, 106, 0.05, 601, 0, 0, 1)
+            add(2, 129, 0.15, 601, 200, 0, 0)
+            add(2, 129, 0.25, 601, 200, 0, 0)
+            add(2, 129, 0.35, 601, 450, 0, 0)
+        audio = self.with_events(append)["domains"]["audio"]
+        self.assertEqual(audio["no_client_discard_verified_bytes"], 450)
+        self.assertEqual([x["discarded_bytes"] for x in audio["no_client_incidents"]], [200, 250])
+        self.assertEqual(len(audio["incidents"]), 3)  # two no-client + one relay interval
+
+    def test_audit_ipc_rejects_wrong_waiter_recipient_or_timeout(self):
+        for defect in ("wrong_wait_process", "wrong_wait_thread", "wrong_recipient", "timeout"):
+            def edit(rows):
+                wait = next(r for r in rows if r[2] == 134)
+                if defect == "wrong_wait_process":
+                    wait[5] = 999
+                elif defect == "wrong_wait_thread":
+                    wait[7] = 999
+                elif defect == "timeout":
+                    wait[8] = 2
+                else:
+                    next(r for r in rows if r[2] == 133 and r[8] >> 32 == 2)[7] = 999
+            with self.subTest(defect=defect):
+                result = self.with_events(lambda add: None, edit)["domains"]["loading"]
+                self.assertEqual(result["observed_complete_ipc_chains"], 0)
+
+    def test_incident_output_covers_all_retained_loading_waits(self):
+        def append(add):
+            for i in range(3):
+                t = 0.11 + i * .1
+                reply, dest = ((1000+i) << 32) | 9, (8 << 32) | 3
+                add(2, 133, t, 30, reply, dest, (1 << 32) | 31)
+                add(2, 133, t+.001, 40, reply, dest, (4 << 32) | 31)
+                add(2, 133, t+.025+i*.005, 40, reply, 30, (2 << 32) | 132)
+                add(2, 134, t+.002, 30, reply, 51, 1, end=t+.04+i*.005)
+                add(2, 133, t+.045+i*.005, 30, reply, 51, (3 << 32) | 132)
+        loading = self.with_events(append)["domains"]["loading"]
+        self.assertEqual(len(loading["incidents"]), 3)
+        self.assertTrue(all(x["classification"] == "observed" for x in loading["incidents"]))
+        self.assertIsNotNone(loading["incidents"][-1]["reference_reply_port_generation"])
 
     def test_unjoined_audio_loss_does_not_displace_verified_connection(self):
         # A malformed speaker/track identity can carry numeric counters.

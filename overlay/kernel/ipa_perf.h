@@ -281,6 +281,12 @@ static inline int ipa_perf_admit(struct ipa_perf_header* h, unsigned lane,
 static inline unsigned ipa_perf_ipc_slot(uint64_t key, int compiler) {
   return compiler ? 48 + (unsigned)((key >> 7) % 16) : (unsigned)((key >> 7) % 48);
 }
+// Caller holds the existing shared IPC lock. Both admission lanes represent
+// the actual enqueued message; a compiler reservation must not hide dequeue.
+static inline int ipa_perf_ipc_tracked(struct ipa_perf_header* h, uint64_t key) {
+  return h && key && (h->diagnostic_ipc[ipa_perf_ipc_slot(key, 0)].key == key ||
+                      h->diagnostic_ipc[ipa_perf_ipc_slot(key, 1)].key == key);
+}
 static inline int ipa_perf_ipc_admit(struct ipa_perf_header* h, uint64_t now, int compiler) {
   return ipa_perf_admit(h, compiler ? 36 : 35, now, compiler ? 4 : 12);
 }

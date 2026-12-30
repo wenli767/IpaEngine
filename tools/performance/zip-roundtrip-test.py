@@ -214,6 +214,28 @@ public final class RoundTrip {
         PerformanceCapture.select(c, true);
         File target = new File(dir, "performance/current.bin");
         Files.copy(Paths.get(args[1]), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        // Selected after a stopped/unrecorded boot must not export the old file.
+        ByteArrayOutputStream stale = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(stale)) {
+            PerformanceCapture.append(c, zip);
+        }
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(stale.toByteArray()))) {
+            check(zip.getNextEntry() == null, "detached stale ring exported");
+        }
+        PerformanceCapture.start(c);
+        Files.copy(Paths.get(args[1]), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        ByteArrayOutputStream wrong = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(wrong)) {
+            PerformanceCapture.append(c, zip);
+        }
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(wrong.toByteArray()))) {
+            check(zip.getNextEntry() == null, "wrong-boot ring exported");
+        }
+        PerformanceCapture.stop(PerformanceCapture.STOP);
+        // Reattach the actual emitted fixture under its correct active identity.
+        c.getSharedPreferences("performance_capture", Context.MODE_PRIVATE).edit().putLong("active", 99).commit();
+        PerformanceCapture.reattach(c);
+        check(PerformanceCapture.token() == 99, "fixture boot failed to reattach");
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(args[2]))) {
             PerformanceCapture.append(c, zip);
             zip.putNextEntry(new ZipEntry("device.txt"));

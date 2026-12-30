@@ -480,7 +480,20 @@ final class PerformanceCapture {
 
     // Open under the rotation lock. A snapshot keeps its inode during a new boot.
     private static synchronized RandomAccessFile snapshot(Context c) {
-        return snapshot(new File(directory(c), CURRENT));
+        if (!selected(c) || !effective()) return null;
+        RandomAccessFile current = snapshot(new File(directory(c), CURRENT));
+        if (current == null) return null;
+        try {
+            byte[] header = new byte[16];
+            current.readFully(header);
+            ByteBuffer h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+            if (h.getLong(0) == MAGIC && h.getLong(8) == boot) {
+                current.seek(0);
+                return current;
+            }
+        } catch (IOException ignored) { }
+        try { current.close(); } catch (IOException ignored) { }
+        return null;
     }
 
     private static RandomAccessFile snapshot(File file) {

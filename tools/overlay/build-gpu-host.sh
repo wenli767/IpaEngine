@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the v0.11-matched host and its diagnostics-enabled loader shim. Keep
+# Build only the v0.11-matched host with diagnostics. Keep
 # the release GPU runtime, driver binaries, guest bundle and protocol.
 set -eu
 TREE=$(cd "$1" && { pwd -W 2>/dev/null || pwd; })
@@ -14,6 +14,9 @@ H=build/gpu/host
 test -s "$H/lib/libreims_vgpu.so"
 test -s "$H/bin/gpu-host"
 test -s "$H/bin/reims-vgpu-compile"
+test -s build/gpu/driver/libidroid_vulkan.so
+# The staged upstream adapter must remain byte-for-byte unchanged.
+sha256sum build/gpu/driver/libidroid_vulkan.so > /tmp/ipa-v0320-adapter.sha256
 # Match the upstream v0.11 build-host flags and link against the checksum-verified
 # release APKs own library. Undefined new protocol/library symbols fail linking.
 "$N/aarch64-linux-android33-clang++" -std=c++17 -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter \
@@ -23,12 +26,5 @@ test -s "$H/bin/reims-vgpu-compile"
   -Wl,-rpath,"\$ORIGIN/../lib:\$ORIGIN"
 "$N/llvm-readelf" -d "$H/bin/gpu-host.new" | grep -F "libreims_vgpu.so"
 mv "$H/bin/gpu-host.new" "$H/bin/gpu-host"
-# The upstream shim target also stages freshly built hook DSOs. Build in a
-# separate staging tree so the verified release copies stay in the APK.
-S=$(mktemp -d)
-cp -a gpu scripts "$S/"
-mkdir -p "$S/work" "$S/build/gpu/driver"
-ln -s /work/work/src "$S/work/src"
-ANDROID_NDK=/opt/android-sdk/ndk/29.0.14206865 bash "$S/scripts/build-gpu.sh" shim
-cp "$S/build/gpu/driver/libidroid_vulkan.so" build/gpu/driver/libidroid_vulkan.so
+sha256sum -c /tmp/ipa-v0320-adapter.sha256
 '

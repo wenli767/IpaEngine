@@ -1071,7 +1071,7 @@ void diagnostic_message(Msg* m, bool enqueue, bool discarded = false, uint32_t p
     // The actual provider dequeued this specific request. The message stays
     // identity-matched under the existing IPC lock; nothing is inferred from
     // an unrelated compiler CPU sample or destination service name.
-    if (!discarded && port_id && generic.key == key && m->reply_port &&
+    if (!discarded && port_id && ipa_perf_ipc_tracked(ring, key) && m->reply_port &&
         m->reply_port != kDead && m->reply_port < kMaxPorts &&
         g->ports[m->reply_port].used &&
         ipa_perf_admit(ring, 38, ipa_perf_now(), 64)) {

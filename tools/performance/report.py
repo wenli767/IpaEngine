@@ -239,12 +239,15 @@ def candidates(by_event, renderers, coverage, origin, frame_matches):
 
 def capture_phases(records):
     markers = defaultdict(dict)
+    ambiguous = set()
     ready = [r[3] for r in records if r[2] == 10]
     for row in records:
         if row[2] == 12 and row[6] in (1, 2):
+            if row[6] in markers[row[7]]:
+                ambiguous.add(row[7])
             markers[row[7]].setdefault(row[6], row[3])
     for attempt, stages in sorted(markers.items()):
-        if 1 not in stages or (2 in stages and stages[2] < stages[1]):
+        if attempt in ambiguous or 1 not in stages or (2 in stages and stages[2] <= stages[1]):
             yield attempt, None, None, None, None
             continue
         start = stages[1]
