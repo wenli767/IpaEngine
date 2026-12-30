@@ -4,7 +4,7 @@
 
 **Change:** Replace only the Android GPU host/translator trio with checksum-pinned official iDroid v0.13.0 release binaries containing the XR in-place blending workaround for the observed `path_blit_frag_lph` dual-source attachment-limit refusal. Retain v0.3.25 source foundation, pinned iDroid v0.11 kernel and guest graphics, Turnip 27.0-devel, JIT, firmware/root, and data-preserving package/signature. This is an experimental ABI-compatible-on-paper pairing, **not proven on Galaxy S20**. Upstream reports graphics corruption on Adreno 650 beginning with iDroid v0.13; do not claim that either WebKit rendering, zoom, audio or performance is fixed.
 
-**ONE NEXT ACTION:** Install the testing APK over v0.3.25 (do not uninstall or reset the iOS root), choose **GPU Driver: Auto** (Turnip), launch Frenzy/Tiny You, examine startup, WebKit GPU pipeline refusals, graphics corruption, unexpected embedded restart, audio/frames and Share Logs. Preserve the prior v0.3.25 APK as a tested rollback candidate. The separately demonstrated missing `LazyStore.start` boot integration remains unresolved and outside this GPU-only release.
+**ONE NEXT ACTION:** Install the testing APK over v0.3.25 (do not uninstall or reset the iOS root), choose **GPU Driver: Auto** (Turnip), launch Frenzy/Tiny You, examine startup, WebKit GPU pipeline refusals, graphics corruption, unexpected embedded restart, audio/frames and Share Logs. Keep the prior v0.3.25 APK as a comparison baseline; Android normally blocks direct downgrade to its lower versionCode, so do not uninstall or assume a data-preserving rollback path. The separately demonstrated missing `LazyStore.start` boot integration remains unresolved and outside this GPU-only release.
 
 ---
 
