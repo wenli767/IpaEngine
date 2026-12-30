@@ -121,11 +121,18 @@ echo "android_child_process_configured=true" >> "$OUTPUT"
 STATE_MARKER="$RUNNER_TEMP/redroid-data/.ipaengine-v03-ios-ready"
 RESTORED=false
 if [ -f "$STATE_MARKER" ]; then
-  # Validate restored iOS, not just a marker filename.
-  test -s "$RUNNER_TEMP/redroid-data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz" &&
-  test -f "$RUNNER_TEMP/redroid-data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd" || {
-    echo "result=BLOCKED_INVALID_RESTORED_IOS_STATE" >> "$OUTPUT"; exit 1;
-  }
+  # Validate INSIDE Redroid: /data/user/0 can be an absolute /data/data
+  # symlink that does not resolve correctly on the host bind-mount path.
+  if ! docker exec -u 0 ipaengine-free-arm64 /system/bin/sh -c \
+      'test -s /data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz &&
+       test -f /data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd' \
+       > "$RESULTS/restored-ios-validation.txt" 2>&1; then
+    docker exec -u 0 ipaengine-free-arm64 /system/bin/sh -c \
+      'ls -ld /data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz /data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd' \
+      >> "$RESULTS/restored-ios-validation.txt" 2>&1 || true
+    echo "result=BLOCKED_INVALID_RESTORED_IOS_STATE" >> "$OUTPUT"
+    exit 1
+  fi
   RESTORED=true
 elif [ "${ALLOW_BOOTSTRAP:-false}" != true ]; then
   echo "result=BLOCKED_NO_SAVED_STATE_BOOTSTRAP_NOT_AUTHORIZED" >> "$OUTPUT"
