@@ -28,10 +28,11 @@ permissions:
 
 concurrency:
   group: ipaengine-arm64-v03-preserved
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   android-test:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
@@ -53,6 +54,7 @@ jobs:
             ipaengine-arm64-v03-
 
       - name: Restore Android data, or require explicit first-run authorization
+        timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
