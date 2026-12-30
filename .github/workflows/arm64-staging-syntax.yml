@@ -156,8 +156,8 @@ jobs:
           fi
           # Keep the last good cache when the restored iOS validation itself fails.
           if [ -f native-arm64-results/capabilities.txt ] &&
-             grep -q '^result=BLOCKED_INVALID_RESTORED_IOS_STATE' native-arm64-results/capabilities.txt; then
-            echo "Restored state failed validation: retain the previous checkpoint."
+             grep -Eq '^result=BLOCKED_(INVALID_RESTORED_IOS_STATE|GUEST_ASSET_REPAIR)' native-arm64-results/capabilities.txt; then
+            echo "Guest state validation/repair failed: retain the previous checkpoint."
             docker stop -t 20 ipaengine-free-arm64 >/dev/null 2>&1 || true
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
