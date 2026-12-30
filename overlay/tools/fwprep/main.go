@@ -52,6 +52,8 @@ func main() {
 		err = macAppsCmd(os.Args[2:])
 	case "cache":
 		err = cacheCmd(os.Args[2:])
+	case "inspect-objc":
+		err = inspectObjcCmd(os.Args[2:])
 	case "camera":
 		err = cameraCmd(os.Args[2:])
 	case "registry":
@@ -109,6 +111,7 @@ func usage() {
        fwprep mac-apps HOME NAME.dmg
        fwprep decrypt IMAGE.aea OUT
        fwprep cache [-from SRC | -patch-only | -cpu-only] [-ldar] [-nopauth] [-nolse2] DIR
+       fwprep inspect-objc -root DIR          read-only installed libobjc guard summary
        fwprep camera ROOT PROVIDER CAPABILITIES.json
        fwprep registry DEVICETREE OUT.bin
        fwprep registry -root DIR [DEVICETREE]
