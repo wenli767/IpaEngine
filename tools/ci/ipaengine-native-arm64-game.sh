@@ -376,6 +376,12 @@ fi
 # Public independent 3D offline game: verify the complete IPA before importing.
 GAME="Highway-Afterglow-WKWebView-latest-unsigned.ipa"
 GAME_URL="https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
+# Keep the previously downloaded test game inside Android /data across runs.
+# This is disposable public test content; no new external secrets or encryption.
+if [ "$RESTORED" = true ] && docker exec -u 0 ipaengine-free-arm64 sh -c \
+  'test -s /data/media/0/Download/Highway-Afterglow-WKWebView-latest-unsigned.ipa'; then
+  echo "game_ipa_download_skipped=restored" >> "$OUTPUT"
+else
 if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   -o "$RUNNER_TEMP/$GAME" "$GAME_URL" > "$RESULTS/game-download.txt" 2>&1; then
   echo "result=BLOCKED_GAME_DOWNLOAD" >> "$OUTPUT"
@@ -388,6 +394,8 @@ if ! echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  $RU
 fi
 $ADB shell mkdir -p /sdcard/Download
 $ADB push "$RUNNER_TEMP/$GAME" "/sdcard/Download/$GAME" > "$RESULTS/game-push.txt"
+
+fi
 
 # IPAEngine's import button uses ACTION_OPEN_DOCUMENT; obtain a content URI
 # through the Android system picker, not an ungranted file:// path.
