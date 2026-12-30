@@ -215,6 +215,7 @@ it and tap **Download iOS**.
 | [docs/optimizations.md](docs/optimizations.md) | what is smaller and faster than iDroid, how, and by how much |
 | [docs/lse.md](docs/lse.md) | older processors (Armv8.0): how their missing instructions run, tests and speed |
 | [docs/building.md](docs/building.md) | building the APK, app mode, `fwprep ranges` |
+| [docs/github-hosted-android-testing.md](docs/github-hosted-android-testing.md) | GitHub Actions ARM64 Android test harness: preserved `/data`, updates, evidence, and limitations |
 | [docs/slim-ios.md](docs/slim-ios.md) | for developers: making a slim iOS on your computer and putting it on the phone |
 | [docs/overlay.md](docs/overlay.md) | how the overlay sits on iDroid, every override, moving to a new iDroid release |
 | [docs/lazy-store.md](docs/lazy-store.md) | fetching iOS on first use: faults, reads, the store, profiles |
