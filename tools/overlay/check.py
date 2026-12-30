@@ -8,7 +8,6 @@ PIN = "80bc3041164a58d7b3b6eb9b5d65a943c41d2015"
 # Legacy experiments are retained as reference on this isolated development
 # branch but must NEVER enter the staged source or APK.
 EXPECTED_EXCLUDED = {
-    "app/src/dev/idroid/panel/AudioCatchUp.java",
     "app/src/dev/idroid/panel/Gpu.java",
     "gpu/host/display_out.hpp",
     "gpu/host/gpu-host.cpp",
