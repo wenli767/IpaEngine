@@ -47,7 +47,6 @@ final class LogShare {
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
-        if (!RuntimeLogging.enabled(c)) throw new IOException(c.getString(R.string.ipa_runtime_logging_disabled));
         return archive(LogProvider.dir(c), out -> {
             PerformanceCapture.append(c, out);
             Device guest = Device.current(c);
