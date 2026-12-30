@@ -1,4 +1,18 @@
-# IPAEngine fork — v0.3.21 plan-only handoff (2026-12-29)
+# IPAEngine fork — v0.3.21 autonomous build handoff
+
+**Status:** Owner authorized v0.3.21 signed GitHub Actions APK build without a manual approval checkpoint. Source implementation on this isolated branch includes **only** two bounded diagnostic additions and version/schema support, all listed in [implementation audit](docs/v0.3.21-implementation-audit.md). Do not claim real-device improvement. No public tag/release authorization.
+
+**Preserved:** installed v0.3.20 guest data and working JIT/PAuth correction, default keyboard and Safe Boot, v0.11 GPU runtime, one opt-in Share Logs ZIP with manual Tiny You Opening/Playable. No guest firmware reset or migration.
+
+**Fix admission:** F1 upstream XR graphics patch omitted pending exact render-format/in-place-support confirmation and Rust build prerequisites. F2 Linux RT scheduling omitted pending same-app-UID permissions and safety proof. Exact WebKit JS scene readiness remains outside source visibility. Do not substitute speculative fixes.
+
+**Targeted new events:** GPU-host selected guest slow method spans (77) and audiomxd time-constraint policy requests/port lookup (137). The old frame/PCM/IPC chains remain. These records do not independently prove JS frame stalls, audio-writer attribution or game-ready critical path.
+
+**Next action:** Run the branch-only **automated, signed v0.3.21 GitHub Actions build**, verify package/signer/version/artifact and deliver the direct artifact link. If an admitted code/build gate fails, fix it and rerun automatically; do not publish a release. Device acceptance is subsequent and unverified.
+
+---
+
+## Historical v0.3.21 plan-only handoff (superseded)
 
 **Status:** v0.3.21 root-cause development plan and source-backed Technical Review completed and corrected on this isolated documentation branch. **No v0.3.21 functional implementation, APK build, signing, release or S20 test has occurred.** See [development plan](docs/v0.3.21-root-cause-development-plan.md) and [technical review](docs/v0.3.21-technical-review.md). The reviewed baseline is v0.3.20 source 470e2580983de62743c09e0081a01d90627dbbda with pinned iDroid v0.11; preserve the working JIT, existing opt-in one-ZIP diagnostics and the three Tiny You targets only.
 
