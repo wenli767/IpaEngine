@@ -242,9 +242,15 @@ with tempfile.TemporaryDirectory(prefix="ipa-performance-roundtrip-") as temp:
                    input=tabular, text=True, check=True, timeout=30)
     (out / "PerformanceCapture.java").write_text(testclass)
     (out / "RoundTrip.java").write_text(runner)
+    # Only the Android diagnostic-logging class needs a compile-time stub;
+    # the original selected/start/attach/append/export method bodies are intact.
+    log_stub = out / "android/util/Log.java"
+    log_stub.parent.mkdir(parents=True)
+    log_stub.write_text('package android.util; public final class Log { '
+                        'public static int w(String tag, String message) { return 0; } }')
     subprocess.run(["javac", "--release", "8", "-d", temp,
-                    str(out / "PerformanceCapture.java"), str(out / "RoundTrip.java")],
-                   check=True)
+                    str(out / "PerformanceCapture.java"), str(out / "RoundTrip.java"),
+                    str(log_stub)], check=True)
     subprocess.run(["java", "-cp", temp, "dev.idroid.panel.RoundTrip",
                     temp, str(binary), str(archive), str(status_file)],
                    check=True, timeout=45)
