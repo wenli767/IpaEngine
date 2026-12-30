@@ -678,6 +678,14 @@ def describe(session, window=None):
         if r[0] != 5:  # The incident reserve duplicates slow records.
             by_event[r[2]].append(r)
     out = [f"Boot {header['boot']}, seconds {(lo-origin)/SECONDS:.2f} to {(hi-origin)/SECONDS:.2f}"]
+    # Event 125 is explicitly in the incident reserve. It is a snapshot of
+    # the last child fault handler state, NOT proof the PC caused the exit.
+    for r in records:
+        if r[0] == 5 and r[2] == 125:
+            out.append(f"Child crash snapshot owner #{r[5]}, image #{r[6]}: "
+                       f"last captured PC 0x{r[7]:x}, fault address 0x{r[8]:x}. "
+                       "Check ikernel.log for signal/si_code, handling state and parent exit; "
+                       "a recovered fault or handler-entry PC is not necessarily fatal.")
     partitions = 6 if header["schema"] == 1 else 8
     if len(coverage) != partitions or invalid:
         out.append(f"Snapshot incomplete, {len(coverage)}/{partitions} partition summaries, {invalid} invalid rows.")
