@@ -297,6 +297,58 @@ fi
 echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
 
 
+# Controlled producer test: IPAEngine 0.3.22 has LazyStore.start(), but the
+# normal guest preparation/boot paths do not visibly invoke it. In prior
+# CPU-mode runs, store.source existed while store.log and store.sock did not.
+# Reproduce EXACTLY the fwprep store invocation defined by LazyStore.start()
+# without modifying the signed APK, confined to disposable Redroid.
+APP_HOME="/data/user/0/dev.wenli767.ipaengine.experimental/files"
+docker exec -u 0 ipaengine-free-arm64 sh -c \
+  'for p in /data/user/0/dev.wenli767.ipaengine.experimental/files/store.source /data/user/0/dev.wenli767.ipaengine.experimental/files/ios.index.gz; do test -s "$p" || exit 3; done' \
+  > "$RESULTS/lazy-source-check.txt" 2>&1 || {
+    echo "result=BLOCKED_MISSING_LAZY_STORE_SOURCE" >> "$OUTPUT"; exit 1;
+  }
+if docker exec -u 0 ipaengine-free-arm64 sh -c \
+  'test -S /data/user/0/dev.wenli767.ipaengine.experimental/files/store.sock' \
+  >/dev/null 2>&1; then
+  echo "lazy_store_preexisting=true" >> "$OUTPUT"
+else
+  echo "lazy_store_preexisting=false" >> "$OUTPUT"
+  FWPREP_PATH="$(docker exec -u 0 ipaengine-free-arm64 sh -c \
+    'find /data/app -type f -name libfwprep.so -print 2>/dev/null | head -n 1' | tr -d '\r')"
+  APP_UID="$(docker exec -u 0 ipaengine-free-arm64 sh -c \
+    'stat -c %u /data/user/0/dev.wenli767.ipaengine.experimental/files' | tr -d '\r')"
+  if [ -z "$FWPREP_PATH" ] || ! echo "$APP_UID" | grep -Eq '^[0-9]+$'; then
+    echo "result=BLOCKED_MISSING_LAZY_STORE_EXECUTABLE_OR_UID" >> "$OUTPUT"
+    exit 1
+  fi
+  printf 'fwprep_binary=%s\napp_uid=%s\n' "$FWPREP_PATH" "$APP_UID" \
+    > "$RESULTS/lazy-store-producer.txt"
+  if ! docker exec -d -u "$APP_UID" ipaengine-free-arm64 /system/bin/sh -c \
+    "cd '$APP_HOME' && '$FWPREP_PATH' store -root '$APP_HOME/root' -source ipsw >> '$APP_HOME/store.log' 2>&1"; then
+    echo "result=BLOCKED_LAZY_STORE_LAUNCH" >> "$OUTPUT"
+    exit 1
+  fi
+  LAZY_READY=false
+  for probe in $(seq 1 35); do
+    if docker exec -u 0 ipaengine-free-arm64 sh -c \
+      'test -S /data/user/0/dev.wenli767.ipaengine.experimental/files/store.sock' \
+      > /dev/null 2>&1; then
+      LAZY_READY=true
+      break
+    fi
+    sleep 0.3
+  done
+  if [ "$LAZY_READY" != true ]; then
+    docker exec -u 0 ipaengine-free-arm64 sh -c \
+      'tail -n 100 /data/user/0/dev.wenli767.ipaengine.experimental/files/store.log 2>&1' \
+      > "$RESULTS/lazy-store-start-error.txt" 2>&1 || true
+    echo "result=BLOCKED_LAZY_STORE_SOCKET_START" >> "$OUTPUT"
+    exit 1
+  fi
+  echo "lazy_store_manual_producer_running=true" >> "$OUTPUT"
+fi
+
 # The iOS installer is finished when setup enables Continue.
 # The app must complete its own first-run flow before importing an IPA.
 ui_capture() {
