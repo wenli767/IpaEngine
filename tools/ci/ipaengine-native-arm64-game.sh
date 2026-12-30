@@ -161,6 +161,40 @@ $ADB shell pm path ma7moud3ly.ipaengine > "$RESULTS/apk-path.txt" 2>&1
 grep -q '^package:' "$RESULTS/apk-path.txt" || {
   echo "result=BLOCKED_EXPECTED_PACKAGE_MISSING" >> "$OUTPUT"; exit 1;
 }
+ui_capture() {
+  local label="$1"
+  timeout 40 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/$label-ui-dump.txt" 2>&1 || true
+  $ADB pull /sdcard/window.xml "$RESULTS/$label.xml" > "$RESULTS/$label-ui-pull.txt" 2>&1 || true
+  $ADB exec-out screencap -p > "$RESULTS/$label.png" 2> "$RESULTS/$label-screencap.txt" || true
+}
+ui_find() {
+  # Pattern is matched against all node label/description fields, not a screenshot.
+  python3 - "$1" "$2" <<'PY'
+import pathlib,re,sys,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1]);pat=sys.argv[2]
+if p.is_file():
+    try:
+        root=ET.parse(p).getroot()
+        for n in root.iter("node"):
+            label=(n.get("text","")+" "+n.get("content-desc","")).strip()
+            if re.search(pat,label,re.I) and n.get("enabled","true")=="true":
+                box=re.findall(r'\d+',n.get("bounds",""))
+                if len(box)==4:
+                    x1,y1,x2,y2=map(int,box)
+                    if x2>x1 and y2>y1:
+                        print((x1+x2)//2,(y1+y2)//2)
+                        break
+    except (ET.ParseError,ValueError):
+        pass
+PY
+}
+ui_tap() {
+  local coords="$(ui_find "$1" "$2")"
+  if [ -z "$coords" ]; then return 1; fi
+  echo "tap_pattern=$2 coords=$coords" >> "$OUTPUT"
+  $ADB shell input tap $coords
+}
+
 if [ "$RESTORED" = true ]; then
   echo "ios_install_skipped=restored" >> "$OUTPUT"
   $ADB shell am start -n ma7moud3ly.ipaengine/dev.idroid.panel.HomeActivity \
@@ -322,39 +356,6 @@ echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
 
 # The iOS installer is finished when setup enables Continue.
 # The app must complete its own first-run flow before importing an IPA.
-ui_capture() {
-  local label="$1"
-  timeout 40 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/$label-ui-dump.txt" 2>&1 || true
-  $ADB pull /sdcard/window.xml "$RESULTS/$label.xml" > "$RESULTS/$label-ui-pull.txt" 2>&1 || true
-  $ADB exec-out screencap -p > "$RESULTS/$label.png" 2> "$RESULTS/$label-screencap.txt" || true
-}
-ui_find() {
-  # Pattern is matched against all node label/description fields, not a screenshot.
-  python3 - "$1" "$2" <<'PY'
-import pathlib,re,sys,xml.etree.ElementTree as ET
-p=pathlib.Path(sys.argv[1]);pat=sys.argv[2]
-if p.is_file():
-    try:
-        root=ET.parse(p).getroot()
-        for n in root.iter("node"):
-            label=(n.get("text","")+" "+n.get("content-desc","")).strip()
-            if re.search(pat,label,re.I) and n.get("enabled","true")=="true":
-                box=re.findall(r'\d+',n.get("bounds",""))
-                if len(box)==4:
-                    x1,y1,x2,y2=map(int,box)
-                    if x2>x1 and y2>y1:
-                        print((x1+x2)//2,(y1+y2)//2)
-                        break
-    except (ET.ParseError,ValueError):
-        pass
-PY
-}
-ui_tap() {
-  local coords="$(ui_find "$1" "$2")"
-  if [ -z "$coords" ]; then return 1; fi
-  echo "tap_pattern=$2 coords=$coords" >> "$OUTPUT"
-  $ADB shell input tap $coords
-}
 ui_capture ios-ready
 if ! ui_tap "$RESULTS/ios-ready.xml" '^Continue$'; then
   echo "result=BLOCKED_NO_IOS_CONTINUE" >> "$OUTPUT"
@@ -367,7 +368,7 @@ docker exec -u 0 ipaengine-free-arm64 sh -c \
   'test -f /data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd && test -s /data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz' || {
   echo "result=BLOCKED_IOS_FILES_INCOMPLETE" >> "$OUTPUT"; exit 1;
 }
-touch "$STATE_MARKER"
+sudo touch "$STATE_MARKER"
 echo "ios_setup_completed=true" >> "$OUTPUT"
 
 fi
