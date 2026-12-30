@@ -46,6 +46,7 @@ sources = {
     rel: (tree / rel).read_text()
     for rel in ("app/src/dev/idroid/panel/HomeActivity.java",
                 "app/src/dev/idroid/panel/MainActivity.java",
+                "app/src/dev/idroid/panel/PanelLink.java",
                 "app/src/dev/idroid/panel/Kernel.java",
                 "app/src/dev/idroid/panel/GuestFiles.java",
                 "app/src/dev/idroid/panel/IpaSettingsActivity.java",
@@ -53,7 +54,7 @@ sources = {
                 "app/src/dev/idroid/panel/UpdateCheck.java")
 }
 for rel, code in sources.items():
-    for extra in ("NumberPad.", "PadKeys.", "IPA_FAST_CONVERT", "IPA_KEYBOARD_TRACE",
+    for extra in ("NumberPad", "PadKeys", "padAttached", "padTap(", "IPA_FAST_CONVERT", "IPA_KEYBOARD_TRACE",
                   "ipa_gpu_trial_detail", "ipa_preload_enable"):
         if extra in code:
             raise SystemExit(f"v0.14.1: retired experiment '{extra}' survives in {rel}")
