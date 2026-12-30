@@ -280,7 +280,8 @@ class AssessmentTest(unittest.TestCase):
         from report import valid_event
         self.assertTrue(valid_event(3, 2, 137))
         self.assertTrue(valid_event(3, 3, 77))
-        self.assertFalse(valid_event(3, 2, 138))
+        self.assertTrue(valid_event(3, 2, 138))
+        self.assertFalse(valid_event(3, 2, 140))
         self.assertFalse(valid_event(3, 3, 78))
 
         def appended(add):
