@@ -320,11 +320,15 @@ final class Kernel {
         }
         try {
             LogShare.beforeBoot(home);
-            process = new ProcessBuilder(cmd)
+            ProcessBuilder launcher = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
-                    .start();
+                    .redirectOutput(new File(home, "ikernel.log"));
+            // Normal iOS boots request the proven JIT path; the emulator checks host support.
+            // Safe Boot preserves the pinned iDroid behavior and does not request JIT.
+            if (!safe && device.ios()) launcher.environment().put("IPA_JIT_PAUTH", "1");
+            else launcher.environment().remove("IPA_JIT_PAUTH");
+            process = launcher.start();
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
                 boot.child = process;
