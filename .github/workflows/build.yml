@@ -179,7 +179,7 @@ jobs:
             grep -q "package: name='dev.wenli767.ipaengine.experimental'" "$RUNNER_TEMP/apk.txt" ||
               { echo "::error::Wrong package identity"; exit 1; }
             grep -q "versionCode='$EXPECTED_CODE'" "$RUNNER_TEMP/apk.txt" ||
-              { echo "::error::Version code does not permit update over v0.3.19"; exit 1; }
+              { echo "::error::Version code does not permit update over installed v0.3.18"; exit 1; }
           fi
           grep -q "versionName='$EXPECTED_NAME'" "$RUNNER_TEMP/apk.txt" ||
             { echo "::error::The APK's version is not the tag's"; exit 1; }
@@ -208,7 +208,7 @@ jobs:
           fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             SHA=$(sha256sum "dist/$NAME.apk" | awk '{print $1}')
-            # Installed v0.3.19's parser requires exactly one provenance line.
+            # Installed v0.3.18 (and historical v0.3.19) requires one provenance line.
             sed -i '/^IPAEngine-Release:/d' dist/notes.md
             printf 'IPAEngine-Release: versionCode=103242 asset=IpaEngine-v0.3.20.apk sha256=%s\n' "$SHA" >> dist/notes.md
           fi
