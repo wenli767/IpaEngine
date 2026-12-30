@@ -192,17 +192,149 @@ if ! grep -q 'ios_installed=ui-reported' "$OUTPUT"; then
   exit 1
 fi
 
-# Public, offline solo iOS test game. Verify against publisher's manifest.
+# The iOS installer is finished when setup enables Continue.
+# The app must complete its own first-run flow before importing an IPA.
+ui_capture() {
+  local label="$1"
+  timeout 40 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/$label-ui-dump.txt" 2>&1 || true
+  $ADB pull /sdcard/window.xml "$RESULTS/$label.xml" > "$RESULTS/$label-ui-pull.txt" 2>&1 || true
+  $ADB exec-out screencap -p > "$RESULTS/$label.png" 2> "$RESULTS/$label-screencap.txt" || true
+}
+ui_find() {
+  # Pattern is matched against all node label/description fields, not a screenshot.
+  python3 - "$1" "$2" <<'PY'
+import pathlib,re,sys,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1]);pat=sys.argv[2]
+if p.is_file():
+    try:
+        root=ET.parse(p).getroot()
+        for n in root.iter("node"):
+            label=(n.get("text","")+" "+n.get("content-desc","")).strip()
+            if re.search(pat,label,re.I) and n.get("enabled","true")=="true":
+                box=re.findall(r'\d+',n.get("bounds",""))
+                if len(box)==4:
+                    x1,y1,x2,y2=map(int,box)
+                    if x2>x1 and y2>y1:
+                        print((x1+x2)//2,(y1+y2)//2)
+                        break
+    except (ET.ParseError,ValueError):
+        pass
+PY
+}
+ui_tap() {
+  local coords="$(ui_find "$1" "$2")"
+  if [ -z "$coords" ]; then return 1; fi
+  echo "tap_pattern=$2 coords=$coords" >> "$OUTPUT"
+  $ADB shell input tap $coords
+}
+ui_capture ios-ready
+if ! ui_tap "$RESULTS/ios-ready.xml" '^Continue$'; then
+  echo "result=BLOCKED_NO_IOS_CONTINUE" >> "$OUTPUT"
+  exit 1
+fi
+sleep 5
+ui_capture ios-home
+echo "ios_setup_completed=true" >> "$OUTPUT"
+
+# Public independent 3D offline game: verify the complete IPA before importing.
 GAME="Highway-Afterglow-WKWebView-latest-unsigned.ipa"
-curl -fsSL --retry 3 -o "$RUNNER_TEMP/$GAME" \
-  "https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
-echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  $RUNNER_TEMP/$GAME" \
-  | sha256sum -c - > "$RESULTS/game-checksum.txt"
+GAME_URL="https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
+if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
+  -o "$RUNNER_TEMP/$GAME" "$GAME_URL" > "$RESULTS/game-download.txt" 2>&1; then
+  echo "result=BLOCKED_GAME_DOWNLOAD" >> "$OUTPUT"
+  exit 1
+fi
+if ! echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  $RUNNER_TEMP/$GAME" \
+  | sha256sum -c - > "$RESULTS/game-sha256.txt" 2>&1; then
+  echo "result=BLOCKED_GAME_HASH_MISMATCH" >> "$OUTPUT"
+  exit 1
+fi
+$ADB shell mkdir -p /sdcard/Download
 $ADB push "$RUNNER_TEMP/$GAME" "/sdcard/Download/$GAME" > "$RESULTS/game-push.txt"
-$ADB shell monkey -p dev.wenli767.ipaengine.experimental -c android.intent.category.LAUNCHER 1 \
+
+# IPAEngine's import button uses ACTION_OPEN_DOCUMENT; obtain a content URI
+# through the Android system picker, not an ungranted file:// path.
+$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
   > "$RESULTS/ipaengine-home.txt" 2>&1 || true
-$ADB shell screencap -p /sdcard/ipaengine-home.png >/dev/null 2>&1 || true
-$ADB pull /sdcard/ipaengine-home.png "$RESULTS/ipaengine-home.png" >/dev/null 2>&1 || true
-echo "result=BLOCKED_GAME_IMPORT_REQUIRES_ANDROID_DOCUMENT_PICKER" >> "$OUTPUT"
-# Do not mark game execution successful without its own actual frame/boot proof.
-exit 1
+sleep 5
+ui_capture before-import
+if ! ui_tap "$RESULTS/before-import.xml" 'Import IPA'; then
+  echo "result=BLOCKED_IMPORT_BUTTON_UNAVAILABLE" >> "$OUTPUT"
+  exit 1
+fi
+sleep 4
+ui_capture picker-initial
+
+# Android DocumentsUI may open in Recent, Downloads or its navigation drawer.
+if ! ui_tap "$RESULTS/picker-initial.xml" 'Highway-Afterglow.*\.ipa'; then
+  if ui_tap "$RESULTS/picker-initial.xml" '^Downloads?$'; then
+    sleep 3
+    ui_capture picker-downloads
+  else
+    # Look for the document picker navigation button.
+    if ui_tap "$RESULTS/picker-initial.xml" 'Show roots|Navigate up|Open navigation drawer|Menu'; then
+      sleep 2
+      ui_capture picker-roots
+      if ui_tap "$RESULTS/picker-roots.xml" '^Downloads?$'; then
+        sleep 3
+        ui_capture picker-downloads
+      fi
+    fi
+  fi
+  if ! ui_tap "$RESULTS/picker-downloads.xml" 'Highway-Afterglow.*\.ipa' 2>/dev/null; then
+    ui_capture picker-unresolved
+    echo "result=BLOCKED_GAME_NOT_VISIBLE_IN_DOCUMENT_PICKER" >> "$OUTPUT"
+    exit 1
+  fi
+fi
+sleep 3
+ui_capture after-game-selection
+# Multi-file picker sometimes requires confirming the selection.
+if ui_tap "$RESULTS/after-game-selection.xml" '^Select$|^Open$'; then
+  sleep 3
+fi
+echo "game_import_selected=true" >> "$OUTPUT"
+
+# Watch the game's appearance in IPAEngine's own installed-app list.
+INSTALLED=false
+for i in $(seq 1 48); do
+  sleep 5
+  ui_capture game-install-progress
+  if ui_find "$RESULTS/game-install-progress.xml" 'Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
+    INSTALLED=true
+    break
+  fi
+done
+$ADB logcat -d -t 4000 > "$RESULTS/game-install-logcat.txt" 2>&1 || true
+if [ "$INSTALLED" != true ]; then
+  echo "result=BLOCKED_GAME_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
+  exit 1
+fi
+echo "game_in_installed_app_list=true" >> "$OUTPUT"
+if ! ui_tap "$RESULTS/game-install-progress.xml" 'Highway|Afterglow'; then
+  echo "result=BLOCKED_GAME_LAUNCH_BUTTON" >> "$OUTPUT"
+  exit 1
+fi
+echo "game_open_requested=true" >> "$OUTPUT"
+sleep 20
+ui_capture game-at-20s
+
+# Exercise a minimal deterministic touch path and collect evidence at 60 s.
+# A changing screen by itself does not establish successful WebGL gameplay.
+ui_tap "$RESULTS/game-at-20s.xml" '^Play$|^Start$|^Solo$|^Drive$' || true
+$ADB shell input tap 540 1200 || true
+sleep 30
+ui_capture game-at-60s
+$ADB shell input tap 800 1800 || true
+sleep 10
+ui_capture game-at-70s
+$ADB logcat -d -t 6000 > "$RESULTS/game-run-logcat.txt" 2>&1 || true
+$ADB shell dumpsys activity activities > "$RESULTS/game-activities.txt" 2>&1 || true
+$ADB shell dumpsys meminfo dev.wenli767.ipaengine.experimental \
+  > "$RESULTS/game-android-memory.txt" 2>&1 || true
+$ADB shell dumpsys gfxinfo dev.wenli767.ipaengine.experimental \
+  > "$RESULTS/game-android-frames.txt" 2>&1 || true
+$ADB shell top -b -n 1 -m 20 > "$RESULTS/game-processes.txt" 2>&1 || true
+sha256sum "$RESULTS"/game-at-*.png > "$RESULTS/game-frame-hashes.txt"
+echo "result=GAME_OPENED_AND_INPUT_EXERCISED_VISUAL_REVIEW_REQUIRED" >> "$OUTPUT"
+echo "Game launch and input were attempted; inspect screenshots and logs before claiming playable 3D gameplay." >> "$GITHUB_STEP_SUMMARY"
