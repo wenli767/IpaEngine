@@ -39,3 +39,10 @@ jobs:
           set -euo pipefail
           python3 tools/performance/report_test.py
           python3 tools/performance/assessment_test.py
+      - name: Verify read-only guest-root compatibility fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          javac --release 8 -d "$T" overlay/app/src/dev/idroid/panel/RootPreflight.java tools/android/RootPreflightTest.java
+          java -cp "$T" dev.idroid.panel.RootPreflightTest
