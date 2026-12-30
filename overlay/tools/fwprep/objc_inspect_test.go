@@ -253,3 +253,51 @@ func TestLargeInspectorRejectsMalformedModernImageIndex(t *testing.T) {
         t.Fatalf("bad modern image index accepted: %s", s)
     }
 }
+
+
+func TestLargeInspectorLegacyImageIndexAndAbsentGuardWords(t *testing.T) {
+    root, dir := buildLargeInspectFixture(t, false, true)
+    mainPath := filepath.Join(dir, "dyld_shared_cache_arm64e")
+    b, err := os.ReadFile(mainPath)
+    if err != nil { t.Fatal(err) }
+    // Legacy index fallback is legal only when modern count is exactly zero.
+    binary.LittleEndian.PutUint32(b[0x1c4:], 0)
+    binary.LittleEndian.PutUint32(b[0x18:], 0x1800)
+    binary.LittleEndian.PutUint32(b[0x1c:], 1)
+    if err := os.Chmod(mainPath, 0600); err != nil { t.Fatal(err) }
+    if err := os.WriteFile(mainPath, b, 0400); err != nil { t.Fatal(err) }
+    if s := inspectInstalledObjc(root); !strings.Contains(s, "state=guarded ") {
+        t.Fatalf("valid legacy image index not accepted: %s", s)
+    }
+    codePath := filepath.Join(dir, "dyld_shared_cache_arm64e.70")
+    code, err := os.ReadFile(codePath)
+    if err != nil { t.Fatal(err) }
+    for i := 0; i < 44; i++ { code[0x1000+i] = 0 }
+    if err := os.Chmod(codePath, 0600); err != nil { t.Fatal(err) }
+    if err := os.WriteFile(codePath, code, 0400); err != nil { t.Fatal(err) }
+    if s := inspectInstalledObjc(root); !strings.Contains(s, "state=unknown ") ||
+        !strings.Contains(s, "ranges=0 ") {
+        t.Fatalf("zero matching guard candidates were misclassified: %s", s)
+    }
+}
+
+func TestLargeInspectorRejectsDuplicateAndMissingImageBacking(t *testing.T) {
+    root, dir := buildLargeInspectFixture(t, false, true)
+    mainPath := filepath.Join(dir, "dyld_shared_cache_arm64e")
+    b, err := os.ReadFile(mainPath)
+    if err != nil { t.Fatal(err) }
+    // Duplicate image-info path is ambiguous even when its address agrees.
+    copy(b[0x1820:0x1840], b[0x1800:0x1820])
+    binary.LittleEndian.PutUint32(b[0x1c4:], 2)
+    if err := os.Chmod(mainPath, 0600); err != nil { t.Fatal(err) }
+    if err := os.WriteFile(mainPath, b, 0400); err != nil { t.Fatal(err) }
+    if s := inspectInstalledObjc(root); !strings.Contains(s, "reason=ambiguous-image") {
+        t.Fatalf("duplicate libobjc images accepted: %s", s)
+    }
+    binary.LittleEndian.PutUint32(b[0x1c4:], 1)
+    if err := os.WriteFile(mainPath, b, 0400); err != nil { t.Fatal(err) }
+    if err := os.Remove(filepath.Join(dir, "dyld_shared_cache_arm64e.70")); err != nil { t.Fatal(err) }
+    if s := inspectInstalledObjc(root); !strings.Contains(s, "state=unknown ") {
+        t.Fatalf("missing target subcache was classified: %s", s)
+    }
+}
