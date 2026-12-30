@@ -1,0 +1,54 @@
+# v0.3.21: bounded slow GPU method timing, applied after ipa-performance.patch
+--- a/gpu/host/gpu-host.cpp
++++ b/gpu/host/gpu-host.cpp
+@@ -767,19 +767,37 @@
+           rp.result = frame_thread(fd, rq.scalars_in ? static_cast<int32_t>(rq.in[0]) : 0,
+                                    rq.scalars_in > 1 && rq.in[1] == 1);
+           break;
+-        case gpulink::kEventExport:
+-        case gpulink::kEventImport:
+-        case gpulink::kMethod:
+-          if (!client) {
+-            rp.result = kIOReturnNotOpen;
+-            break;
+-          }
+-          rp.scalars_out = rq.scalars_out;
+-          rp.result = call(*client, fd, peer.get(), rq, packet.data() + sizeof rq, rp, struct_out);
+-          if (rp.result != kIOReturnSuccess)
+-            VERBOSE("client %llu: op %u selector %#x -> %#x", (unsigned long long)client->id, rq.op,
+-                    rq.selector, rp.result);
+-          break;
++        case gpulink::kEventExport:
++        case gpulink::kEventImport:
++        case gpulink::kMethod: {
++          if (!client) {
++            rp.result = kIOReturnNotOpen;
++            break;
++          }
++          rp.scalars_out = rq.scalars_out;
++          // A selected guest's slow GPU control method is an observable host-side
++          // blocking interval, NOT proof that Tiny You's JS frame producer awaited it.
++          const bool diagnostic_method = ipa_perf_gpu && diagnostic_owner &&
++              rq.op == gpulink::kMethod &&
++              (rq.selector == kRgfxAccelMethodWaitCompletions ||
++               rq.selector == kRgfxAccelMethodSubmit ||
++               rq.selector == kRgfxAccelMethodSubmitBatch ||
++               rq.selector == kRgfxAccelMethodTakeAnswers);
++          const uint64_t diagnostic_begin = diagnostic_method ? ipa_perf_now() : 0;
++          rp.result = call(*client, fd, peer.get(), rq, packet.data() + sizeof rq, rp, struct_out);
++          if (diagnostic_method) {
++            const uint64_t diagnostic_end = ipa_perf_now();
++            if (diagnostic_end > diagnostic_begin + UINT64_C(16000000) &&
++                ipa_perf_admit(ipa_perf_gpu, 38, diagnostic_end, 6))
++              ipa_perf_write(ipa_perf_gpu, IPA_GPU, 77, diagnostic_begin, diagnostic_end,
++                             diagnostic_owner, rq.selector, client->id,
++                             static_cast<uint64_t>(static_cast<uint32_t>(rp.result)));
++          }
++          if (rp.result != kIOReturnSuccess)
++            VERBOSE("client %llu: op %u selector %#x -> %#x", (unsigned long long)client->id, rq.op,
++                    rq.selector, rp.result);
++          break;
++        }
+         default:
+           rp.result = kIOReturnUnsupported;
+       }
