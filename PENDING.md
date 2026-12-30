@@ -1,6 +1,6 @@
 # IPAEngine fork — v0.3.21 autonomous build handoff
 
-**Status:** Owner authorized v0.3.21 signed GitHub Actions APK build without a manual approval checkpoint. Source implementation on this isolated branch includes **only** two bounded diagnostic additions and version/schema support, all listed in [implementation audit](docs/v0.3.21-implementation-audit.md). Do not claim real-device improvement. No public tag/release authorization.
+**Status: v0.3.21 signed APK BUILT and VERIFIED in [GitHub Actions run 52689362184](https://github.com/wenli767/IpaEngine/actions/runs/52689362184).** Source SHA **243faff9d306c84463b02ef7c149eb7024ba7b21**; [direct artifact (ID 18215387593)](https://github.com/wenli767/IpaEngine/actions/runs/52689362184/artifacts/18215387593) contains `IpaEngine-v0.3.21.apk` and `notes.md`. Android package `dev.wenli767.ipaengine.experimental`, versionName **0.3.21**, versionCode **103252**, signer SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. APK SHA-256 `2c9f874be18bf26be78ff6a69206c8a207806b705492c835ee0e0d1792df0650` independently matched the ZIP notes; ZIP SHA-256 `8d057287fdc3b69234b1d92b71a1b0db2f1362035cf8b059ce52d998b9321c3a`. All build, source/Go/JIT/schema, sign/identity and artifact steps passed. No release/tag published. Device effects unverified.
 
 **Preserved:** installed v0.3.20 guest data and working JIT/PAuth correction, default keyboard and Safe Boot, v0.11 GPU runtime, one opt-in Share Logs ZIP with manual Tiny You Opening/Playable. No guest firmware reset or migration.
 
@@ -8,7 +8,7 @@
 
 **Targeted new events:** GPU-host selected guest slow method spans (77) and audiomxd time-constraint policy requests/port lookup (137). The old frame/PCM/IPC chains remain. These records do not independently prove JS frame stalls, audio-writer attribution or game-ready critical path.
 
-**Next action:** Run the branch-only **automated, signed v0.3.21 GitHub Actions build**, verify package/signer/version/artifact and deliver the direct artifact link. If an admitted code/build gate fails, fix it and rerun automatically; do not publish a release. Device acceptance is subsequent and unverified.
+**ONE NEXT ACTION:** Owner installs the verified APK **over the existing v0.3.20 installation without uninstalling/resetting** and tests Frenzy → Tiny You with Performance recording + one normal Share Logs ZIP. Confirm user data, audio, loading and gameplay on the S20. **No device test has occurred and no symptom improvement has been claimed.**
 
 ---
 
