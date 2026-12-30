@@ -38,6 +38,7 @@
 #include "isa_compat.h"
 #include "kevent.h"
 #include "loader.h"
+#include "ipa_cache_map.h"
 #include "lock.h"
 #include "log.h"
 #include "lazy.h"
@@ -1487,6 +1488,25 @@ void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
     uint32_t insn = 0;
     if (read_guest(m.pc, &insn, sizeof insn))
       logf("  insn %#010x", insn);
+    // The exact fetched instruction and registers are logged above/below. This
+    // precomputed identity is not proof of the branch or of disk corruption:
+    // loader/PACGA/GPU private code rewrites can legitimately change the mapping.
+    loader::FaultCacheMap map{};
+    if (loader::fault_cache_map(m.pc, &map)) {
+      char uuid[33];
+      static constexpr char hex[] = "0123456789abcdef";
+      for (int i = 0; i < 16; ++i) {
+        uuid[2 * i] = hex[map.uuid[i] >> 4];
+        uuid[2 * i + 1] = hex[map.uuid[i] & 15];
+      }
+      uuid[32] = 0;
+      logf("  cache-map dyld_shared_cache_arm64e%s uuid %s range %#llx-%#llx prot %u file-offset %#llx pc-file-offset %#llx cause unknown",
+           map.subcache, uuid, (unsigned long long)map.start, (unsigned long long)map.end,
+           map.initial_prot, (unsigned long long)map.file_offset,
+           (unsigned long long)(map.file_offset + m.pc - map.start));
+    } else {
+      logf("  cache-map unknown cause unknown");
+    }
   }
   for (int i = 0; i < 30; i += 4)
     logf("  x%-2d %016llx x%-2d %016llx x%-2d %016llx x%-2d %016llx", i,
