@@ -3,6 +3,8 @@
 #include "ipa_perf_guest.h"
 #include "isa_compat.h"
 #include "jit_pauth.h"
+#include "jscvt_calc.h"
+#include "jscvt_stub.h"
 
 #include <asm/sigcontext.h>
 #include <fcntl.h>
@@ -34,6 +36,8 @@
 namespace idroid::isa_compat {
 namespace {
 
+bool g_fast_convert = false;
+bool g_native_jscvt = false;
 bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_sha3;
 std::atomic<bool> g_cntpct{false};
 bool g_pacga_stubs = true;
@@ -58,41 +62,12 @@ fpsimd_context* fp_context(mcontext_t& m) {
 // signed conversion was exact, with negative zero treated as inexact.
 bool jscvt(mcontext_t& m, uint32_t insn) {
   auto* fp = fp_context(m);
-  if (!fp || (fp->fpcr & 3)) return false;  // Alternate FP modes (AH/FIZ).
-  const uint64_t bits = fp->vregs[(insn >> 5) & 31];
-  const unsigned exponent = (bits >> 52) & 0x7ff;
-  const uint64_t fraction = bits & ((1ull << 52) - 1);
-  const bool negative = bits >> 63;
-  constexpr uint32_t kInvalid = 1u, kInexact = 1u << 4, kInputDenormal = 1u << 7;
-  uint32_t result = 0, exception = 0;
-  bool exact = bits == 0;
-
-  if (exponent == 0x7ff) {
-    exception = kInvalid;
-  } else if (exponent < 1023) {
-    if (exponent || fraction)
-      exception = exponent == 0 && (fp->fpcr & (1u << 24)) ? kInputDenormal : kInexact;
-  } else {
-    const unsigned shift = exponent - 1023;
-    const uint64_t significand = (1ull << 52) | fraction;
-    uint64_t magnitude = 0;
-    bool integral = true;
-    if (shift < 52) {
-      const unsigned right = 52 - shift;
-      magnitude = significand >> right;
-      integral = (significand & ((1ull << right) - 1)) == 0;
-    } else if (shift < 84) {
-      magnitude = significand << (shift - 52);
-    }
-    result = static_cast<uint32_t>(negative ? 0 - magnitude : magnitude);
-    const bool in_range = shift <= 31 && magnitude <= (negative ? 0x80000000ull : 0x7fffffffull);
-    exception = !in_range ? kInvalid : !integral ? kInexact : 0;
-    exact = exception == 0;
-  }
-  if (fp->fpcr & (exception << 8)) return false;  // Trapping FP exceptions.
-  fp->fpsr |= exception;
-  if ((insn & 31) != 31) m.regs[insn & 31] = result;
-  m.pstate = (m.pstate & ~0xf0000000ull) | (exact ? 1ull << 30 : 0);
+  if (!fp) return false;
+  const auto r = jscvt_calc::evaluate(fp->vregs[(insn >> 5) & 31], fp->fpcr);
+  if (!r.supported) return false; // Preserve alternate modes and trapping exception behavior.
+  fp->fpsr |= r.exception;
+  if ((insn & 31) != 31) m.regs[insn & 31] = r.value;
+  m.pstate = (m.pstate & ~0xf0000000ull) | (r.exact ? 1ull << 30 : 0);
   m.pc += 4;
   return true;
 }
@@ -374,6 +349,11 @@ void init() {
   const unsigned long hwcap = getauxval(AT_HWCAP);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
+  // Experimental native conversion is requested only by normal boots.
+  const char* fast = getenv("IPA_FAST_CONVERT");
+  g_fast_convert = g_jscvt && fast && strcmp(fast, "1") == 0;
+  const char* native = getenv("IPA_JSCVT_NATIVE");
+  g_native_jscvt = g_jscvt && native && strcmp(native, "1") == 0;
   const char* jit = getenv("IPA_JIT_PAUTH");
   g_jit_requested = jit && strcmp(jit, "1") == 0;
   g_jit_enabled = g_address_pac && g_jit_requested;
@@ -571,6 +551,22 @@ bool emulate(ucontext_t* uc) {
   auto& m = uc->uc_mcontext;
   uint32_t insn;
   memcpy(&insn, reinterpret_cast<void*>(m.pc), sizeof insn);
+  // A validated native JSCVT stub may trap on unsupported FPCR/exception mode.
+  // Its assembly has restored the full guest frame; emulate at the original PC.
+  if (insn == 0) {
+    uint64_t site = 0;
+    uint32_t original = 0;
+    if (loader::jscvt_stub_fault(m.pc, &site, &original)) {
+      m.pc = site;
+      return jscvt(m, original);
+    }
+  }
+  if (g_fast_convert && (insn & 0xfffffc00u) == 0x1e7e0000u) {
+    const uint64_t site = m.pc;
+    const bool converted = jscvt(m, insn);
+    if (converted && g_native_jscvt) loader::patch_jscvt(site, insn);
+    return converted;
+  }
   // Before the feature flags: a host that has all of JSCVT, PAuth and RCpc still traps these.
   const uint32_t op = insn & 0xffffffe0u;
   if (op == 0xd53be020u) {  // mrs xN, CNTPCT_EL0
@@ -601,8 +597,12 @@ bool emulate(ucontext_t* uc) {
   }
   if (!g_jscvt && !g_address_pac && !g_generic_pac && !g_rcpc && !g_sha3) return false;
   if (plain_forms::plain_form(insn, lacks()) && rewrite_page(m.pc)) return true;
-  if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u)
-    return jscvt(m, insn);
+  if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u) {
+    const uint64_t site = m.pc;
+    const bool converted = jscvt(m, insn);
+    if (converted && g_native_jscvt) loader::patch_jscvt(site, insn);
+    return converted;
+  }
   if (g_sha3 && (insn & 0xff000000u) == 0xce000000u)
     return sha3(m, insn);
   if (g_generic_pac && pacga::is_pacga(insn)) {

@@ -59,3 +59,4 @@ kernel/mach.cpp	4d8990301351bd01eabde5b8a22b467909ede884
 kernel/mig.cpp	8ec5fa869f142b0adbd01e479359db5c3e576735
 kernel/hostlink.cpp	dfbf0d37062822945cf381450441667e9f743ead
 kernel/ipc.h	fad2af779ab3ae98e8436aefbb6e7366b079f6a9
+app/src/dev/idroid/panel/HostSocket.java	f651f0cd357b85d6b3033228de74888c777522c3

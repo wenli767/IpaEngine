@@ -327,8 +327,15 @@ final class Kernel {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(home, "ikernel.log"));
             // Exact working JIT/PAuth port: normal guest boots only; Safe Boot disables.
-            if (!safe && device.ios()) launcher.environment().put("IPA_JIT_PAUTH", "1");
-            else launcher.environment().remove("IPA_JIT_PAUTH");
+            if (!safe && device.ios()) {
+                launcher.environment().put("IPA_JIT_PAUTH", "1");
+                launcher.environment().put("IPA_FAST_CONVERT", "1");
+                launcher.environment().put("IPA_JSCVT_NATIVE", "1");
+            } else {
+                launcher.environment().remove("IPA_JIT_PAUTH");
+                launcher.environment().remove("IPA_FAST_CONVERT");
+                launcher.environment().remove("IPA_JSCVT_NATIVE");
+            }
             PerformanceCapture.enrollGuest(c, launcher);
             process = launcher.start();
             PerformanceCapture.mark(PerformanceCapture.LAUNCH, 0, 0, 0, 0);

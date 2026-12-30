@@ -23,6 +23,9 @@ mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
+# Source revision in ordinary Share Logs identifies the exact APK code.
+SOURCE_SHA=$(git rev-parse HEAD)
+printf '<resources><string name="ipa_source_revision">%s</string></resources>\n' "$SOURCE_SHA" > "$T/app/res/values/ipa-source-revision.xml"
 for p in app web keyboard symbols; do cp "tools/slim/recipes/$p.profile" "$T/app/ios/"; done
 if [ -d artifacts ]; then
   mkdir -p "$T/build"
