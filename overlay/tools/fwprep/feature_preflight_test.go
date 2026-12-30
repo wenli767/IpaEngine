@@ -32,6 +32,7 @@ func TestCapabilityAuxvValidation(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"empty": nil, "truncated": auxvWithHWCAP(0)[:47],
 		"missing": missing, "duplicate": duplicate, "bad end": dirtyEnd,
+		"no terminator": auxvWithHWCAP(0)[:32],
 	} {
 		if _, err := parseAuxvHWCAP(b); err == nil { t.Errorf("%s accepted", name) }
 	}
@@ -109,6 +110,8 @@ func TestCacheCommandCapabilityPreflightBeforeMutation(t *testing.T) {
 	}
 	// Static patching does not depend on CPU discovery. A pristine empty cache
 	// directory may still return a cache-layout error, but never this resolver.
-	_ = cacheCmdWithResolver([]string{"-patch-only", dir}, unknown)
+	if err := cacheCmdWithResolver([]string{"-patch-only", dir}, unknown); err != nil {
+		t.Fatalf("static-only cache command should not require CPU capability: %v", err)
+	}
 	if called != 2 { t.Fatal("-patch-only unexpectedly probed CPU capabilities") }
 }
