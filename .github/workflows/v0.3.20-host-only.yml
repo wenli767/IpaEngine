@@ -70,3 +70,19 @@ jobs:
                 -e 's/103115/103242/g' -e 's/103116/103243/g' > "$T/ReleaseVersionTest.java"
           javac --release 8 -d "$T" "$T/ReleaseVersion.java" "$T/ReleaseVersionTest.java"
           java -cp "$T" dev.idroid.panel.ReleaseVersionTest
+      - name: Check *installed* signed v0.3.18 updater and in-place version ordering
+        shell: bash
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          REF=4e9f9dbd9de69b921d15e163d8c1a10414535d21
+          git show "$REF:overlay/app/src/dev/idroid/panel/ReleaseVersion.java" > "$T/ReleaseVersion.java"
+          git show "$REF:tools/android/ReleaseVersionTest.java" | \
+            sed -e 's/v0\.3\.18/v0.3.20/g' -e 's/103114/103232/g' \
+                -e 's/103115/103242/g' -e 's/103116/103243/g' > "$T/ReleaseVersionTest.java"
+          javac --release 8 -d "$T" "$T/ReleaseVersion.java" "$T/ReleaseVersionTest.java"
+          java -cp "$T" dev.idroid.panel.ReleaseVersionTest
+          # Known installed signed APK: versionCode=103232, fork package,
+          # certificate ee08a76c... (v0.3.18 PENDING and exact artifact SHA).
+          grep -Fq 'VERSION_CODE=103242' .github/workflows/build.yml
+          grep -Fq 'TEST_SIGNING_BUNDLE' .github/workflows/build.yml

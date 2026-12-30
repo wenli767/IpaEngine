@@ -128,18 +128,28 @@ jobs:
       - name: Build
         env:
           # Empty but for a tag. A pull request from a fork gets no secrets at all.
-          KEYSTORE_BASE64: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && secrets.KEYSTORE_BASE64 || '' }}
-          SIGN_KS_PASS: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && secrets.KEYSTORE_PASSWORD || '' }}
-          SIGN_ALIAS: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && secrets.KEY_ALIAS || '' }}
-          SIGN_KEY_PASS: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && secrets.KEY_PASSWORD || '' }}
+          KEYSTORE_BASE64: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_BASE64 || '' }}
+          SIGN_KS_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_PASSWORD || '' }}
+          SIGN_ALIAS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_ALIAS || '' }}
+          SIGN_KEY_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_PASSWORD || '' }}
+          TEST_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_SIGNING_BUNDLE || '' }}
         run: |
           set -o pipefail
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            [ -n "$KEYSTORE_BASE64" ] && [ -n "$SIGN_KS_PASS" ] ||
-              { echo "::error::Persistent fork signing secrets missing; no ephemeral signed build"; exit 1; }
+            # The *installed v0.3.18* testing APK used this persistent bundle,
+            # as did v0.3.19. Never silently substitute an ephemeral or older release key.
+            [[ "$TEST_SIGNING_BUNDLE" == *:* ]] ||
+              { echo "::error::v0.3.18 persistent TEST_SIGNING_BUNDLE missing"; exit 1; }
+            export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+            export SIGN_KEY_PASS="$SIGN_KS_PASS"
+            export SIGN_ALIAS=ipaexperimental
+            export SIGN_KS="$RUNNER_TEMP/v018-signing.p12"
+            trap 'rm -f "$SIGN_KS"' EXIT
+            (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
+            [ -s "$SIGN_KS" ] || { echo "::error::Invalid persistent v0.3.18 signing key"; exit 1; }
+            keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
             export VERSION_NAME=0.3.20 VERSION_CODE=103242
-          fi
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          elif [ -n "$KEYSTORE_BASE64" ]; then
             export SIGN_KS=$RUNNER_TEMP/release.jks
             trap 'rm -f "$SIGN_KS"' EXIT
             (umask 077 && printf %s "$KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
