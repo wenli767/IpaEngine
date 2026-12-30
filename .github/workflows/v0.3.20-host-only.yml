@@ -29,6 +29,11 @@ jobs:
           git diff --check 70960304e824a29070440e5e31af3fe80ae77698 -- . ':!docs/v0.3.20-clean-diagnostics-plan.md' ':!tools/overlay/patches/ipa-performance.patch'
           ! grep -q 'IPA_PCM_QOS\|ipa_experiment::' overlay/kernel/ipa_diagnostic.h
           ! grep -q 'ipa_experiment::' overlay/kernel/ipc.cpp
+      - name: Audit every source hunk against official base, pinned iDroid and exclusions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/overlay/v0.3.20-diff-audit.py
       - name: Run JIT/PAuth native host regression test
         shell: bash
         run: |
