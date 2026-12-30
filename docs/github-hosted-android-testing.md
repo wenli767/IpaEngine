@@ -31,6 +31,10 @@ This CI test is an **evidence collector**, not an automated judge of game playab
 
 The historical [run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) showed **Starting…** at 60 and 70 seconds despite a green badge. That is why game acceptance must be decided by evidence review, not workflow success.
 
+## UI navigation catalogue
+
+The [version-specific UI catalogue](https://github.com/wenli767/IpaEngine/blob/work/free-arm64-game-staging/docs/hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness first explores Home, read-only Settings choices, and the installed app's menu, then saves a per-run `ui-catalog.md` with the screenshot/XML paths and actual visible labels in the diagnostic artifact. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. No preferences or installed apps are modified during catalogue capture.
+
 ## Running it
 
 1. Go to [Actions](https://github.com/wenli767/IpaEngine/actions), select **IPAEngine ARM64 preserved v0.3 test**, then **Run workflow** on `work/free-arm64-game-staging`. Normal documentation commits on `main` do not launch this test.
