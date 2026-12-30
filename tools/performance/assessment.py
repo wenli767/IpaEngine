@@ -319,11 +319,13 @@ def _graphics(by, coverage, origin, playable):
     samples = [r for r in result if r.get("post_playable") is True]
     complete = sum(r.get("joined", False) for r in result)
     return {
-        "classification": "inconclusive",
+        "classification": "unresolved",
+        "underlying_root_cause": "unresolved",
+        "unobservable_boundary": "Tiny You scene content/cadence inside guest display surface",
         "unit": "sampled swaps and milliseconds", "denominator": "sampled guest SwapEnds",
         "sampled_swap_count": len(guest), "fully_joined_swap_count": complete,
         "post_playable_sampled_swaps": len(samples) if playable else None,
-        "swaps": result[:40], "truncated_swaps": max(0, len(result)-40),
+        "swaps": result, "truncated_swaps": 0,
         "active_scene_content_fps_verified": False,
         "first_late_stage": "unresolved unless a delayed joined swap is contrasted with a healthy same-scene swap",
         "alternatives": ["guest never produced SwapEnd", "coalesced earlier swap",
@@ -396,11 +398,14 @@ def _loading(by, coverage, origin, records):
              for attempt, _, start, end, _ in phases]
     completed = sum(x["complete_observed_ipc_chain"] for x in transactions)
     return {
-        "classification": "inconclusive", "unit": "milliseconds and marked seconds",
+        "classification": "unresolved",
+        "underlying_root_cause": "unresolved",
+        "unobservable_boundary": "Tiny You internal playability/readiness condition",
+        "unit": "milliseconds and marked seconds",
         "denominator": "selected-app request/reply generations and valid manual phase pairs",
         "loading_attempts": loads, "candidate_port_generations": len(by_key),
         "observed_complete_ipc_chains": completed,
-        "transactions": transactions[:30], "truncated_transactions": max(0, len(transactions)-30),
+        "transactions": transactions, "truncated_transactions": 0,
         "first_late_stage": "request/service/reply stages measured; game-internal playable readiness remains opaque",
         "alternatives": ["app asset/network I/O", "local file/cache", "JavaScript CPU",
                          "compiler execution", "uncaptured internal game readiness"],
@@ -421,16 +426,32 @@ def diagnose_observed_boundaries(result):
     relays = [p for p in links if (p.get("relay_discard_verified_bytes") or 0) > 0]
     starved = [p for p in links if (p.get("android_reprimes") or 0) > 0]
     if relays:
+        audio["classification"] = "observed"
         total = sum(p["relay_discard_verified_bytes"] for p in relays)
         audio["first_late_stage"] = (
             f"At least {total} PCM bytes were lost at the identified speaker-relay "
             f"connection(s); this is proven downstream loss, not proof of its initial cause.")
         audio["strongest_observed_dependency"] = "specific socket connection PCM relay accept/discard/forward"
     elif starved:
-        audio["first_late_stage"] = (
-            "An identity-matched Android AudioTrack reprime followed insufficient "
-            "buffered supply; the first upstream slow callback/write is not observed.")
-        audio["strongest_observed_dependency"] = "Android track exhaustion after socket playback supply"
+        audio["classification"] = "observed"
+        matched_queue = [p for p in starved if p.get("writer_queue_at_reprime_ms") is not None]
+        if matched_queue:
+            worst = max(matched_queue, key=lambda p: p["writer_queue_at_reprime_ms"])
+            audio["first_late_stage"] = (
+                f"Exact writer runnable-queue counter increased by "
+                f"{worst['writer_queue_at_reprime_ms']:.3f} ms within a verified "
+                f"sampling interval containing an Android re-prime "
+                f"(speaker {worst['speaker']}, connection {worst['connection']}); "
+                "within-interval ordering and upstream HAL delay are unobserved. "
+                "Temporal overlap does not prove the cause.")
+            audio["strongest_observed_dependency"] = (
+                "identity-verified Linux writer runnable-queue interval overlapping re-prime")
+        else:
+            audio["first_late_stage"] = (
+                "An identity-matched Android AudioTrack re-prime followed insufficient "
+                "buffered supply; exact upstream writer scheduling at this incident "
+                "and the first CoreAudio callback remain unobserved.")
+            audio["strongest_observed_dependency"] = "Android track exhaustion after socket playback supply"
     else:
         audio["strongest_observed_dependency"] = "no complete audio shortfall chain observed"
 
@@ -451,6 +472,7 @@ def diagnose_observed_boundaries(result):
                        and fastest.get(name) is not None]
         positive = [(name, label, delta) for name, label, delta in differences if delta > 0]
         if positive:
+            graphics["classification"] = "observed"
             max_delta = max(x[2] for x in positive)
             first = next(x for x in positive if x[2] == max_delta)
             graphics["same_window_comparison"] = {
@@ -482,6 +504,7 @@ def diagnose_observed_boundaries(result):
                   and any(a <= t["request_at_s"] <= t["client_received_at_s"] <= b
                           for a, b in windows)]
     if candidates:
+        loading["classification"] = "observed"
         biggest = max(candidates, key=lambda t: t["selected_thread_wait_ms"] or -1)
         loading["longest_matched_loading_wait"] = {
             "reply_port_generation": biggest["reply_port_generation"],
@@ -499,6 +522,59 @@ def diagnose_observed_boundaries(result):
             "this reply for playability remains unproved.")
     else:
         loading["strongest_observed_dependency"] = "no complete IPC wait/reply inside marked loading interval"
+    return result
+
+
+def _select_examples(result):
+    """Full retained trace is classified first; only then cap presentation rows.
+
+    The single boot-scoped ring and ZIP are unchanged. A late rare stall or
+    discarded audio connection must survive selection even if it follows
+    dozens of uneventful incidents.
+    """
+    audio, graphics, loading = (result["domains"][name] for name in EVENTS)
+
+    links = audio["connections"]
+    audio["connections"] = sorted(
+        links, key=lambda p: (
+            max(0, p.get("relay_discard_verified_bytes") or 0),
+            max(0, p.get("android_reprimes") or 0),
+            max(0, p.get("writer_queue_at_reprime_ms") or 0),
+            max(0, p.get("max_writer_queue_ms") or 0),
+            bool(p.get("identities_joined"))), reverse=True)[:32]
+    audio["truncated_connections"] = max(0, len(links) - len(audio["connections"]))
+    audio["unmatched_connection_ids"] = audio["unmatched_connection_ids"][:32]
+
+    swaps = graphics["swaps"]
+    examples = sorted(swaps, key=lambda p: (
+        bool(p.get("joined") and p.get("post_playable")),
+        p.get("total_swapend_to_android_apply_ms") or -1,
+        bool(p.get("post_playable")),
+        bool(p.get("joined"))), reverse=True)[:40]
+    comparison = graphics.get("same_window_comparison")
+    if comparison and examples:
+        reference = next((p for p in swaps
+                          if p.get("swap_key") == comparison["reference_swap_key"]), None)
+        if reference and reference not in examples:
+            examples[-1] = reference  # preserve the actual fast contrast
+    graphics["swaps"] = examples
+    graphics["truncated_swaps"] = max(0, len(swaps) - len(examples))
+
+    transactions = loading["transactions"]
+    windows = [(attempt["opening_s"], attempt["playable_s"])
+               for attempt in loading["loading_attempts"] if attempt["valid_markers"]]
+
+    def within_loading(p):
+        return (p["request_at_s"] is not None and p["client_received_at_s"] is not None
+                and any(start <= p["request_at_s"] <= p["client_received_at_s"] <= end
+                        for start, end in windows))
+
+    loading["transactions"] = sorted(
+        transactions, key=lambda p: (
+            bool(p["complete_observed_ipc_chain"] and within_loading(p)),
+            p.get("selected_thread_wait_ms") or -1,
+            bool(p["complete_observed_ipc_chain"])), reverse=True)[:30]
+    loading["truncated_transactions"] = max(0, len(transactions) - len(loading["transactions"]))
     return result
 
 
@@ -539,7 +615,7 @@ def assess_session(session, source_metadata=""):
         result["limitations"].append(f"{invalid} invalid recorder rows excluded")
     if any(any(v.values()) for v in partitions.values()):
         result["limitations"].append("recorder retention loss; chains may be incomplete")
-    return diagnose_observed_boundaries(result)
+    return _select_examples(diagnose_observed_boundaries(result))
 
 
 def human_assessment(result):
@@ -551,6 +627,8 @@ def human_assessment(result):
         item = result["domains"][key]
         lines.extend([f"{key.upper()}: {item['classification']}",
                       f"  Earliest defensible diagnosis: {item['first_late_stage']}",
+                      f"  Scope: directly observed stages are not necessarily the initial cause; "
+                      f"internal limit: {item['unobservable_boundary']}.",
                       f"  Next missing evidence: {'; '.join(item['missing_evidence']) or 'none at this sampled boundary'}"])
     lines.append("Use --json or --json-out for every retained exact keyed chain, metric and coverage detail.")
     return "\n".join(lines)
