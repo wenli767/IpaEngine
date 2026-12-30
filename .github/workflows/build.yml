@@ -54,6 +54,13 @@ jobs:
             tools/performance/diagnostic-test.cpp -o "$RUNNER_TEMP/diagnostic-test"
           "$RUNNER_TEMP/diagnostic-test"
           python3 tools/performance/report_test.py
+      - name: Prove fatal SIGSEGV context survives child reaping and one Share Logs ZIP
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel \
+            tools/performance/crash-snapshot-test.cpp -o "$RUNNER_TEMP/crash-snapshot-test"
+          "$RUNNER_TEMP/crash-snapshot-test" > "$RUNNER_TEMP/crash-records.jsonl"
+          python3 tools/performance/crash-export-test.py "$RUNNER_TEMP/crash-records.jsonl"
       - name: Verify JIT alias provenance and atomic branch replacement
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
