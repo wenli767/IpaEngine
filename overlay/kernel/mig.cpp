@@ -28,6 +28,7 @@
 #include "iokit.h"
 #include "isa_compat.h"
 #include "jit_pauth.h"
+#include "ipa_perf_guest.h"
 #include "signals.h"
 #include "trap.h"
 #include "gen/mig_names.inc"
@@ -1821,8 +1822,19 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       int32_t words[qos_nice::kThreadPolicyStateMax] = {};
       if (count) memcpy(words, rq.data + 8, 4 * count);
       const auto act = qos_nice::decode_thread_policy_set(flavor, count, words);
+      bool found_target = false;
       if (act.kr == KERN_SUCCESS && act.op != qos_nice::PolicyOp::kNoop)
-        threads::qos_nice_apply_policy(rq.remote, act);
+        found_target = threads::qos_nice_apply_policy(rq.remote, act);
+      // Audio's iOS time-constraint request is not a Linux scheduler change:
+      // the paired Android 125/122 samples establish the actual class/writer.
+      // Record only audio-mixer requests, never a false success for an absent port.
+      if (performance::ring && performance::wait_role == 9 &&
+          (flavor == qos_nice::kPolicyTimeConstraint ||
+           flavor == qos_nice::kPolicyTimeConstraintWithPriority)) {
+        const uint64_t outcome = static_cast<uint32_t>(act.kr) |
+                                 (uint64_t{found_target ? 1u : 0u} << 32);
+        performance::mark(137, rq.remote, flavor, outcome);
+      }
       n = r.simple(act.kr);
       return 0;
     }
