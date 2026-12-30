@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -204,7 +203,7 @@ func inspectGuardWords(code []byte) guardCounts {
 }
 func inspectInstalledObjc(root string) string {
 	status, cap := "unknown", "unknown"
-	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+	if (runtime.GOOS == "linux" || runtime.GOOS == "android") && runtime.GOARCH == "arm64" {
 		aux, err := os.ReadFile("/proc/self/auxv")
 		if err == nil {
 			if bits, parseErr := parseAuxvHWCAP(aux); parseErr == nil {
