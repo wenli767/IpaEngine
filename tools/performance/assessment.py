@@ -57,36 +57,58 @@ def _status_metadata(contents, recorder_boot):
     if not contents:
         result["missing"].append("device.txt / build provenance unavailable")
         return result
+    # This is an internal boot/source-consistency gate, not a signature or an
+    # independent guarantee that self-reported ZIP metadata is authentic.
+    seen = set()
+    duplicates = set()
     for line in contents.splitlines():
         line = line.strip()
+        key = None
+        value = None
         if line.startswith("App version: "):
-            result["app_version"] = line.partition(": ")[2]
+            key, value = "app_version", line.partition(": ")[2]
         elif line.startswith("- iDroid: "):
-            result["installed_version"] = line.partition(": ")[2]
+            key, value = "installed_version", line.partition(": ")[2]
         elif line.startswith("Build: "):
-            result["build"] = line.partition(";")[0][7:]
+            key, value = "build", line.partition(";")[0][7:]
             if "; iDroid pin: " in line:
-                result["idroid_pin"] = line.split("; iDroid pin: ", 1)[1]
+                pin = line.split("; iDroid pin: ", 1)[1]
+                if "idroid_pin" in seen:
+                    duplicates.add("idroid_pin")
+                seen.add("idroid_pin")
+                result["idroid_pin"] = pin
         elif line.startswith("Source revision: "):
+            key = "source_revision"
             revision = line.partition(": ")[2].strip()
-            if re.fullmatch(r"[0-9a-f]{40}", revision):
-                result["source_revision"] = revision
+            value = revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
         elif line.startswith("Recorder boot: "):
+            key = "recorder_boot"
             try:
-                result["recorder_boot"] = int(line.split(":", 1)[1].strip())
+                value = int(line.split(":", 1)[1].strip())
             except ValueError:
-                pass
+                value = None
         elif line.startswith("Recorder applied: "):
-            result["recorder_applied"] = {"true": True, "false": False}.get(
-                line.partition(": ")[2].strip().lower())
+            key, value = "recorder_applied", {
+                "true": True, "false": False
+            }.get(line.partition(": ")[2].strip().lower())
+        if key:
+            if key in seen:
+                duplicates.add(key)
+            seen.add(key)
+            result[key] = value
+    supported = ("0.3.20", "0.3.21", "0.3.22", "0.3.23", "0.3.24")
+    requires_app_version = result["build"] in ("0.3.22", "0.3.23", "0.3.24")
     result["boot_join_verified"] = bool(
-        result["source_revision"] and
-        result["build"] in ("0.3.20", "0.3.21", "0.3.22") and
+        not duplicates and result["source_revision"] and
+        result["build"] in supported and
         result["build"] == result["installed_version"] and
-        (result["build"] != "0.3.22" or result["app_version"] == result["build"]) and
+        (not requires_app_version or result["app_version"] == result["build"]) and
         result["idroid_pin"] == "4dd8a9ade0fcb81839612122e55c1730877cf5cc" and
         result["recorder_boot"] and
-        result["recorder_boot"] == recorder_boot and result["recorder_applied"] is True)
+        result["recorder_boot"] == recorder_boot and
+        result["recorder_applied"] is True)
+    if duplicates:
+        result["missing"].append("duplicated provenance fields: " + ", ".join(sorted(duplicates)))
     if not result["boot_join_verified"]:
         result["missing"].append("exact build/source and active recorder boot are not jointly verified")
     return result
