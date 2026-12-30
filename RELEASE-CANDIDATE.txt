@@ -1,0 +1,6 @@
+IPAEngine v0.14.2 Lab diagnostic-only release candidate
+Verified development source: c8113058b70a894943cc4acc65e5ecd927a86459
+Passing test-only run: https://github.com/wenli767/IpaEngine/actions/runs/52701923543
+Purpose: preserve early AppProduction SIGSEGV fault PC, address and handling stage
+Device Frenzy startup compatibility: NOT VERIFIED
+This release branch is frozen after its first signed candidate build.
