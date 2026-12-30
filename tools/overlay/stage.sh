@@ -2,7 +2,7 @@
 # stage.sh: makes out/tree, the tree the app is built from: iDroid as upstream/idroid pins it,
 # overlay/ copied over it, and the app's own name and ID.
 #
-#   APP_ID    the installed package (default ma7moud3ly.ipaengine)
+#   APP_ID    the installed package (default dev.wenli767.ipaengine.experimental)
 #   APP_NAME  the launcher's label and the name in the app's text (default "IpaEngine")
 #   OUT       where the tree goes (default out/)
 #
@@ -11,7 +11,7 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${OUT:-$ROOT/out}
-APP_ID=${APP_ID:-ma7moud3ly.ipaengine}
+APP_ID=${APP_ID:-dev.wenli767.ipaengine.experimental}
 APP_NAME=${APP_NAME:-IpaEngine}
 T=$OUT/tree
 cd "$ROOT"
