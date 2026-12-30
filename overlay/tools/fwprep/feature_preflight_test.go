@@ -83,7 +83,7 @@ func TestProductionInstallPreflightPreservesExistingRoot(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0600); err != nil { t.Fatal(err) }
 	err := installWithPreflight([]string{"-firmware", filepath.Join(dir, "firmware"),
 		"-root", root, "-ikernel", filepath.Join(dir, "ikernel")},
-		func(string) ([]byte, error) { return nil, os.ErrPermission })
+		func() (Options, error) { return Options{}, os.ErrPermission })
 	if err == nil || !strings.Contains(err.Error(), "root untouched") {
 		t.Fatalf("expected pre-destruction error, got %v", err)
 	}
