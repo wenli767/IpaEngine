@@ -36,7 +36,14 @@ fi
 OUT=${OUT:-$ROOT/out}
 export OUT
 sh "$ROOT/tools/overlay/stage.sh"
-sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
+# Keep the upstream v0.14.0 release-matched GPU host and shim binaries.
+# Do not rebuild them from the legacy v0.13 experimental renderer.
+test -s "$OUT/tree/build/gpu/host/bin/gpu-host" || {
+  echo "build.sh: release-matched GPU host is missing" >&2; exit 1;
+}
+test -s "$OUT/tree/build/gpu/driver/libidroid_vulkan.so" || {
+  echo "build.sh: release-matched GPU shim is missing" >&2; exit 1;
+}
 APP_ID=${APP_ID:-ma7moud3ly.ipaengine}
 # The version: this repository's last tag ("v0.1.0" makes 0.1.0; 0.0 without one), with what
 # came after it. The update check (UpdateCheck.compare) reads the numbers before the first
