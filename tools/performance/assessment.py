@@ -389,6 +389,16 @@ def _audio(by, coverage, origin):
                         if not queue["verified_queue_intervals"] else []),
         })
     retained_writer = len(by[101])
+    # The guest reports a time-constraint request, not a Linux RT transition.
+    # A Mach target port is NOT an independently verified PCM-writer TID.
+    policy_requests = [{
+        "at_s": _time_s(r[3], origin), "audio_process": r[5],
+        "mach_thread_port": r[6], "flavor": r[7],
+        "mach_ack_status": r[8] & 0xffffffff,
+        "thread_target_found": bool(r[8] >> 32),
+        "verified_pcm_writer_target": False,
+        "actual_linux_policy_from_writer_sample_only": True,
+    } for r in by[137]]
     return {
         "classification": "unresolved",
         "underlying_root_cause": "unresolved",
@@ -396,7 +406,7 @@ def _audio(by, coverage, origin):
         "usable_interval_seconds": None,
         "unit": "bytes, PCM frames and events",
         "denominator": "observed recorder interval and each connection lifetime",
-        "writer_pcm_records": retained_writer,
+        "writer_pcm_records": retained_writer, "audio_time_constraint_requests": policy_requests,
         "connection_count": len(links), "joined_connections": sum(p["identities_joined"] for p in paired),
         "connections": paired, "truncated_connections": 0,
         "relay_joined_connections": sum(p["relay_joined"] for p in paired),
@@ -551,6 +561,23 @@ def _graphics(by, coverage, origin, phases):
             "joined": bool(not missing),
             "missing": missing,
         })
+    # Host method spans have a verified SO_PEERCRED guest process identity, but
+    # no proof that a particular JavaScript frame awaited the method. Preserve
+    # that boundary instead of promoting coincident GPU waits to root cause.
+    control_stalls = []
+    for r in by[77]:
+        if not (r[5] and r[4] >= r[3]):
+            continue
+        owner = _newest([i for i in by[41] if i[5] == r[5] and i[3] <= r[3]])
+        control_stalls.append({
+            "at_s": _time_s(r[3], origin),
+            "duration_ms": _round_ns(r[3], r[4]),
+            "guest_process": r[5],
+            "guest_role": ROLES.get(owner[7], "unknown") if owner else "unknown",
+            "selector": r[6], "gpu_client": r[7], "result": r[8],
+            "post_playable_attempt": marked_attempt(r[3]),
+            "blocked_guest_frame_producer_verified": False,
+        })
     samples = [r for r in result if r.get("post_playable") is True]
     complete = sum(r.get("joined", False) for r in result)
     return {
@@ -561,6 +588,7 @@ def _graphics(by, coverage, origin, phases):
         "sampled_swap_count": len(guest), "fully_joined_swap_count": complete,
         "post_playable_sampled_swaps": len(samples) if windows else None,
         "swaps": result, "truncated_swaps": 0,
+        "slow_gpu_method_spans": control_stalls,
         "active_scene_content_fps_verified": False,
         "first_late_stage": "unresolved unless a delayed joined swap is contrasted with a healthy same-scene swap",
         "alternatives": ["guest never produced SwapEnd", "coalesced earlier swap",
