@@ -56,8 +56,14 @@ with tempfile.TemporaryDirectory(prefix="ipa-v014-") as tmp:
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if merged.returncode != 0:
             fail.append(f"{rel}: merge-file conflict (status {merged.returncode})")
-            print(f"CONFLICT {rel}\n" +
-                  merged.stdout.decode("utf-8", errors="replace")[:1200], file=sys.stderr)
+            lines = merged.stdout.decode("utf-8", errors="replace").splitlines()
+            spans = []
+            for i, line in enumerate(lines):
+                if line.startswith("<<<<<<< "):
+                    j = next((k for k in range(i+1, len(lines)) if lines[k].startswith(">>>>>>> ")), len(lines)-1)
+                    spans.append("\\n".join(f"{q+1}: {lines[q]}" for q in range(max(0,i-4), min(len(lines),j+5))))
+            print(f"CONFLICT {rel} ({len(spans)} hunks)\\n" +
+                  "\\n--- HUNK ---\\n".join(spans)[:12500], file=sys.stderr)
             continue
         dst.write_bytes(merged.stdout)
         counts["rebased"] += 1
