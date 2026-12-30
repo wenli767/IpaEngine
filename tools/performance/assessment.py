@@ -50,7 +50,8 @@ def _round_ns(start, end):
 def _status_metadata(contents, recorder_boot):
     # Device metadata travels in the same Share logs ZIP, never a second session.
     # The selected setting and JIT request alone do not establish activation.
-    result = {"source_revision": None, "build": None, "idroid_pin": None,
+    result = {"source_revision": None, "build": None, "installed_version": None,
+              "app_version": None, "idroid_pin": None,
               "recorder_boot": None, "recorder_applied": None,
               "boot_join_verified": False, "missing": []}
     if not contents:
@@ -58,7 +59,11 @@ def _status_metadata(contents, recorder_boot):
         return result
     for line in contents.splitlines():
         line = line.strip()
-        if line.startswith("Build: "):
+        if line.startswith("App version: "):
+            result["app_version"] = line.partition(": ")[2]
+        elif line.startswith("- iDroid: "):
+            result["installed_version"] = line.partition(": ")[2]
+        elif line.startswith("Build: "):
             result["build"] = line.partition(";")[0][7:]
             if "; iDroid pin: " in line:
                 result["idroid_pin"] = line.split("; iDroid pin: ", 1)[1]
@@ -75,7 +80,10 @@ def _status_metadata(contents, recorder_boot):
             result["recorder_applied"] = {"true": True, "false": False}.get(
                 line.partition(": ")[2].strip().lower())
     result["boot_join_verified"] = bool(
-        result["source_revision"] and result["build"] in ("0.3.20", "0.3.21") and
+        result["source_revision"] and
+        result["build"] in ("0.3.20", "0.3.21", "0.3.22") and
+        result["build"] == result["installed_version"] and
+        (result["build"] != "0.3.22" or result["app_version"] == result["build"]) and
         result["idroid_pin"] == "4dd8a9ade0fcb81839612122e55c1730877cf5cc" and
         result["recorder_boot"] and
         result["recorder_boot"] == recorder_boot and result["recorder_applied"] is True)
@@ -997,7 +1005,7 @@ def assess_session(session, source_metadata=""):
     meta = _status_metadata(source_metadata, header.get("boot"))
     if header.get("schema") != 3:
         meta["boot_join_verified"] = False
-        meta["missing"].append("v0.3.20 requires schema 3")
+        meta["missing"].append("v0.3.20+ requires schema 3")
     if not meta["boot_join_verified"]:
         records = []  # Never diagnose an unverified/detached or wrong-boot file.
     by = _events(records)
@@ -1008,7 +1016,7 @@ def assess_session(session, source_metadata=""):
     common = {"window_start_s": round((min(r[3] for r in records)-origin)/SECONDS, 3) if records else None,
               "window_end_s": round((max(r[4] for r in records)-origin)/SECONDS, 3) if records else None}
     result = {
-        "schema": "ipa-v0.3.20-causal-assessment-v1",
+        "schema": f"ipa-{meta.get('build') or 'unknown'}-causal-assessment-v1",
         "recorder": {"schema": header["schema"], "boot": header.get("boot"),
                      "invalid_rows": invalid, "retention_by_partition": partitions,
                      "source": meta},
@@ -1044,7 +1052,7 @@ def assess_session(session, source_metadata=""):
 
 def human_assessment(result):
     source = result["recorder"]["source"]
-    lines = [f"v0.3.20 causal assessment | boot {result['recorder']['boot']} | "
+    lines = [f"{source.get('build') or 'unknown'} causal assessment | boot {result['recorder']['boot']} | "
              f"source {source.get('source_revision') or 'unknown'}",
              f"Applied-boot identity: {'verified' if source['boot_join_verified'] else 'UNVERIFIED'}"]
     for key in EVENTS:
