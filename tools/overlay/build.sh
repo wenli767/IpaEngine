@@ -47,6 +47,9 @@ if [ -z "$VERSION_NAME" ]; then
   [ -n "$VERSION_NAME" ] || VERSION_NAME=0.0-$VERSION_CODE-g$(git -C "$ROOT" describe --always --exclude '*' --dirty)
 fi
 export VERSION_NAME VERSION_CODE
+# Only after explicit approval and source-SHA verification, rebuild the pinned
+# v0.11 GPU host with diagnostics; no new renderer, driver or guest bundle.
+sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
 # Docker takes Windows paths from Git Bash: pwd -W where there is one, and no path rewriting.
 TREE=$(cd "$OUT/tree" && { pwd -W 2>/dev/null || pwd; })
 MSYS_NO_PATHCONV=1 docker run --rm -e APP_ID="$APP_ID" -e VERSION_NAME -e VERSION_CODE -e ENTITLEMENTS \
