@@ -1,6 +1,6 @@
 # Android /data is preserved between disposable ARM64 Actions runners.
 # Preserve only true firmware sparse extents; repair prior checkpoint damage to guest binaries.
-# The harness also inventories Settings/menu screens before its game launch; it never changes preferences during catalogue capture.
+# Already-mapped Settings/menu screens are skipped unless the user explicitly requests a fresh catalogue.
 # One explicitly authorized initialization only; never reinstall on cache misses.
 name: IPAEngine ARM64 preserved v0.3 test
 on:
