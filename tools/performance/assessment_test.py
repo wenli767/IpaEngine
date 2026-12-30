@@ -168,6 +168,44 @@ class AssessmentTest(unittest.TestCase):
             session, v22.replace("App version: 0.3.22", "App version: 0.3.21")
         )["recorder"]["source"]["boot_join_verified"])
 
+    def test_v0323_v0324_strict_provenance_and_legacy_compatibility(self):
+        wire, v20 = self.fixture()
+        session = read_session(io.BytesIO(wire))
+        self.assertTrue(assess_session(session, v20)["recorder"]["source"]["boot_join_verified"])
+        for version in ("0.3.23", "0.3.24"):
+            good = (v20.replace("- iDroid: 0.3.20", "- iDroid: " + version)
+                       .replace("Build: 0.3.20;", "Build: " + version + ";")
+                       .replace("Source revision:", "App version: " + version + "\\nSource revision:"))
+            result = assess_session(session, good)
+            self.assertTrue(result["recorder"]["source"]["boot_join_verified"], version)
+            self.assertEqual(result["domains"]["loading"]["loading_attempts"][0]["load_to_playable_s"], 0.4)
+            self.assertEqual(result["domains"]["audio"]["connection_count"], 1)
+            self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 1)
+            self.assertIn("verified", human_assessment(result))
+            for bad in (
+                good.replace("App version: " + version + "\\n", ""),
+                good.replace("App version: " + version, "App version: 0.3.21"),
+                good.replace("Source revision: " + "a"*40, "Source revision: bogus"),
+                good.replace("Recorder boot: 99", "Recorder boot: 100"),
+                good.replace("Recorder applied: true", "Recorder applied: false"),
+                good.replace("4dd8a9ade0fcb81839612122e55c1730877cf5cc", "b"*40),
+                good + "\\nApp version: " + version,
+                good + "\\nSource revision: " + "a"*40,
+                good + "\\nRecorder applied: true",
+                good.replace("Build: " + version, "Build: 0.3.99"),
+            ):
+                invalid = assess_session(session, bad)
+                self.assertFalse(invalid["recorder"]["source"]["boot_join_verified"])
+                self.assertEqual(invalid["domains"]["audio"]["connection_count"], 0)
+            blank = assess_session(session, "")
+            self.assertFalse(blank["recorder"]["source"]["boot_join_verified"])
+        # Older exports did not include App version. v0.3.22 did.
+        v21 = (v20.replace("- iDroid: 0.3.20", "- iDroid: 0.3.21")
+                   .replace("Build: 0.3.20;", "Build: 0.3.21;"))
+        self.assertTrue(assess_session(session, v21)["recorder"]["source"]["boot_join_verified"])
+        v22 = (v21.replace("0.3.21", "0.3.22"))
+        self.assertFalse(assess_session(session, v22)["recorder"]["source"]["boot_join_verified"])
+
     def test_actual_guest_webkit_gpu_method_evidence_not_system_ui_proxy(self):
         def append(add):
             add(6, 41, 0.25, 35, 350, 5, 0)  # WebKit image identity
