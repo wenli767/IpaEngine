@@ -94,6 +94,23 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        // The actual iDroid driver policy already supports this choice; expose it in
+        // IPAEngine so an explicit System selection tests the existing adapter next boot.
+        java.util.List<Gpu.DriverMode> drivers = Gpu.driverModes(this);
+        Gpu.DriverMode selectedDriver = Gpu.DriverMode.current(this);
+        String[] driverNames = new String[drivers.size()];
+        for (int i = 0; i < drivers.size(); ++i)
+            driverNames[i] = getString(drivers.get(i).label);
+        int selectedIndex = drivers.indexOf(selectedDriver);
+        if (selectedIndex < 0) selectedIndex = 0;
+        final int driverIndex = selectedIndex;
+        ui.row(g, getString(R.string.settings_gpu_driver), driverNames[driverIndex], v ->
+                ui.choose(getString(R.string.settings_gpu_driver), driverNames, driverIndex, which -> {
+                    if (which == driverIndex) return;
+                    drivers.get(which).save(this);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                    render();
+                }));
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
