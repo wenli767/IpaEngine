@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "loader.h"
+#include "ipa_cache_map.h"
 #include "identity.h"
 #include "isa_compat.h"
 
@@ -70,6 +71,14 @@ constexpr int kMaxExecMaps = 192;
 constexpr int kMaxPacgaRegions = 64;
 vm::Range g_exec_maps[kMaxExecMaps];
 int g_nexec_maps;
+
+// Collected before guest execution. Read from SIGILL only when the map is
+// complete and current; inherited read-only mappings keep their identity.
+constexpr int kMaxFaultCacheMaps = 256;
+FaultCacheMap g_fault_maps[kMaxFaultCacheMaps];
+int g_nfault_maps = 0;
+bool g_fault_maps_overflow = false;
+
 pacga::Region g_pacga_regions[kMaxPacgaRegions];
 int g_npacga_regions;
 vm::Range g_pacga_keep;  // code that checks its own bytes: never rewritten
@@ -144,6 +153,23 @@ void map_cache_file(const char* host_path, bool first) {
     return;
   }
   int wr_file_idx = -1;
+  // Only canonical subcache basenames enter crash logs, never filesystem paths.
+  const char* base_name = strrchr(host_path, '/');
+  base_name = base_name ? base_name + 1 : host_path;
+  constexpr char kCacheName[] = "dyld_shared_cache_arm64e";
+  const char* suffix = "";
+  if (strncmp(base_name, kCacheName, sizeof kCacheName - 1) == 0) {
+    suffix = base_name + sizeof kCacheName - 1;
+    if (*suffix != '\0') {
+      if (*suffix != '.') suffix = nullptr;
+      else {
+        for (const char* p = suffix + 1; *p && suffix; ++p)
+          if (*p < '0' || *p > '9') suffix = nullptr;
+      }
+    }
+  } else {
+    suffix = nullptr;
+  }
   uint32_t moff = rd<uint32_t>(hdr + 0x10), mcount = rd<uint32_t>(hdr + 0x14);
   for (uint32_t i = 0; i < mcount; ++i) {
     uint8_t m[32];
@@ -162,6 +188,20 @@ void map_cache_file(const char* host_path, bool first) {
     memobj::bump_maps_gen();
     if ((cm.init_prot & 4) && g_nexec_maps < kMaxExecMaps)
       g_exec_maps[g_nexec_maps++] = {cm.addr, cm.addr + cm.size};
+    if (cm.init_prot & 4) {
+      if (!suffix || g_nfault_maps >= kMaxFaultCacheMaps ||
+          cm.size > UINT64_MAX - cm.addr) {
+        g_fault_maps_overflow = true;
+      } else {
+        FaultCacheMap& desc = g_fault_maps[g_nfault_maps++];
+        desc.start = cm.addr;
+        desc.end = cm.addr + cm.size;
+        desc.file_offset = cm.file_off;
+        desc.initial_prot = cm.init_prot;
+        memcpy(desc.uuid, hdr + 0x58, sizeof desc.uuid);
+        snprintf(desc.subcache, sizeof desc.subcache, "%s", suffix);
+      }
+    }
     if (first && (!g_cache.base || cm.addr < g_cache.base)) g_cache.base = cm.addr;
     if ((cm.addr & (vm::kPage - 1)) || (cm.size & (vm::kPage - 1))) {
       g_cache_overflow = true;
@@ -832,6 +872,8 @@ void map_shared_cache(const char* guest_dir) {
   g_cache_ready = false;
   g_cache_overflow = false;
   g_nexec_maps = 0;
+  g_nfault_maps = 0;
+  g_fault_maps_overflow = false;
   snprintf(g_cache_dir, sizeof g_cache_dir, "%s", guest_dir);
   lazy::reset();
   lazy::start();
@@ -958,6 +1000,13 @@ bool is_pacga_branch(uint64_t site, uint32_t insn) {
   for (int i = 0; i < g_nexec_maps && !code; ++i)
     code = site >= g_exec_maps[i].lo && site + 4 <= g_exec_maps[i].hi;
   return code && pacga::is_stub_branch(site, insn, g_pacga_regions, g_npacga_regions);
+}
+
+bool fault_cache_map(uint64_t pc, FaultCacheMap* out) {
+  // g_cache_ready also rejects inconsistent retained map generations, and the
+  // flag is cleared before rebuilding the mapping table on a full remap.
+  return lookup_fault_cache_map(g_fault_maps, g_nfault_maps,
+                                g_cache_ready && !g_fault_maps_overflow, pc, out);
 }
 
 void reset_and_map_shared_cache(const char* guest_dir) {
