@@ -16,7 +16,7 @@ class ReportTest(unittest.TestCase):
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
     def test_schema_three_recent_events_are_not_discarded(self):
-        # Real v0.3.18 exports use these exact partitions/IDs. Earlier reporter
+        # Legacy exports use these exact partitions/IDs. Retired PCM priority event 126 is rejected. Earlier reporter
         # silently discarded all three (and falsely declared their evidence missing).
         header = {"schema": 3, "clock": "monotonic_ns", "boot": 1,
                   "origin": 1000000, "cpu_ticks_per_second": 100}
@@ -35,17 +35,17 @@ class ReportTest(unittest.TestCase):
         wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
         _, retained, coverage, invalid = read_session(io.BytesIO(wire))
         self.assertEqual([row[2] for row in retained if row[2] in (125, 126, 127)],
-                         [125, 126, 127])
+                         [125, 127])
         self.assertEqual(len(coverage), 8)
-        self.assertEqual(invalid, 1)
+        self.assertEqual(invalid, 2)
         report = describe(read_session(io.BytesIO(wire)))
         self.assertIn("effective nice=-6", report)
         self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
 
     def test_schema_three_event_partition_contract(self):
-        for partition, event in ((1, 125), (2, 126), (2, 127), (6, 111), (7, 93)):
+        for partition, event in ((1, 125), (2, 127), (6, 111), (7, 93)):
             self.assertTrue(valid_event(3, partition, event))
-        for partition, event in ((2, 125), (1, 126), (1, 127), (3, 126),
+        for partition, event in ((2, 125), (1, 126), (1, 127), (2, 126), (3, 126),
                                  (0, 127), (7, 125), (2, 137), (3, 77)):
             self.assertFalse(valid_event(3, partition, event))
 
