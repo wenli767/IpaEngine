@@ -1,4 +1,18 @@
-# IPAEngine fork — v0.3.21 autonomous build handoff
+# IPAEngine v0.3.22 — verified signed diagnostic build
+
+**Current status:** [GitHub Actions run 52693817433](https://github.com/wenli767/IpaEngine/actions/runs/52693817433) passed source/schema/JIT, fwprep/slim, Android APK compile, signing and artifact checks. **Built source:** `fa9d56aec5533b2b2570dce4b92394f404a41a41`. [Build artifact #18217308135](https://github.com/wenli767/IpaEngine/actions/runs/52693817433/artifacts/18217308135) contains `IpaEngine-v0.3.22.apk` (39,378,980 bytes) and `notes.md`. The downloaded ZIP SHA-256 is `5ca3e21c24e885925b21733cd79b44b239ab01d5e826e7a10de13e359325e96c`; the extracted APK SHA-256 is `aa606b701d78ed7e32e4d701887b8fba7898d451409e246c3983a41ca94c96c2`, matching the bundled provenance note.
+
+**Updater identity:** package `dev.wenli767.ipaengine.experimental`, versionName `0.3.22`, versionCode `103262`, persistent signing certificate SHA-256 `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. Designed to install **over 0.3.21 without uninstall or guest-root reset**; actual S20 installation remains unverified.
+
+**What changed:** WebKit and selected Frenzy now emit bounded **guest-side GPU method** evidence (events 138/139) distinct from the system compositor. Share Logs derives actual APK build version and offline provenance rejects inconsistent build/device version data. Existing opt-in Share Logs ZIP, manual Opening/Playable markers, JIT/PAuth fix, audio/PCM collection, original GPU runtime and guest data all remain unchanged. See [v0.3.22 development plan](docs/v0.3.22-development-plan.md).
+
+**What was not fixed:** The XR Metal2Vulkan patch failed strict pinned-v0.11 source applicability in [CI 52693356744](https://github.com/wenli767/IpaEngine/actions/runs/52693356744); it was **not included**. Confirmed WebKit GPU pipeline crashes and audio time-constraint translation remain unresolved; Tiny You loading dependency is still unverified. No live improvement is claimed.
+
+**ONE NEXT ACTION:** Install verified v0.3.22 APK over existing v0.3.21 on Galaxy S20, run Frenzy → Tiny You with existing Performance recording and manual Opening/Playable, and export one normal Share Logs ZIP for a source-identity-joined comparison. No further implementation or build is justified until this diagnostic evidence is examined.
+
+---
+
+## Historical v0.3.21 autonomous build handoff
 
 **Status:** Owner authorized v0.3.21 signed GitHub Actions APK build without a manual approval checkpoint. Source implementation on this isolated branch includes **only** two bounded diagnostic additions and version/schema support, all listed in [implementation audit](docs/v0.3.21-implementation-audit.md). Do not claim real-device improvement. No public tag/release authorization.
 
