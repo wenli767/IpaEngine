@@ -350,32 +350,8 @@ final class PanelLink {
         if (socket != null) send(devicePacket(GAMEPAD_DEVICE, slot, vendor, product, flags, uuid, name));
     }
 
-    private boolean padAttached;
-
-    // One write for the entire tap. Do not use a stale touch timestamp or split a chord.
-    synchronized boolean padTap(char key) {
-        if (!running || !inputReady || socket == null || !padAttached) return false;
-        outgoing.requireTime();
-        // Stamp a fresh batch with time 0 (server time), then make later samples restamp.
-        ByteBuffer tap = PadKeys.tap(key, KEYBOARD_KEY);
-        ByteBuffer packet = ByteBuffer.allocate(20 + tap.capacity()).order(ByteOrder.LITTLE_ENDIAN);
-        packet.putInt(0x4D544449).putLong(0).putLong(0).put(tap.array());
-        send(packet);
-        return true;
-    }
-
     synchronized void keyboardDevice(int slot, android.view.InputDevice device, String uuid, int flags) {
         if (socket == null) return;
-        // Keyboard.connected re-enumerates every slot, including empty boot slots.
-        // Real devices always win and removing one restores the virtual device.
-        if (slot == PadKeys.SLOT) {
-            padAttached = device == null && Device.current(context) == Device.PHONE
-                    && NumberPad.mode(context) == NumberPad.PAD;
-            if (padAttached) {
-                send(devicePacket(KEYBOARD, slot, 0, 0, PadKeys.FLAGS, PadKeys.UUID, PadKeys.NAME));
-                return;
-            }
-        }
         send(devicePacket(KEYBOARD, slot, device == null ? 0 : device.getVendorId(),
                 device == null ? 0 : device.getProductId(), flags, uuid, device == null ? null : device.getName()));
     }
@@ -589,7 +565,6 @@ final class PanelLink {
                 synchronized (this) {
                     socket = null;
                     output = null;
-                    padAttached = false;
                     outbox.reset();
                     inputReady = false;
                 }
