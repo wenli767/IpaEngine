@@ -1,102 +1,13 @@
-# Single zero-cost IPAEngine 0.3.22 test on a real Snapdragon 865 ARM64 phone.
-# Runs only AFTER approval for TestingBot's free public OSS program.
-# Never use trial or paid TestingBot capacity.
-name: Free IPAEngine Snapdragon 865 Game Test
-
+# PAUSED: full ephemeral test environments were repeatedly rebuilt at significant
+# GitHub compute cost. Keep this test DISABLED until a persistent Android+iOS
+# environment has been demonstrated and APK-only in-place upgrades are verified.
+# Historical workflow preserved in git history. No runner should launch here.
+name: IPAEngine external device test (paused)
 on:
-  push:
-    branches: [work/free-native-snapdragon-test]
   workflow_dispatch:
-
-permissions:
-  contents: read
-  actions: read
-
-concurrency:
-  group: ipaengine-free-snapdragon-game
-  cancel-in-progress: true
-
 jobs:
-  real-device:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      TESTINGBOT_KEY: ${{ secrets.TESTINGBOT_KEY }}
-      TESTINGBOT_SECRET: ${{ secrets.TESTINGBOT_SECRET }}
-      TESTINGBOT_OSS_APPROVED: ${{ secrets.TESTINGBOT_OSS_APPROVED }}
+  paused:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate test script
-        run: python3 -m py_compile tools/ci/free-snapdragon-game.py
-      - name: Require approved zero-cost OSS access
-        id: eligible
-        run: |
-          if [ "$TESTINGBOT_OSS_APPROVED" = 'true' ] &&
-             [ -n "$TESTINGBOT_KEY" ] && [ -n "$TESTINGBOT_SECRET" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo 'Free OSS approval and credentials available; real-device test enabled.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo 'Skipped external device test: waiting for approved free TestingBot OSS account and repository secrets.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Obtain the exact verified signed v0.3.22 APK
-        if: steps.eligible.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          gh run download 52693817433 --repo "$GITHUB_REPOSITORY" --name IpaEngine-v0.3.22 --dir dist
-          python3 - <<'PY'
-          import hashlib,pathlib,re
-          folder=pathlib.Path("dist")
-          notes=(folder/"notes.md").read_text()
-          apk=folder/"IpaEngine-v0.3.22.apk"
-          expected=re.search(r"(?m)^IPAEngine-Release: versionCode=103262 asset=IpaEngine-v0\.3\.22\.apk sha256=([a-f0-9]{64})$",notes)
-          if not expected or hashlib.sha256(apk.read_bytes()).hexdigest()!=expected.group(1):
-              raise SystemExit("Refusing an unverified or wrong-version IPAEngine APK")
-          PY
-      - name: Obtain and verify the published unsigned offline game IPA
-        if: steps.eligible.outputs.enabled == 'true'
-        run: |
-          set -euo pipefail
-          GAME=Highway-Afterglow-WKWebView-latest-unsigned.ipa
-          curl --fail --location --silent --show-error --retry 2 --max-time 180 \
-            --output "dist/$GAME" \
-            "https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
-          echo "53a44de2e807afaa10a81863c3bfef68e7e2b23acbb8f23a71b9baf97e57e56a  dist/$GAME" | sha256sum -c -
-      - name: Prepare Appium client
-        if: steps.eligible.outputs.enabled == 'true'
-        run: |
-          python3 -m pip install --disable-pip-version-check --quiet 'Appium-Python-Client>=5,<7'
-      - name: Upload verified APK only to approved free OSS account
-        if: steps.eligible.outputs.enabled == 'true'
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 180 \
-            -u "$TESTINGBOT_KEY:$TESTINGBOT_SECRET" \
-            -F "file=@dist/IpaEngine-v0.3.22.apk" \
-            https://api.testingbot.com/v1/storage > "$RUNNER_TEMP/upload.json"
-          python3 - "$RUNNER_TEMP/upload.json" <<'PY'
-          import json,sys,os
-          response=json.load(open(sys.argv[1]))
-          app=response.get("app_url")
-          if not isinstance(app,str) or not app.startswith("tb://"):
-              raise SystemExit("TestingBot did not return an app URL; no test started")
-          with open(os.environ["GITHUB_ENV"],"a") as f:
-              f.write("TESTINGBOT_APP_URL="+app+"\n")
-          PY
-      - name: Run IPAEngine in-app iOS and public offline Highway game
-        if: steps.eligible.outputs.enabled == 'true'
-        env:
-          TEST_GAME_IPA: dist/Highway-Afterglow-WKWebView-latest-unsigned.ipa
-          TEST_RESULTS: real-device-results
-        run: python3 tools/ci/free-snapdragon-game.py
-      - name: Preserve screenshots and stage evidence
-        if: always() && steps.eligible.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipaengine-snapdragon-real-device
-          path: real-device-results/
-          retention-days: 7
-          if-no-files-found: warn
+      - run: echo 'This ephemeral test is intentionally disabled.'
