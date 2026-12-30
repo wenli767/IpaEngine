@@ -119,7 +119,7 @@ docker run --rm \
     rustup target add --toolchain nightly-2026-11-03 aarch64-linux-android
     test -f work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h
     grep -Fq "memory_map_is_partial" work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h
-    grep -Fq "(!config.memory_map_is_partial)" work/src/reims-vgpu/crates/reims-vgpu/src/graphics.rs
+    grep -Fq "if config.memory_map_is_partial { None } else { config.memory_map.as_ref() }" work/src/reims-vgpu/crates/reims-vgpu/src/graphics.rs
     grep -Fq "SEMANTICS_VERSION: u32 = 2530" work/src/metal2vulkan/crates/metal2vulkan/src/cache/mod.rs
     bash scripts/build-gpu.sh lib host
     test -s build/gpu/host/bin/gpu-host
