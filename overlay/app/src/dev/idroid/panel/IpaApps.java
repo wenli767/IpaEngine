@@ -133,23 +133,19 @@ final class IpaApps {
         Files.move(whole.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    /** With no app chosen yet, iOS starts in app mode without one. */
-    private static void prepareImport(Context c) {
-        if (!current(c).isEmpty()) return;
-        try {
-            setCurrent(c, NONE);
-        } catch (IOException e) {
-            android.util.Log.w("IpaApps", "cannot write app mode", e);
-        }
-    }
-
     /**
      * For an import: starts iOS without its screen, unless it runs already. If it cannot start,
      * the panel opens and says why. Main thread.
      */
-    static void startIos(Activity a) {
+    static boolean startIos(Activity a) {
         Context c = a.getApplicationContext();
-        prepareImport(c);
+        try {
+            if (current(c).isEmpty()) setCurrent(c, NONE);
+        } catch (IOException e) {
+            android.util.Log.w("IpaApps", "cannot write app mode", e);
+            android.widget.Toast.makeText(a, e.toString(), android.widget.Toast.LENGTH_LONG).show();
+            return false;
+        }
         BatteryLink.start(c);
         TorchLink.start(c);
         new Thread(() -> {
@@ -164,6 +160,7 @@ final class IpaApps {
                 if (!a.isFinishing() && !a.isDestroyed()) showPanel(a);
             });
         }, "import-boot").start();
+        return true;
     }
 
     /**

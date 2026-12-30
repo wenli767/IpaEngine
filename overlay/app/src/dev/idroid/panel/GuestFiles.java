@@ -55,9 +55,10 @@ final class GuestFiles {
         return true;
     }
 
-    static void install(Context c, File root, boolean enableCamera, boolean enablePackages,
+    /** Returns a boot failure message, or null when ready. */
+    static String install(Context c, File root, boolean enableCamera, boolean enablePackages,
             boolean islandFill, boolean lockScreen) {
-        LazyStore.start(c, root);
+        if (!LazyStore.start(c, root)) return "Firmware store failed to start. See store.log.";
         Device device = Device.current(c);
         if (device == Device.MAC) {
             copyCached(c, "assets/audio-mac/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
@@ -66,7 +67,7 @@ final class GuestFiles {
             daemonJobs(c, root, false, null, null);
             timeZone(root, device);
             registry(c, root);
-            return;
+            return null;
         }
         if (device == Device.TV) {
             // Interrupted boots can otherwise send PreBoard into hardware recovery.
@@ -86,11 +87,11 @@ final class GuestFiles {
             // patches for a root an older build prepared (iDroid's own jobs it leaves out there).
             daemonJobs(c, root, false, null, null);
             registry(c, root);
-            return;
+            return null;
         }
         if (device == Device.PHONE) MicLink.prepare(c, root.getParentFile());
         copyCached(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
-        copyCached(c, "assets/daemons/", new File(root, "usr/libexec"));
+        int daemons = copyCached(c, "assets/daemons/", new File(root, "usr/libexec"));
         deleteRetiredDaemons(root, "idroid-installd", "idroid-dns", "idroid-location", "idroid-cellular");
         if (device == Device.PHONE) {
             // SpringBoard keeps previously published status bar overrides over a restart;
@@ -108,7 +109,22 @@ final class GuestFiles {
             CarPlay.stop();
         }
         // App mode's system app (IPABoard.app): fwprep job runs it in SpringBoard's place.
-        if (device == Device.PHONE) copyCached(c, "assets/board/", new File(root, "System/Library/CoreServices"));
+        boolean appMode = device == Device.PHONE && !IpaApps.current(c).isEmpty();
+        if (device == Device.PHONE) {
+            File services = new File(root, "System/Library/CoreServices");
+            int board = copyCached(c, "assets/board/", services);
+            if (appMode) {
+                if (board == 0 || new File(services, "IPABoard.app/ipa-board").length() == 0
+                        || new File(services, "IPABoard.app/Info.plist").length() == 0)
+                    return "Could not install IPABoard. Check available storage.";
+                if (daemons == 0) return "Could not install guest services. Check available storage.";
+                for (String name : new String[]{"idroid-daemon", "ipa-launch", "ipa-back.dylib"}) {
+                    File file = new File(root, "usr/libexec/" + name);
+                    if (!file.isFile() || file.length() == 0 || !file.canRead())
+                        return "Missing or unusable guest component: " + name;
+                }
+            }
+        }
         copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
         appCryptex(c, root, device);
         // Package LaunchDaemons are now managed dynamically at runtime by idroid-daemon;
@@ -116,6 +132,7 @@ final class GuestFiles {
         boolean jobsReady = daemonJobs(c, root, false,
                 device == Device.PHONE ? (islandFill ? "yes" : "no") : null,
                 device == Device.PHONE ? (lockScreen ? "yes" : "no") : null);
+        if (!jobsReady && appMode) return "Guest service registration failed. See fwprep-job.log.";
         if (!jobsReady && CarPlay.enabled(c)) {
             Log.w(TAG, "CarPlay disabled for this boot: the guest services could not be prepared");
             CarPlay.stop();
@@ -124,6 +141,7 @@ final class GuestFiles {
         timeZone(root, device);
         registry(c, root);
         if (enableCamera) camera(c, root);
+        return null;
     }
 
     /**

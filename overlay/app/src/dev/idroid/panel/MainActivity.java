@@ -1915,6 +1915,8 @@ public class MainActivity extends Activity {
         String detail;
         if (state == Kernel.State.NO_FIRMWARE)
             detail = getString(R.string.first_boot_no_firmware);
+        else if (Kernel.guestPrepError != null)
+            detail = Kernel.guestPrepError;
         else if (device == Device.VISION && Kernel.visionPreparationFailed())
             detail = getString(R.string.vision_prepare_failed);
         else if (device == Device.VISION && gpu)

@@ -70,6 +70,7 @@ final class Kernel {
 
     /** The last boot needed a working GPU host. Setup checks the device separately. */
     private static volatile boolean gpuRequired;
+    static volatile String guestPrepError;
     private static volatile boolean visionPrepFailed;
 
     static boolean visionPreparationFailed() { return visionPrepFailed; }
@@ -151,6 +152,7 @@ final class Kernel {
             return State.RUNNING;
         }
         gpuRequired = false;
+        guestPrepError = null;
         visionPrepFailed = false;
         ExitReport.finish();
         NetworkLink.start(c, home(c));
@@ -279,15 +281,23 @@ final class Kernel {
         }
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/package state.
+        // The boot thread reads this only after joining the preparation worker.
+        String[] failure = {"Guest preparation stopped unexpectedly."};
         Runnable guestPrep = () -> {
             // A safe boot leaves the Lock Screen off, so recovery is never behind a
             // passcode the user may not be able to type.
             boolean lockScreen = device == Device.PHONE && !safe
                     && panelPrefs.getBoolean(LockScreen.LOCK_PREF, false);
-            if (device != Device.VISION)
-                GuestFiles.install(c, root, camera, packages, islandFill, lockScreen);
+            if (device != Device.VISION) {
+                String error = GuestFiles.install(c, root, camera, packages, islandFill, lockScreen);
+                if (error != null) {
+                    failure[0] = error;
+                    return;
+                }
+            }
             syncAppliedSerial(home, bootSerial);
             if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
+            failure[0] = null;
         };
         Gpu.Launch graphics;
         if (device == Device.VISION && !GuestFiles.prepareVision(c, root)) {
@@ -308,6 +318,14 @@ final class Kernel {
             } finally {
                 awaitPrep.run();
             }
+        }
+        if (failure[0] != null) {
+            guestPrepError = failure[0];
+            synchronized (boot) { boot.failed = true; }
+            Log.e(TAG, guestPrepError);
+            if (device == Device.PHONE) CarPlay.stop();
+            stopDevice(c);
+            return State.FAILED;
         }
         java.util.List<String> gpu = graphics.options;
         // The worker can disable the display if the APK lacks the encoder.

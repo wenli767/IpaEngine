@@ -836,6 +836,7 @@ bool read_tsd_index(int dir, int map, TSDSites& sites) {
     const uint32_t reg = entry & 31;
     if (pc >= g_corecrypto.lo && pc < g_corecrypto.hi) continue;
     // Cache overlays may have replaced a site since preparation.
+    lazy::fill(pc, sizeof(uint32_t));  // Sparse cache, before the guest fault handler runs.
     if (*reinterpret_cast<const uint32_t*>(pc) == (kMovFromX18 | reg)) sites.emplace_back(pc, reg);
   }
   return true;

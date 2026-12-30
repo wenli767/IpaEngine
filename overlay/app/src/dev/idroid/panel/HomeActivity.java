@@ -475,8 +475,7 @@ public final class HomeActivity extends Activity {
     /** IPA files from InstallActivity: installs them under InstallDialog, on this screen. */
     private void install(Intent intent) {
         if (ui == null || intent == null || !Installer.ACTION.equals(intent.getAction())) return;
-        IpaApps.startIos(this);
-        Installer.handle(this, intent);
+        if (IpaApps.startIos(this)) Installer.handle(this, intent);
     }
 
     @Override

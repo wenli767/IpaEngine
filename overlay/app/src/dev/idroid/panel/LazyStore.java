@@ -4,6 +4,8 @@ package dev.idroid.panel;
 
 import android.content.Context;
 import android.util.Log;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -30,15 +32,20 @@ final class LazyStore {
 
     private LazyStore() { }
 
-    static synchronized void start(Context c, File root) {
+    static synchronized boolean start(Context c, File root) {
         File files = root.getParentFile();
         File sourceFile = new File(files, "store.source");
-        if (!sourceFile.exists()) return;
-        if (running != null && running.isAlive()) return;
+        if (!sourceFile.exists()) return true;
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         File sock = new File(files, "store.sock");
         try {
+            if (running != null && running.isAlive()) {
+                if (ready(sock)) return true;
+                running.destroy();
+                if (!running.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) return false;
+            }
             String source = source(files);
+            if (source.isEmpty()) throw new IOException("empty store.source");
             sock.delete();
             profile(c, files, "web.profile");
             profile(c, files, "keyboard.profile");
@@ -48,13 +55,28 @@ final class LazyStore {
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(new File(files, "store.log")))
                     .start();
-            // ikernel looks for the socket when it maps the cache.
-            for (int i = 0; i < 50 && !sock.exists() && running.isAlive(); i++) Thread.sleep(100);
-            if (!sock.exists()) Log.w(TAG, "the lazy store did not start (files/store.log)");
+            // ikernel probes once. A stale socket path or a live process alone is insufficient.
+            for (int i = 0; i <= 50 && running.isAlive(); i++) {
+                if (ready(sock)) return true;
+                if (i < 50) Thread.sleep(100);
+            }
+            Log.w(TAG, "the lazy store did not start (files/store.log)");
         } catch (IOException e) {
             Log.w(TAG, "cannot start the lazy store", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+        if (running != null) running.destroy();
+        return false;
+    }
+
+    private static boolean ready(File sock) {
+        if (!sock.exists()) return false;
+        try (LocalSocket s = new LocalSocket()) {
+            s.connect(new LocalSocketAddress(sock.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 
