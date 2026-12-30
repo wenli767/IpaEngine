@@ -171,6 +171,9 @@ grep -q '^package:' "$RESULTS/apk-path.txt" || {
 }
 ui_capture() {
   local label="$1"
+  # A failed dump must never reuse the preceding screen's XML hierarchy.
+  rm -f "$RESULTS/$label.xml"
+  $ADB shell rm -f /sdcard/window.xml >/dev/null 2>&1 || true
   timeout 40 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/$label-ui-dump.txt" 2>&1 || true
   $ADB pull /sdcard/window.xml "$RESULTS/$label.xml" > "$RESULTS/$label-ui-pull.txt" 2>&1 || true
   $ADB exec-out screencap -p > "$RESULTS/$label.png" 2> "$RESULTS/$label-screencap.txt" || true
