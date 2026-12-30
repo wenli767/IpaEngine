@@ -56,8 +56,22 @@ jobs:
         run: |
           set -euo pipefail
           T=$(mktemp -d)
-          javac --release 8 -d "$T" overlay/app/src/dev/idroid/panel/RootPreflight.java tools/android/RootPreflightTest.java
-          java -cp "$T" dev.idroid.panel.RootPreflightTest
+          python3 - "$T" <<'PY'
+          import pathlib, plistlib, sys
+          target=pathlib.Path(sys.argv[1])
+          native='/System/Library/LaunchDaemons/com.apple.backboardd.plist'
+          own='/System/Library/LaunchDaemons/dev.idroid.installd.plist'
+          original={'LaunchDaemons': {native: {'Program':'/usr/libexec/backboardd'},
+                                      own: {'Program':'/usr/libexec/idroid-installd'}}}
+          current={'LaunchDaemons': {own: {'Program':'/usr/libexec/idroid-installd'}}}
+          (target/'original.plist').write_bytes(plistlib.dumps(original, fmt=plistlib.FMT_BINARY))
+          (target/'current.plist').write_bytes(plistlib.dumps(current, fmt=plistlib.FMT_BINARY))
+          (target/'xml.plist').write_bytes(plistlib.dumps(original, fmt=plistlib.FMT_XML))
+          (target/'own.plist').write_bytes(plistlib.dumps(current, fmt=plistlib.FMT_BINARY))
+          (target/'damaged.plist').write_bytes(b'bplist00damaged-trailer')
+          PY
+          javac --release 8 -d "$T" overlay/app/src/dev/idroid/panel/LaunchdPlistCheck.java overlay/app/src/dev/idroid/panel/RootPreflight.java tools/android/RootPreflightTest.java
+          java -cp "$T" dev.idroid.panel.RootPreflightTest "$T/original.plist" "$T/current.plist" "$T/xml.plist" "$T/own.plist" "$T/damaged.plist"
       - name: Check installed v0.3.19 updater parser accepts v0.3.20 metadata
         shell: bash
         run: |
