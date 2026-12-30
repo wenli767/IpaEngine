@@ -1,6 +1,7 @@
-# Experimental APK builds only. No tag trigger or release publication.
-# PRs compile for verification only. Trusted branch push/manual builds use one
-# persistent TEST_SIGNING_BUNDLE; mismatched or missing signing stops artifact upload.
+# Experimental APK builds; no tag trigger. Only the independent v0.14 Lab branch
+# publishes signed APKs as PUBLIC TESTING PRERELEASES after full verification.
+# Other branches keep their existing Actions-artifact-only behavior. PRs do not
+# receive signing secrets and cannot publish.
 name: Experimental APK
 
 on:
@@ -88,6 +89,8 @@ jobs:
 
   build:
     needs: test
+    permissions:
+      contents: write  # only signed, verified builds can publish prereleases
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -229,3 +232,58 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+      - name: Publish verified v0.14 Lab APK as direct-download prerelease
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/work/v0.14-independent'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$SIGNING_MODE" = persistent
+          test "$APP_ID" = "dev.wenli767.ipaengine.idroid14"
+          test "$IDROID_TAG" = "v0.14.0"
+          NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
+          APK="dist/$NAME.apk"
+          test -s "$APK"
+          (cd dist && sha256sum -c apk.sha256)
+          SHORT=$(git rev-parse --short HEAD)
+          TAG="ipaengine-idroid14-v${MILESTONE}-test.${SHORT}-r${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release tag $TAG already exists; refusing overwrite"
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          **Testing prerelease — not yet validated on the Galaxy S20.**
+
+          - Base: iDroid $IDROID_TAG
+          - APK package: $APP_ID (installs beside existing IPAEngine)
+          - Source commit: $GITHUB_SHA
+          - Version: $MILESTONE-test.$SHORT
+          - Android versionCode: $((140000 + GITHUB_RUN_NUMBER))
+          - Signer SHA-256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+          - Included: IPAEngine JIT/PAuth fix, standard keyboard, optional bounded performance recorder and Share Logs.
+
+          This independent package has separate Android app data; it does not
+          transfer iOS installations or accounts from the existing package.
+          Check Frenzy graphics first, then input, loading, audio and JIT activation.
+          CI passed, but actual device behavior is not yet established.
+          EOF
+          gh release create "$TAG" "$APK" dist/apk.sha256 dist/apk-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine 0.14 Lab | $MILESTONE-test.$SHORT" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --prerelease
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq '.isPrerelease')" = true
+          URL=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq ".assets[] | select(.name == \"$NAME.apk\") | .url")
+          test "$URL" = "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.apk"
+          mkdir -p "$RUNNER_TEMP/release-verify"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$NAME.apk" --dir "$RUNNER_TEMP/release-verify"
+          cmp "$APK" "$RUNNER_TEMP/release-verify/$NAME.apk"
+          {
+            echo "### Verified direct APK download"
+            echo "[$NAME.apk]($URL)"
+            echo ""
+            echo "Published as public GitHub testing prerelease $TAG."
+          } >> "$GITHUB_STEP_SUMMARY"
