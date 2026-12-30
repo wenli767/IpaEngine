@@ -15,6 +15,7 @@ app/src/dev/idroid/panel/BootAnimation.java	fee51f426b8ade0bbfa5ea45c6a84c3e7ae2
 app/src/dev/idroid/panel/CameraLink.java	a1cc91b3030e65f95b6986345c6318b011b3ef58
 app/src/dev/idroid/panel/Device.java	a785bb28442f066ab73dc55be043a72a7ccfe506
 app/src/dev/idroid/panel/GuestFiles.java	681968dc4cb6705a47549f1d57d54257fba9cf56
+app/src/dev/idroid/panel/HostSocket.java	63853a71b702813b55a8d5e2b77c61115254937b
 app/src/dev/idroid/panel/InstallActivity.java	39623ab881a25785623be05cf947d8d78c868330
 app/src/dev/idroid/panel/Installer.java	33c6e19d8e66c2f4aeb81ac909c146ed97753a53
 app/src/dev/idroid/panel/IpaPayload.java	d866037c4cc25cae094d400785d98534b179d012
@@ -38,6 +39,7 @@ kernel/hostlink.cpp	aa5a3c552c3ccbf238d34abb54e217d3bd1d96fd
 kernel/identity.cpp	72ffef194168e9be34507596f82d444bf6a2c196
 kernel/iokit.cpp	bd59fe6cf99b37f8af77c6d64ebfae128e72493e
 kernel/ipc.cpp	cc1568915c1c77c424ea143b9562845be967d193
+kernel/ipc.h	c5bf0b89ef3d5a1723a434e12a0ba0cae155be69
 kernel/isa_compat.cpp	5d2f543c1a4f9f8dcdca431ec899df716a81b031
 kernel/loader.cpp	8287360538f8f4972da5cede214f2f6d0234c90f
 kernel/log.cpp	4cc0f19da68d2f5afde0fbbbdcec6e4a469836f9
