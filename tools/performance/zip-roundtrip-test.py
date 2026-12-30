@@ -197,8 +197,8 @@ public final class RoundTrip {
         boot.setAccessible(true);
         boot.setLong(null, 0);
         PerformanceCapture.reattach(c);
-        check(PerformanceCapture.token() == token && !PerformanceCapture.nextTinyTownOpens(c),
-              "surviving guest did not reattach to its original boot/phase");
+        check(PerformanceCapture.token() == token && PerformanceCapture.nextTinyTownOpens(c),
+              "surviving guest did not reattach to original boot and next Opening marker");
         PerformanceCapture.stop(PerformanceCapture.STOP);
         check(!PerformanceCapture.effective(), "stop left recorder active");
         PerformanceCapture.reattach(c);
