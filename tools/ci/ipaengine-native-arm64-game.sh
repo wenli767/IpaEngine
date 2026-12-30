@@ -103,6 +103,27 @@ if [ "$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr 
   exit 1
 fi
 ADB="adb -s 127.0.0.1:5555"
+# Keep GPU-probe evidence even if the guest refuses to boot. Diagnostics
+# are bounded and remain separate from the Android checkpoint.
+capture_gpu_probe() {
+  docker exec -u 0 ipaengine-free-arm64 sh -c '
+    d=/data/user/0/ma7moud3ly.ipaengine/files
+    echo "gpu_marker=$([ -e "$d/no-gpu" ] && echo present || echo absent)"
+    for n in gpu-host.log gpu-probe.log gpu-driver ikernel.args; do
+      echo "===== $n"
+      if [ -f "$d/$n" ]; then tail -n 130 "$d/$n"; else echo MISSING; fi
+    done
+    echo "===== bundled GPU executables"
+    ls -l /data/app/*/ma7moud3ly.ipaengine*/lib/arm64/libgpuhost.so /data/app/*/ma7moud3ly.ipaengine*/lib/arm64/libreims_vgpu.so 2>&1 || true
+  ' > "$RESULTS/gpu-trial-diagnostic.txt" 2>&1 || true
+  # Restore the deliberate CPU-mode setting after the one-shot experiment.
+  if [ "${IPAENGINE_GPU_TRIAL:-false}" = true ]; then
+    docker exec -u 0 ipaengine-free-arm64 sh -c \
+      'd=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd" && : > "$d/no-gpu"' \
+      >/dev/null 2>&1 || true
+  fi
+}
+trap capture_gpu_probe EXIT
 $ADB shell getprop ro.product.cpu.abilist > "$RESULTS/android-abi.txt"
 grep -q arm64 "$RESULTS/android-abi.txt" || { echo "result=BLOCKED_NOT_ARM64_ANDROID" >> "$OUTPUT"; exit 1; }
 
@@ -465,18 +486,26 @@ if [ "$state" != IOS_READY ]; then
 fi
 echo "ios_installed=setup-continue-enabled" >> "$OUTPUT"
 
-# Native ARM64 Redroid lacks a compatible host GPU. IPAEngine already
-# supports an EMPTY "no-gpu" marker for its documented DEVELOPMENT-only
-# CPU-rendering path (Gpu.cpuAllowed/Gpu.start). This is intentionally
-# isolated to the ephemeral GitHub Android app files, not an APK/source fix.
-# Test this existing path before concluding iOS itself cannot boot.
-if ! docker exec -u 0 ipaengine-free-arm64 sh -c \
-  'set -e; d=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd"; : > "$d/no-gpu"; test -f "$d/no-gpu"; ls -l "$d/no-gpu"' \
-  > "$RESULTS/cpu-rendering-optin.txt" 2>&1; then
-  echo "result=BLOCKED_CPU_RENDERING_OPTIN" >> "$OUTPUT"
-  exit 1
+# One controlled compatibility test: Redroid exposes SwiftShader Vulkan,
+# but ordinary runs use the known CPU-mode baseline. Permit the packaged
+# GPU host to try its built-in adapter without changing IPAEngine code.
+# The EXIT trap restores the no-gpu marker after collecting the probe log.
+if [ "${IPAENGINE_GPU_TRIAL:-false}" = true ]; then
+  docker exec -u 0 ipaengine-free-arm64 sh -c \
+    'set -e; d=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd"; rm -f "$d/no-gpu"' \
+    > "$RESULTS/cpu-rendering-optin.txt" 2>&1 || {
+      echo "result=BLOCKED_GPU_TRIAL_SETUP" >> "$OUTPUT"; exit 1;
+    }
+  echo "gpu_trial=swiftshader_vulkan_without_no_gpu_marker" >> "$OUTPUT"
+else
+  if ! docker exec -u 0 ipaengine-free-arm64 sh -c \
+    'set -e; d=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd"; : > "$d/no-gpu"; test -f "$d/no-gpu"' \
+    > "$RESULTS/cpu-rendering-optin.txt" 2>&1; then
+    echo "result=BLOCKED_CPU_RENDERING_OPTIN" >> "$OUTPUT"
+    exit 1
+  fi
+  echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
 fi
-echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
 
 
 # The iOS installer is finished when setup enables Continue.
