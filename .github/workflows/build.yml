@@ -17,6 +17,12 @@ on:
     branches: [main]
     paths-ignore: ['**/*.md', 'docs/**']
   push:
+    branches: [work/v0.3.21-auto-build]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'overlay/**'
+      - 'tools/overlay/**'
+      - 'tools/performance/**'
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -66,6 +72,15 @@ jobs:
           cache: false
       - name: Stage (iDroid with the overlay)
         run: sh tools/overlay/stage.sh
+      - name: v0.3.21 performance and identity/causal-join regressions
+        run: |
+          set -euo pipefail
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
+          T=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel tools/performance/ring-test.cpp -o "$T/ring" && "$T/ring"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel tools/performance/diagnostic-test.cpp -o "$T/diagnostic" && "$T/diagnostic"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$T/jit-pauth" && "$T/jit-pauth"
       - name: fwprep's tests
         working-directory: out/tree/tools/fwprep
         run: |
@@ -132,10 +147,10 @@ jobs:
           SIGN_KS_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_PASSWORD || '' }}
           SIGN_ALIAS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_ALIAS || '' }}
           SIGN_KEY_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_PASSWORD || '' }}
-          TEST_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && secrets.TEST_SIGNING_BUNDLE || '' }}
+          TEST_SIGNING_BUNDLE: ${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/work/v0.3.21-auto-build') && secrets.TEST_SIGNING_BUNDLE || '' }}
         run: |
           set -o pipefail
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/work/v0.3.21-auto-build ]; then
             # The *installed v0.3.18* testing APK used this persistent bundle,
             # as did v0.3.19. Never silently substitute an ephemeral or older release key.
             [[ "$TEST_SIGNING_BUNDLE" == *:* ]] ||
@@ -148,7 +163,11 @@ jobs:
             (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
             [ -s "$SIGN_KS" ] || { echo "::error::Invalid persistent v0.3.18 signing key"; exit 1; }
             keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
-            export VERSION_NAME=0.3.20 VERSION_CODE=103242
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              export VERSION_NAME=0.3.20 VERSION_CODE=103242
+            else
+              export VERSION_NAME=0.3.21 VERSION_CODE=103252
+            fi
           elif [ -n "$KEYSTORE_BASE64" ]; then
             export SIGN_KS=$RUNNER_TEMP/release.jks
             trap 'rm -f "$SIGN_KS"' EXIT
@@ -160,7 +179,7 @@ jobs:
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
 
       - name: Check the release APK
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/work/v0.3.21-auto-build'
         run: |
           docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
             BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
@@ -168,14 +187,19 @@ jobs:
             $BT/aapt2 dump badging /o/ipa-engine.apk | head -1' > "$RUNNER_TEMP/apk.txt"
           cat "$RUNNER_TEMP/apk.txt"
           EXPECTED_CERT="$CERT_SHA256"
-          [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || EXPECTED_CERT=ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/work/v0.3.21-auto-build ]; then EXPECTED_CERT=ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb; fi
           grep -q "certificate SHA-256 digest: $EXPECTED_CERT\$" "$RUNNER_TEMP/apk.txt" ||
             { echo "::error::Signed with another key: phones could not update to this release"; exit 1; }
           EXPECTED_NAME=${GITHUB_REF_NAME#v}
           EXPECTED_CODE=
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            EXPECTED_NAME=0.3.20
-            EXPECTED_CODE=103242
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/work/v0.3.21-auto-build ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              EXPECTED_NAME=0.3.20
+              EXPECTED_CODE=103242
+            else
+              EXPECTED_NAME=0.3.21
+              EXPECTED_CODE=103252
+            fi
             grep -q "package: name='dev.wenli767.ipaengine.experimental'" "$RUNNER_TEMP/apk.txt" ||
               { echo "::error::Wrong package identity"; exit 1; }
             grep -q "versionCode='$EXPECTED_CODE'" "$RUNNER_TEMP/apk.txt" ||
@@ -190,6 +214,8 @@ jobs:
           NAME=IpaEngine-$(git rev-parse --short HEAD)
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             NAME=IpaEngine-v0.3.20
+          elif [ "$GITHUB_REF" = refs/heads/work/v0.3.21-auto-build ]; then
+            NAME=IpaEngine-v0.3.21
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             NAME=IpaEngine-$GITHUB_REF_NAME
           fi
@@ -206,11 +232,14 @@ jobs:
           else
             echo "The first release of IpaEngine." > dist/notes.md
           fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF" = refs/heads/work/v0.3.21-auto-build ]; then
             SHA=$(sha256sum "dist/$NAME.apk" | awk '{print $1}')
-            # Installed v0.3.18 (and historical v0.3.19) requires one provenance line.
             sed -i '/^IPAEngine-Release:/d' dist/notes.md
-            printf 'IPAEngine-Release: versionCode=103242 asset=IpaEngine-v0.3.20.apk sha256=%s\n' "$SHA" >> dist/notes.md
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              printf 'IPAEngine-Release: versionCode=103242 asset=IpaEngine-v0.3.20.apk sha256=%s\n' "$SHA" >> dist/notes.md
+            else
+              printf 'IPAEngine-Release: versionCode=103252 asset=IpaEngine-v0.3.21.apk sha256=%s\n' "$SHA" >> dist/notes.md
+            fi
           fi
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
