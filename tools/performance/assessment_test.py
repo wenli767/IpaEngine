@@ -97,7 +97,9 @@ class AssessmentTest(unittest.TestCase):
         self.assertIn("OBSERVED", human_assessment(result).upper())
         self.assertIn("UNRESOLVED", human_assessment(result).upper())
         self.assertEqual(audio["classification"], "observed")
-        self.assertEqual(loading["classification"], "observed")
+        # The fixture IPC exchange starts after Playable, so it must not
+        # be promoted to a cause of the manual Opening/Playable interval.
+        self.assertEqual(loading["classification"], "unresolved")
         self.assertEqual(graphics["classification"], "unresolved")
         self.assertEqual(audio["underlying_root_cause"], "unresolved")
         self.assertIn("CoreAudio", audio["unobservable_boundary"])
@@ -248,6 +250,16 @@ class AssessmentTest(unittest.TestCase):
         self.assertEqual(connection["max_writer_queue_interval"]["running_ms"], 180.0)
         self.assertEqual(audio["classification"], "observed")
         self.assertIn("not proof of its initial cause", audio["first_late_stage"])
+
+        # When the relay counters show no loss, the exact-writer scheduling
+        # overlap must be described, but never promoted to proved causation.
+        def reprime_without_relay_loss(add):
+            append(add)
+            add(2, 136, 1.55, 501, 0, 0, 600)
+        downstream = self.with_events(reprime_without_relay_loss)["domains"]["audio"]
+        self.assertEqual(downstream["classification"], "observed")
+        self.assertIn("130.000 ms", downstream["first_late_stage"])
+        self.assertIn("does not prove the cause", downstream["first_late_stage"])
 
         def stale(add):
             append(add)
