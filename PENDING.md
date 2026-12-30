@@ -1,6 +1,10 @@
 # IPAEngine fork — current handoff
 
-**v0.3.18 — incomplete; two prior signed candidates superseded for acceptance, no normal release (December 29, 2026).** [Current clean-branch checkpoint](https://github.com/wenli767/IpaEngine/blob/work/v0.3.18-clean/PENDING.md) · [consolidated approved plan](https://github.com/wenli767/IpaEngine/blob/work/v0.3.18-clean/docs/v0.3.18-experiment-controls-plan.md) · [plan revision](https://github.com/wenli767/IpaEngine/commit/a1834fc6ae33dacc769a9ed88f3a77afa49be0de). Corrective source `db0fab8` has verified local/CI test evidence but unresolved A–C blockers; the previous signed APK is not this source. **Next:** simplify the existing version-grouped UI to ten actual experiment toggles, with no version history; continue on `work/v0.3.18-clean` through all A–C criteria, then exact signed candidate/upgrade/release verification (D) and delivery. Gate E is physical S20 testing after release. Follow the linked current handoff; no repeated approval required. Plan includes disposable pre-acceptance test builds, exact-source signing gates and verified v0.4.1 upgrade control with versionCode >103232. Documentation only; UI and CI changes not implemented yet.
+**v0.3.20 — plan only; awaiting implementation authorization (December 29, 2026).** [Authoritative clean-base diagnostic plan](https://github.com/wenli767/IpaEngine/blob/work/v0.3.20-clean-diagnostics-prebuild/docs/v0.3.20-clean-diagnostics-plan.md) · [verified plan revision `e9e2090`](https://github.com/wenli767/IpaEngine/commit/e9e2090d5c03b92716a13e1131fb698afb7b956d). Official v0.3.0 / iDroid v0.11, JIT-only runtime change, three diagnostic chains for Tiny You. No v0.3.20 source implementation, APK, or device evidence. [v0.3.19 release](https://github.com/wenli767/IpaEngine/releases/tag/v0.3.19) remains published at `efee8374` (versionCode 103241); target-device effectiveness unverified. **Next:** owner authorizes source implementation; then follow the plan's ordered stages and stop at exact-commit pre-build approval. Do not implement, build, sign or release under plan-review authorization. The following checkpoints are historical and do not supersede this plan.
+
+## Superseded v0.3.18 checkpoint (reference)
+
+**v0.3.18 — incomplete; two prior signed candidates superseded for acceptance, no normal release (December 29, 2026).** [Current clean-branch checkpoint](https://github.com/wenli767/IpaEngine/blob/work/v0.3.18-clean/PENDING.md) · [consolidated approved plan](https://github.com/wenli767/IpaEngine/blob/work/v0.3.18-clean/docs/v0.3.18-experiment-controls-plan.md) · [plan revision](https://github.com/wenli767/IpaEngine/commit/a1834fc6ae33dacc769a9ed88f3a77afa49be0de). Corrective source `db0fab8` has verified local/CI test evidence but unresolved A–C blockers; the previous signed APK is not this source. **Historical next action (superseded):** simplify the existing version-grouped UI to ten actual experiment toggles, with no version history; continue on `work/v0.3.18-clean` through all A–C criteria, then exact signed candidate/upgrade/release verification (D) and delivery. Gate E is physical S20 testing after release. This checkpoint is historical, not authorization to resume v0.3.18. Plan includes disposable pre-acceptance test builds, exact-source signing gates and verified v0.4.1 upgrade control with versionCode >103232. Documentation only; UI and CI changes not implemented yet.
 
 ## Previous v0.4.1 candidate (reference)
 
@@ -18,11 +22,11 @@
 
 **Status (2026-12-27):** The v0.2.1 plan has been revised and all four Technical Review findings are **resolved at the planning level**. **v0.2.1 is not implemented, installed or released.** The fork's source baseline remains upstream IPAEngine v0.2.0 merged at `5bf7c48c53803c3a44c30a68040a364d55e5d90e`; no S20 tests of v0.2.1 exist.
 
-## Next action
+### Historical next action (superseded)
 
 **Implementation (owner-assigned developer/agent):** Follow the updated [v0.2.1 implementation plan](docs/v0.2.1-implementation-plan.md) on a working branch, starting with **side-by-side package/signing/update safety and the exact S20 baseline**. Then implement the validated five-service `fwprep` interface and bounded diagnostics, build one signed fork APK, test on the S20, and present the verified evidence for owner release approval. The [Technical Review](docs/v0.2.1-technical-review.md) is closed **for planning only**. Do not announce a Frenzy fix or tag a release based on documents or build success alone.
 
-## Current scope
+### Historical scope
 
 - **Target:** Galaxy S20 (Snapdragon 865), Frenzy v1.117.0.
 - **Planned v0.2.1:** reversible controls for five experimental iOS services and bounded, shareable per-app diagnostic logging, both disabled by default.
