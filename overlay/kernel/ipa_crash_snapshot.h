@@ -38,6 +38,16 @@ struct Snapshot {
 static_assert(std::atomic<uint64_t>::is_always_lock_free,
               "Signal-context journal requires lock-free 64-bit atomics");
 
+// Exec is serialized after the old guest image has been torn down.
+inline void reset(Journal* journal) noexcept {
+  if (!journal) return;
+  for (Slot& slot : journal->slots)
+    slot.state.store(0, std::memory_order_release);
+  journal->cursor.store(0, std::memory_order_release);
+  journal->lost.store(0, std::memory_order_release);
+}
+
+
 // No lock acquisition, allocation, syscalls, timestamps or memory reads beyond
 // caller-provided context and the pre-mapped journal. A terminal slot is never
 // reused. A saturated or interrupted journal explicitly counts lost contexts.
