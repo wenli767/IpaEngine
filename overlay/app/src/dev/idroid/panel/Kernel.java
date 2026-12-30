@@ -137,6 +137,16 @@ final class Kernel {
 
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
+        // GuestAirDrop.start() schedules deletion in the iOS root. Validate
+        // *before* starting it or any other potentially mutating helper.
+        if (Device.current(c) == Device.PHONE) {
+            try {
+                GuestRootPreflight.verify(new File(home(c), "root"));
+            } catch (IllegalStateException e) {
+                Log.e(TAG, "Guest root preflight failed; refusing all boot-time root changes", e);
+                return State.FAILED;
+            }
+        }
         if (Device.current(c) == Device.PHONE) GuestAirDrop.start(c);
         if (process != null && process.isAlive()) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
@@ -171,14 +181,6 @@ final class Kernel {
         stats = boot;
         File home = home(c);
         File root = new File(home, "root");
-        // A Lab in-place upgrade must never alter a partial or unknown iOS root.
-        // Run this read-only gate before firmware helpers, display refresh, cache cleanup
-        // or guest job preparation.
-        try {
-            GuestRootPreflight.verify(root);
-        } catch (IllegalStateException e) {
-            return launchFailed(c, boot, "Existing iOS root is incomplete; no files were changed", e);
-        }
         Device device = Device.current(c);
         java.util.List<String> extra = safe ? java.util.Collections.emptyList() : lines(new File(home, "ikernel.args"));
         // Before the options below are taken out: any kernel option makes this a custom boot.
