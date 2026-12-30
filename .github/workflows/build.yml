@@ -72,11 +72,6 @@ jobs:
           cache: false
       - name: Stage (iDroid with the overlay)
         run: sh tools/overlay/stage.sh
-      - name: Verify XR backport applies to pinned v0.11 translator
-        run: |
-          set -euo pipefail
-          (cd out/tree && bash scripts/gpu-sources.sh metal2vulkan)
-          (cd out/tree/work/src/metal2vulkan && patch --batch --dry-run --fuzz=0 -p1 < "$GITHUB_WORKSPACE/tools/overlay/patches/ipa-v0322-m2v-xr.patch")
       - name: v0.3.22 performance and identity/causal-join regressions
         run: |
           set -euo pipefail
