@@ -411,7 +411,27 @@ final class Gpu {
         List<Attempt> order = attempts(policy.device, drivers(c, home, policy), shim, policy.appsOnly, cpuAllowed(c, home));
         if (home != null)
             promoteRemembered(order, Kernel.lines(new File(home, DRIVER)), stamp(c));
+        // Only an explicit System selection tries the native small floor and the
+        // existing Vulkan 1.3 adapter before Turnip; Auto remains unchanged.
+        if (policy.driver == DriverMode.SYSTEM)
+            prioritizeSystemAttempts(order);
         return order;
+    }
+
+    /** Stable-partition the existing System attempts ahead of bundled candidates.
+     * Preserve full-floor, small-floor, then adapter order and all fallback probes.
+     */
+    static void prioritizeSystemAttempts(List<Attempt> order) {
+        int next = 0;
+        for (int i = 0; i < order.size(); ++i) {
+            Attempt attempt = order.get(i);
+            if (attempt.driver != Driver.SYSTEM) continue;
+            if (i != next) {
+                order.remove(i);
+                order.add(next, attempt);
+            }
+            ++next;
+        }
     }
 
     /** Without the attempts that leave iOS drawn on the CPU (a host for the wallpapers alone), unless allowed. */
