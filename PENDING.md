@@ -1,3 +1,13 @@
+# IPAEngine 0.3 Performance Lab — isolated experimental line
+
+**Status (2026-12-30):** [Research and gated experiment plan](docs/v0.3-performance-lab-plan.md) created on branch **work/v0.3-performance-lab**, based on exact v0.3.23 S20 device-build source **4c36104648452b00edc3b42e10628b902fe8c6fd** and pinned iDroid v0.11. The latest private S20 0.3.23 Share Logs ZIP shows Tiny You manual Opening-to-Playable **40.216 s**, **352 cumulative audio re-primes**, **636 underruns**, and recorded PCM writer **SCHED_OTHER / nice -6**; not a controlled performance comparison.
+
+**Scope:** experiment solely on CPU contention, audio production, WebKit/game frame supply, GPU completion cadence, CPU/IPC hot paths, and conditional performance optimizations; preserve working Frenzy compatibility, JIT/PAuth correction, keyboard, firmware, guest data and current diagnostic line. **No optimization code, signed APK, public release or on-device speed improvement has yet been produced by this lab.** This Git branch is not automatically a second installable app package.
+
+**ONE NEXT ACTION:** Evaluate ordinary-app-UID scheduling feasibility of the *exact PCM writer* and the competing CPU workloads; implement a single reversible native change only after the code/permission/measurement gate in the plan is met. Do not push an unverified performance claim or merge experiments into the diagnostic line.
+
+---
+
 # IPAEngine v0.3.23 — Gates A–C implemented (source-only)
 
 **Status (2026-12-30):** [Reviewed source plan](docs/v0.3.23-webkit-crash-plan.md) implemented on `work/v0.3.23-implementation`, with [requirement-to-test audit](docs/v0.3.23-implementation-audit.md). Last production-source change `cc609e98f54e14e4872c32cdc3cecfaffeb1448e`; baseline prior tested v0.3.22 `fa9d56aec5533b2b2570dce4b92394f404a41a41`, pinned v0.11 iDroid `4dd8a9ade0fcb81839612122e55c1730877cf5cc`. **No APK built, signed, installed or released; no S20 firmware/root/guest data changed; no speculative WebKit/JIT/GPU/audio repair.**
