@@ -37,6 +37,7 @@ app/src/dev/idroid/panel/FetchProgress.java
 app/src/dev/idroid/panel/GuestFiles.java
 app/src/dev/idroid/panel/GuestRootPreflight.java
 app/src/dev/idroid/panel/HomeActivity.java
+app/src/dev/idroid/panel/HostSocket.java
 app/src/dev/idroid/panel/IdleHelpers.java
 app/src/dev/idroid/panel/InstallActivity.java
 app/src/dev/idroid/panel/InstallDialog.java
@@ -57,6 +58,7 @@ app/src/dev/idroid/panel/PanelLink.java
 app/src/dev/idroid/panel/PanelOutput.java
 app/src/dev/idroid/panel/PanelView.java
 app/src/dev/idroid/panel/PerformanceCapture.java
+app/src/dev/idroid/panel/PerformanceDeviceProbe.java
 app/src/dev/idroid/panel/PhoneDisplay.java
 app/src/dev/idroid/panel/RecordLog.java
 app/src/dev/idroid/panel/RuntimeLogging.java
@@ -98,6 +100,7 @@ kernel/ipa_logging.h
 kernel/ipa_perf.h
 kernel/ipa_perf_guest.h
 kernel/ipc.cpp
+kernel/ipc.h
 kernel/isa_compat.cpp
 kernel/jit_pauth.h
 kernel/lazy.cpp
