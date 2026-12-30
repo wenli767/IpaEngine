@@ -1,3 +1,15 @@
+# IPAEngine v0.3.0-perf.5 — direct Downloads log export (source prepared)
+
+**Authorized scope (2026-12-30):** Port the existing `Save Logs to Downloads` feature from `work/v0.3.27-gpu-revert-save-downloads` onto the perf.4 base. Preserve the bounded `LogShare.collect` ZIP contents and active-recording privacy warning. On Android 10+ use scoped `MediaStore.Downloads` (`IS_PENDING` transaction, copy, publish, clean up failed insert) and no share chooser. Android 8–9 retains the chooser. Localize English and Arabic; preserve all JIT/audio/performance graphics code unchanged and no user-data reset.
+
+**Latest device evidence:** User ZIP `idroid-logs-20261230-095602-1331028258802267323.zip`, collected 2026-12-30 09:56 CST on SM-G981U1, reports **v0.3.0-perf.4, source 8e687561**. Frenzy/`AppProduction` SIGSEGV six times, all PC=0 and LR=0x240a4b674, matching perf.3. Original matched GPU rollback did not resolve the fault; guest register + frame capture works, but without symbolication producer of invalid call target is unproved. GPU host initialized packaged Turnip. Earlier perf.2 caused S20 hard reboot, so do not repeatedly reproduce on primary phone.
+
+**Build state:** Source feature port only; no perf.5 APK built, no testing release, and no on-device verification of Downloads behavior in this package. On eventual build, use `0.3.0-perf.5`, versionCode greater than perf.4 `103304`, and existing package/certificate continuity; verify staged source, APK and published asset.
+
+**One next action:** Investigate and symbolize guest caller `0x240a4b674` for the Frenzy crash before proposing a fix; keep this Downloads feature port in the next tested candidate.
+
+---
+
 # IPAEngine v0.3.0-perf.4 - matched GPU rollback candidate
 
 **2026-12-30:** Owner's perf.3 S20 log shows 12 repeated Frenzy SIGSEGV exits at PC=0, LR=0x240a4b674, while GPU host initialized and presented frames with IOSurface polling OFF. This does not identify the crashing function. Perf.3's switch left the perf.2 #3891/#3892 native host and guest lifetime changes active even when OFF.
