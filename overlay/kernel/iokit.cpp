@@ -5447,9 +5447,15 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
             ipa_perf_write(performance::ring, IPA_GUEST, 138, gpu_started, finished,
                            performance::process, selector, performance::thread_alias(),
                            static_cast<uint32_t>(r));
+          // Aggregate each exact numeric method selector per guest thread,
+          // without importing the GPU bundle's private selector definitions.
+          struct GpuBucket {
+            uint32_t selector = UINT32_MAX;
+            uint64_t calls = 0, wall_ns = 0;
+          };
           struct GpuActivity {
             uint64_t image = 0, since = 0;
-            uint64_t calls[5] = {}, wall_ns[5] = {};
+            GpuBucket buckets[8]; // last bucket is overflow, never a fake selector
           };
           static thread_local GpuActivity activity;
           if (activity.image != performance::image) {
@@ -5457,28 +5463,30 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
             activity.image = performance::image;
           }
           if (!activity.since) activity.since = gpu_started;
-          // Group the four observable host selectors; 0 means other GPU
-          // methods, not an unobserved JavaScript or command-ring stage.
-          const uint32_t selected_method =
-              selector == kRgfxAccelMethodSubmit ? 1u :
-              selector == kRgfxAccelMethodSubmitBatch ? 2u :
-              selector == kRgfxAccelMethodTakeAnswers ? 3u :
-              selector == kRgfxAccelMethodWaitCompletions ? 4u : 0u;
           if (finished >= activity.since + 1000000000ull) {
-            // Event 139: bounded one-second guest activity by actual
-            // caller/process and selector category, including fast calls.
-            for (unsigned k = 0; k < 5; k++) {
-              if (activity.calls[k] &&
-                  ipa_perf_admit(performance::ring, 37, finished, 20))
+            // Event 139: bounded seconds of guest activity by actual owner
+            // and method selector. No inference about iOS scene frames.
+            for (auto& bucket : activity.buckets) {
+              if (bucket.calls && ipa_perf_admit(performance::ring, 37, finished, 20))
                 ipa_perf_write(performance::ring, IPA_GUEST, 139,
                                activity.since, finished, performance::process,
-                               k, activity.calls[k], activity.wall_ns[k]);
-              activity.calls[k] = activity.wall_ns[k] = 0;
+                               bucket.selector, bucket.calls, bucket.wall_ns);
+              bucket = {};
             }
             activity.since = finished;
           }
-          ++activity.calls[selected_method];
-          activity.wall_ns[selected_method] += elapsed;
+          GpuBucket* target = &activity.buckets[7];
+          for (unsigned k = 0; k < 7; k++) {
+            auto& bucket = activity.buckets[k];
+            if (bucket.selector == selector || bucket.selector == UINT32_MAX) {
+              target = &bucket;
+              if (bucket.selector == UINT32_MAX) bucket.selector = selector;
+              break;
+            }
+          }
+          // UINT32_MAX means multiple other selectors share this summary.
+          ++target->calls;
+          target->wall_ns += elapsed;
         }
         if (r) {
           ILOG(kMissing, "GPU client %#x method %u -> %#x", cn.type, selector, r);
