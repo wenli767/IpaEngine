@@ -132,6 +132,7 @@ elif [ "${ALLOW_BOOTSTRAP:-false}" != true ]; then
   exit 1
 fi
 echo "state_restored=$RESTORED" >> "$OUTPUT"
+if [ "$RESTORED" = true ]; then echo "restore_verified=marker_and_ios_files" >> "$OUTPUT"; fi
 # Install official upstream v0.3.0 only on a new, explicitly authorized bootstrap.
 # On restored Android, NEVER reinstall the base: an update must have matching
 # package identity and signing certificate, and is applied only when requested.
