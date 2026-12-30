@@ -75,6 +75,61 @@ def _status_metadata(contents, recorder_boot):
     return result
 
 
+
+def _writer_queue_observations(by, speaker, writer, host_aliases, start, finish, probe_rows, origin):
+    """Exact-writer Linux schedstat deltas, never raw cumulative totals.
+
+    Event 122 status=0 verifies the registered speaker, writer and Linux
+    thread identity immediately after the 116 scheduler sample. Event 97/10
+    identifies the downstream re-prime time; overlap does not prove cause.
+    """
+    result = {
+        "writer_scheduler_samples": 0, "verified_queue_intervals": 0,
+        "max_writer_queue_ms": None, "min_writer_queue_ms": None,
+        "max_writer_queue_interval": None, "writer_queue_at_reprime_ms": None,
+        "reprime_overlapping_queue_intervals": 0,
+    }
+    if writer is None or len(host_aliases) != 1:
+        return result
+    alias = next(iter(host_aliases))
+    polls = [r for r in by[122] if r[5] == speaker and r[6] == writer[7]
+             and r[7] == alias and r[8] == 0 and start <= r[3] <= finish]
+    samples = [r for r in by[116] if r[5] == alias and start <= r[3] <= finish
+               and any(0 <= poll[3] - r[3] <= 250 * MS for poll in polls)]
+    result["writer_scheduler_samples"] = len(samples)
+    reprime_times = [r[3] for r in probe_rows if r[6] == 10]
+    intervals = []
+    for before, after in zip(samples, samples[1:]):
+        span = after[3] - before[3]
+        run = after[6] - before[6]
+        queued = after[7] - before[7]
+        slices = after[8] - before[8]
+        if span <= 0 or min(run, queued, slices) < 0:
+            continue  # counter reset, stale sample, or changed thread
+        overlaps = sum(before[3] <= t <= after[3] for t in reprime_times)
+        intervals.append({
+            "start_s": round((before[3] - origin) / SECONDS, 3),
+            "end_s": round((after[3] - origin) / SECONDS, 3),
+            "sample_span_ms": round(span / MS, 3),
+            "queued_ms": round(queued / MS, 3),
+            "running_ms": round(run / MS, 3),
+            "slices": slices, "overlapping_exact_reprime_events": overlaps,
+        })
+    result["verified_queue_intervals"] = len(intervals)
+    if intervals:
+        worst = max(intervals, key=lambda interval: interval["queued_ms"])
+        result["max_writer_queue_ms"] = worst["queued_ms"]
+        result["min_writer_queue_ms"] = min(interval["queued_ms"] for interval in intervals)
+        result["max_writer_queue_interval"] = worst
+        overlapping = [interval for interval in intervals
+                       if interval["overlapping_exact_reprime_events"]]
+        if overlapping:
+            result["writer_queue_at_reprime_ms"] = max(
+                interval["queued_ms"] for interval in overlapping)
+            result["reprime_overlapping_queue_intervals"] = len(overlapping)
+    return result
+
+
 def _audio(by, coverage, origin):
     links = by[118]
     paired = []
@@ -115,8 +170,19 @@ def _audio(by, coverage, origin):
         alias_rows = [r for r in by[111] if writer and r[5] == writer[6] and
                       r[6] == writer[7] and r[8] == writer[8]]
         host_aliases = {r[7] for r in alias_rows}
-        scheduling = [r for r in by[116] if r[5] in host_aliases]
-        priority = _newest([r for r in by[125] if r[5] in host_aliases])
+        # Bound a live socket to its own connection; a later socket must not
+        # borrow scheduler evidence from an older speaker incarnation.
+        if close is not None:
+            finish = close[3]
+        else:
+            later = [r[3] for r in links if r[5] != connection
+                     and r[6] == speaker and r[3] > link[3]]
+            finish = min(later) if later else float("inf")
+        start = max(link[3], writer[3]) if writer else link[3]
+        queue = _writer_queue_observations(by, speaker, writer, host_aliases,
+                                           start, finish, probe_rows, origin)
+        priority = _newest([r for r in by[125] if r[5] in host_aliases
+                            and link[3] <= r[3] <= finish])
         speaker_loss = _newest([r for r in by[129] if r[5] == speaker])
         prime = _newest([r for r in probe_rows if r[6] == 14])
         counters = _newest([r for r in probe_rows if r[6] == 2])
@@ -143,7 +209,7 @@ def _audio(by, coverage, origin):
             "android_underrun_count": prime[8] if prime else None,
             "writer_enrollment_identity": writer[7] if writer else None,
             "writer_accepted_bytes_cumulative": writer_pcm[6] if writer_pcm else None,
-            "writer_scheduler_samples": len(scheduling) if len(host_aliases) == 1 else 0,
+            **queue,
             "writer_effective_nice": (
                 priority[6] - (1 << 64) if priority and priority[6] >= (1 << 63)
                 else priority[6] if priority else None),
@@ -155,18 +221,21 @@ def _audio(by, coverage, origin):
                        (["Android playback/underrun counters"] if not (prime and counters) else []) +
                        (["socket close record"] if close is None else []) +
                        (["speaker-matched PCM writer enrollment"] if writer is None else []) +
-                       (["writer Linux scheduler identity/samples"] if len(host_aliases) != 1 or not scheduling else []),
+                       (["two exact-writer, success-poll-verified scheduler samples"]
+                        if not queue["verified_queue_intervals"] else []),
         })
     retained_writer = len(by[101])
     return {
-        "classification": "inconclusive",
+        "classification": "unresolved",
+        "underlying_root_cause": "unresolved",
+        "unobservable_boundary": "earliest pre-write iOS CoreAudio callback timing",
         "usable_interval_seconds": None,
         "unit": "bytes, PCM frames and events",
         "denominator": "observed recorder interval and each connection lifetime",
         "writer_pcm_records": retained_writer,
         "connection_count": len(links), "joined_connections": sum(p["identities_joined"] for p in paired),
-        "connections": paired[:32], "truncated_connections": max(0, len(paired)-32),
-        "unmatched_connection_ids": ambiguous[:32],
+        "connections": paired, "truncated_connections": 0,
+        "unmatched_connection_ids": ambiguous,
         "first_late_stage": "unresolved: observed guest writer vs relay vs Android playback requires joined interval analysis",
         "proven_mechanism": "Android reprime and PCM silence can follow starvation, not necessarily the earliest scheduling fault",
         "alternatives": ["upstream callback/mixer supply", "guest writer runnable delay",
