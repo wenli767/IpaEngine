@@ -977,7 +977,7 @@ def describe(session, window=None):
         elif r[6] > 0:
             patches[r[5]] = max(patches[r[5]], r[6])
     for actor in sorted(set(patches) | set(aliases)):
-        out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); " 
+        out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); "
                    f"{aliases[actor]} retained verified alias enrollments.")
     lifecycle = defaultdict(Counter)
     for r in by_event[95]:
