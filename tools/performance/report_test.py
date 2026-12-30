@@ -29,7 +29,7 @@ class ReportTest(unittest.TestCase):
             [2, 2, 126, 2100000, 2100000, 643, 12567, 8208, 1],
             [2, 3, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
              # A future unknown event must still be flagged, not silently accepted.
-            [2, 4, 138, 2300000, 2300000, 269, 0, 0, 0],
+            [2, 4, 140, 2300000, 2300000, 269, 0, 0, 0],
         ]
         rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
         wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
@@ -43,11 +43,18 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
 
     def test_schema_three_event_partition_contract(self):
-        for partition, event in ((1, 125), (2, 127), (2, 137), (3, 77), (6, 111), (7, 93)):
+        for partition, event in ((1, 125), (2, 127), (2, 137), (2, 138), (2, 139), (3, 77), (6, 111), (7, 93)):
             self.assertTrue(valid_event(3, partition, event))
         for partition, event in ((2, 125), (1, 126), (1, 127), (2, 126), (3, 126),
-                                 (0, 127), (7, 125), (2, 138), (3, 78)):
+                                 (0, 127), (7, 125), (2, 140), (3, 78)):
             self.assertFalse(valid_event(3, partition, event))
+
+    def test_v0322_guest_gpu_methods_are_distinct_from_board_events(self):
+        self.assertTrue(valid_event(3, 2, 138))
+        self.assertTrue(valid_event(3, 2, 139))
+        self.assertFalse(valid_event(3, 3, 138))
+        self.assertFalse(valid_event(3, 2, 140))
+        self.assertFalse(valid_event(2, 2, 138))
 
     def test_schema_three_causal_chain_events(self):
         for kind in range(128, 137):
