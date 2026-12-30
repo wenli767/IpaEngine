@@ -98,6 +98,10 @@
     <string name="ipa_settings_stop">Stop iOS</string>
     <string name="ipa_settings_stop_detail">Ends iOS and closes the app to free its memory</string>
     <string name="ipa_settings_stop_confirm">iOS stops and the app closes. Installed apps and their data stay.</string>
+    <string name="ipa_settings_save_logs">Save Logs to Downloads</string>
+    <string name="ipa_settings_save_logs_detail">Create a ZIP directly in your Downloads folder</string>
+    <string name="ipa_settings_save_logs_action">Save to Downloads</string>
+    <string name="ipa_settings_logs_saved">Saved to Downloads: %1$s</string>
     <string name="ipa_settings_collecting">Collecting the logs…</string>
     <string name="ipa_settings_about">About</string>
     <string name="ipa_settings_upstream">Based on iDroid %1$s</string>
