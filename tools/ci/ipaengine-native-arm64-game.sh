@@ -53,8 +53,8 @@ fi
   printf 'ram_kib=%s\nfree_disk_bytes=%s\nminimum_ios_setup_bytes=%s\n' "$RAM_KIB" "$FREE_BYTES" "$MIN_FREE_BYTES"
   printf 'kvm=%s\nbinder_kernel=%s\nbinder_device=%s\n' "$KVM" "$BINDER_KERNEL" "$BINDER_DEVICES"
   printf 'ipaengine_version=%s\nsource=%s\ngame=%s\n' "$VERSION" "$SOURCE" "$GAME"
-  printf 'android_apk_install=not_attempted\nios_firmware_download=not_attempted\n'
-  printf 'ios_boot=not_attempted\ngame_install=not_attempted\ngame_run=not_attempted\n'
+  printf 'android_apk_install=not_attempted_on_entry\nios_firmware_download=not_attempted_on_entry\n'
+  printf 'ios_boot=not_attempted_on_entry\ngame_install=not_attempted_on_entry\ngame_run=not_attempted_on_entry\n'
 } > "$OUTPUT"
 
 if [ "${#REASONS[@]}" -gt 0 ]; then
@@ -413,9 +413,12 @@ if ui_tap "$RESULTS/after-game-selection.xml" '^Select$|^Open$'; then
 fi
 echo "game_import_selected=true" >> "$OUTPUT"
 
-# Watch the game's appearance in IPAEngine's own installed-app list.
+# Do NOT equate the game's NAME in the installation progress dialog with
+# an installed-app entry. This exact false positive made the prior CI run
+# green while the installer was still blocked at 95%.
 INSTALLED=false
-for i in $(seq 1 48); do
+BOOT_ERRORS=0
+for i in $(seq 1 36); do
   sleep 5
   ui_capture game-install-progress
   if ui_tap "$RESULTS/game-install-progress.xml" '^GOT IT$'; then
@@ -423,16 +426,57 @@ for i in $(seq 1 48); do
     sleep 2
     ui_capture game-install-progress
   fi
-  if ui_find "$RESULTS/game-install-progress.xml" 'Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
+  # "Installed" is the installer success title, not a game name.
+  if ui_find "$RESULTS/game-install-progress.xml" '^Installed$' | grep -Eq '^[0-9]+ [0-9]+$'; then
+    echo "game_install_dialog_reported_installed=true" >> "$OUTPUT"
+    ui_tap "$RESULTS/game-install-progress.xml" '^Close$' || true
+    sleep 3
+    ui_capture game-install-progress
+  fi
+  # A game is installed only when the progress dialog has gone AND the app
+  # appears as an actionable entry on IPAEngine's HomeActivity.
+  if ! ui_find "$RESULTS/game-install-progress.xml" '^Installing$|^Installation failed$' | grep -Eq '^[0-9]+ [0-9]+$' &&
+    ui_find "$RESULTS/game-install-progress.xml" '^Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
     INSTALLED=true
     break
   fi
+  # Check the actual producer/consumer boot path before another long timeout.
+  if (( i % 6 == 0 )); then
+    docker exec -u 0 ipaengine-free-arm64 sh -c \
+      'f=/data/user/0/dev.wenli767.ipaengine.experimental/files/ikernel.log; test -f "$f" && grep -E "Library not loaded: .*/SpringBoard.framework/SpringBoard|ipa-launch.*signal 4" "$f" | tail -n 6' \
+      > "$RESULTS/ios-guest-blocking-observations.txt" 2>&1 || true
+    if [ -s "$RESULTS/ios-guest-blocking-observations.txt" ]; then
+      BOOT_ERRORS=$((BOOT_ERRORS+1))
+    fi
+    if (( BOOT_ERRORS >= 2 )); then
+      echo "game_install_blocked_by_repeated_guest_boot_errors=true" >> "$OUTPUT"
+      break
+    fi
+  fi
 done
 $ADB logcat -d -t 4000 > "$RESULTS/game-install-logcat.txt" 2>&1 || true
-docker exec -u 0 ipaengine-free-arm64 sh -c 'for f in /data/user/0/dev.wenli767.ipaengine.experimental/files/gpu-host.log /data/user/0/dev.wenli767.ipaengine.experimental/files/ikernel.log /data/user/0/dev.wenli767.ipaengine.experimental/files/fwprep.log; do if test -f "$f"; then echo "===== $f"; tail -n 200 "$f"; fi; done' > "$RESULTS/guest-debug-logs.txt" 2>&1 || true
 $ADB shell dumpsys activity activities > "$RESULTS/game-install-activity.txt" 2>&1 || true
+# The logs of the LAZY STORE are needed to establish whether SpringBoard's
+# missing framework is absent from the indexed root, or a failed fetch.
+docker exec -u 0 ipaengine-free-arm64 sh -c '
+  root=/data/user/0/dev.wenli767.ipaengine.experimental/files
+  for name in ikernel.log fwprep.log fwprep-job.log store.log store-fetch.log store-names.log store.progress; do
+    f="$root/$name"
+    if test -e "$f"; then echo "===== $name ($(wc -c < "$f") bytes)"; tail -n 160 "$f"; else echo "MISSING $name"; fi
+  done
+  echo "===== framework path and lazy-store metadata"
+  for f in "$root/root/System/Library/PrivateFrameworks/SpringBoard.framework" \
+           "$root/root/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard" \
+           "$root/root/System/Library/CoreServices/SpringBoard.app/SpringBoard" \
+           "$root/store.sock" "$root/store.source" "$root/root.names.gz" "$root/root.names.idx"; do
+    ls -ld "$f" 2>&1 || true
+  done
+  echo "===== installed bundle directories (names only)"
+  find "$root/root/private/var/containers/Bundle/Application" -maxdepth 3 -name Info.plist -print 2>/dev/null | head -n 25
+' > "$RESULTS/guest-debug-logs.txt" 2>&1 || true
 if [ "$INSTALLED" != true ]; then
   echo "result=BLOCKED_GAME_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
+  echo "Game did not appear in IPAEngine's installed-app list. See lazy-store and guest logs, not game-name-in-dialog." >> "$GITHUB_STEP_SUMMARY"
   exit 1
 fi
 echo "game_in_installed_app_list=true" >> "$OUTPUT"
