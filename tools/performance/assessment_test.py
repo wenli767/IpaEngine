@@ -247,6 +247,31 @@ class AssessmentTest(unittest.TestCase):
         content = "\n".join(json.dumps(x) for x in [pieces[0], *rows, *coverage]).encode()
         return assess_session(read_session(io.BytesIO(content)), status)
 
+    def test_v0321_new_policy_and_gpu_spans_have_no_false_causal_join(self):
+        from report import valid_event
+        self.assertTrue(valid_event(3, 2, 137))
+        self.assertTrue(valid_event(3, 3, 77))
+        self.assertFalse(valid_event(3, 2, 138))
+        self.assertFalse(valid_event(3, 3, 78))
+
+        def appended(add):
+            # Mach time constraint is only an acknowledged request, not an RT boost
+            # or a proof that the target was the PCM writer.
+            add(2, 137, 0.75, 40, 123, 2, 1 << 32)
+            # A 50ms GPU host method response may be unrelated to scene production.
+            add(3, 77, 0.9, 20, 6, 555, 0, end=0.95)
+
+        result = self.with_events(appended)
+        audio = result["domains"]["audio"]["audio_time_constraint_requests"]
+        gpu = result["domains"]["gameplay"]["slow_gpu_method_spans"]
+        self.assertEqual(len(audio), 1)
+        self.assertTrue(audio[0]["thread_target_found"])
+        self.assertFalse(audio[0]["verified_pcm_writer_target"])
+        self.assertEqual(len(gpu), 1)
+        self.assertEqual(gpu[0]["duration_ms"], 50.0)
+        self.assertFalse(gpu[0]["blocked_guest_frame_producer_verified"])
+        self.assertEqual(result["domains"]["loading"]["classification"], "unresolved")
+
     def test_identity_verified_writer_queue_deltas_correlate_but_do_not_claim_causality(self):
         def append(add):
             # 112 = speaker, writer guest pid/alias/image. 111 maps guest
