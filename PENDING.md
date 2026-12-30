@@ -1,3 +1,15 @@
+# IPAEngine 0.14 Lab — independent APK line
+
+**Verified build (2026-12-30):** [source 10be2a9](https://github.com/wenli767/IpaEngine/commit/10be2a91f8088bd08fb55c813195a1ff87945a50) passed [GitHub Actions run 52688620189](https://github.com/wenli767/IpaEngine/actions/runs/52688620189) with all host tests, Android build, APK package/signer/asset checks, and artifact upload green. **[Download the signed APK artifact](https://github.com/wenli767/IpaEngine/actions/runs/52688620189/artifacts/18214783201)** (requires GitHub sign-in; extract the APK from its ZIP). Target upstream **iDroid v0.14.0** pinned to `80bc3041164a58d7b3b6eb9b5d65a943c41d2015`, release-matched GPU binaries. New independent Android package **`dev.wenli767.ipaengine.idroid14`**, label **IPAEngine 0.14 Lab**, unlike the original `dev.wenli767.ipaengine.experimental`. CI versionName `0.14.0-test.10be2a9`, versionCode **140137** (verify using CI metadata if changing delivery), persistent signer `ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb`. The new package is a new install with separate private Android app data: **it does not import the existing installation's iOS root or apps**.
+
+**Three requested capabilities:** standard Android/iOS keyboard path (no speculative extra keypad required), WebKit shared-JIT PAuth optimization default-on for eligible normal boots and off on Safe Boot (reversible in Settings), and an optional bounded performance recorder with Share Logs ZIP independent of verbose runtime logging. Migrated the v0.13 IPAEngine overlay to upstream v0.14 using strict, reviewed three-way source conflict resolutions. No public release/tag. Original v0.3.20 branch and old experimental installation untouched.
+
+**Still unverified:** actual Galaxy S20 Frenzy/Tiny You rendering, keyboard text-entry, first-run iOS setup, JIT patch activation, audio/load smoothness, and true recording overhead. The prior v0.13 GPU icon-corruption regression makes **graphics acceptance the first physical-device gate**. Host/CI test success is not device acceptance.
+
+**Next action:** install the new APK alongside existing IPAEngine and capture one Frenzy/Tiny You session on the S20, checking graphics and login keyboard first, then JIT activation, slow loading, frame pacing and audio with the Performance recording switch and ordinary Share Logs ZIP. Preserve the old installation as a control.
+
+---
+
 # IPAEngine performance handoff
 
 ## v0.4.1 proposed — retain v0.13 if graphics can be corrected · December 28, 2026
