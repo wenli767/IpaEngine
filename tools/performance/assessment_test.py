@@ -74,7 +74,8 @@ class AssessmentTest(unittest.TestCase):
                     *({"partition": p, "missing": 0, "dropped": 0, "overwritten": 0}
                       for p in range(8))]).encode()
         status = (
-            "Build: 0.3.20; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
+            "- iDroid: 0.3.20\\n"
+            + "Build: 0.3.20; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
             + "Source revision: " + "a"*40 + "\n"
             + f"Recorder boot: {99 if boot_match else 100}\n"
             + "Recorder applied: true\n"
@@ -144,7 +145,8 @@ class AssessmentTest(unittest.TestCase):
         wire, old = self.fixture()
         session = read_session(io.BytesIO(wire))
         self.assertTrue(assess_session(session, old)["recorder"]["source"]["boot_join_verified"])
-        current = old.replace("Build: 0.3.20;", "Build: 0.3.21;")
+        current = old.replace("- iDroid: 0.3.20", "- iDroid: 0.3.21")\
+            .replace("Build: 0.3.20;", "Build: 0.3.21;")
         self.assertTrue(assess_session(session, current)["recorder"]["source"]["boot_join_verified"])
         for bad in (
             current.replace("Build: 0.3.21;", "Build: 0.3.22;"),
@@ -152,6 +154,33 @@ class AssessmentTest(unittest.TestCase):
             current.replace("4dd8a9ade0fcb81839612122e55c1730877cf5cc", "f" * 40),
         ):
             self.assertFalse(assess_session(session, bad)["recorder"]["source"]["boot_join_verified"])
+
+    def test_runtime_build_mismatch_rejected_and_v0322_validated(self):
+        wire, original = self.fixture()
+        session = read_session(io.BytesIO(wire))
+        v21_bad = original.replace("- iDroid: 0.3.20", "- iDroid: 0.3.21")
+        self.assertFalse(assess_session(session, v21_bad)["recorder"]["source"]["boot_join_verified"])
+        v22 = (original.replace("- iDroid: 0.3.20", "- iDroid: 0.3.22")
+                       .replace("Build: 0.3.20;", "Build: 0.3.22;")
+                       .replace("Source revision:", "App version: 0.3.22\\nSource revision:"))
+        self.assertTrue(assess_session(session, v22)["recorder"]["source"]["boot_join_verified"])
+        self.assertFalse(assess_session(
+            session, v22.replace("App version: 0.3.22", "App version: 0.3.21")
+        )["recorder"]["source"]["boot_join_verified"])
+
+    def test_actual_guest_webkit_gpu_method_evidence_not_system_ui_proxy(self):
+        def append(add):
+            add(6, 41, 0.25, 35, 350, 5, 0)  # WebKit image identity
+            add(2, 138, 0.70, 35, 263, 744, 0, end=0.77)
+            add(2, 139, 0.80, 35, 263, 25, 135_000_000, end=1.80)
+        result = self.with_events(append)
+        gpu = result["domains"]["gameplay"]
+        self.assertTrue(gpu["guest_webkit_activity_present"])
+        self.assertEqual(len(gpu["guest_webkit_app_gpu_activity"]), 1)
+        self.assertEqual(gpu["guest_webkit_app_gpu_activity"][0]["count"], 25)
+        self.assertTrue(gpu["guest_webkit_app_gpu_activity"][0]["is_selected_game_or_webkit"])
+        self.assertFalse(gpu["guest_webkit_app_gpu_slow_calls"][0]["actual_game_frame_stall_verified"])
+        self.assertEqual(gpu["classification"], "unresolved")
 
     def test_boot_mismatch_cannot_claim_verified_source(self):
         wire, status = self.fixture(boot_match=False)
