@@ -162,7 +162,7 @@ class AssessmentTest(unittest.TestCase):
         self.assertFalse(assess_session(session, v21_bad)["recorder"]["source"]["boot_join_verified"])
         v22 = (original.replace("- iDroid: 0.3.20", "- iDroid: 0.3.22")
                        .replace("Build: 0.3.20;", "Build: 0.3.22;")
-                       .replace("Source revision:", "App version: 0.3.22\\nSource revision:"))
+                       .replace("Source revision:", "App version: 0.3.22\nSource revision:"))
         self.assertTrue(assess_session(session, v22)["recorder"]["source"]["boot_join_verified"])
         self.assertFalse(assess_session(
             session, v22.replace("App version: 0.3.22", "App version: 0.3.21")
