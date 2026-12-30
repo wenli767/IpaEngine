@@ -1252,6 +1252,9 @@ func parseAuxvHWCAP(aux []byte) (uint64, error) {
 	if !found {
 		return 0, fmt.Errorf("AT_HWCAP missing")
 	}
+	if !ended {
+		return 0, fmt.Errorf("AT_NULL terminator missing")
+	}
 	return bits, nil
 }
 
