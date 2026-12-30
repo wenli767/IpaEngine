@@ -33,3 +33,9 @@ jobs:
           "$T/ring"
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel tools/performance/diagnostic-test.cpp -o "$T/diagnostic"
           "$T/diagnostic"
+      - name: Run strict offline evidence suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
