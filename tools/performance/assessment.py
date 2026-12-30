@@ -569,6 +569,42 @@ def _graphics(by, coverage, origin, phases):
             "joined": bool(not missing),
             "missing": missing,
         })
+    # v0.3.22: instrument the caller within guest WebKit/Frenzy, rather
+    # than assuming that the system board's compositor frames are game frames.
+    def guest_gpu_identity(row):
+        image = _newest([i for i in by[41] if i[5] == row[5] and i[3] <= row[3]])
+        role = image[7] if image else 0
+        return {
+            "guest_process": row[5],
+            "guest_image": image[6] if image else None,
+            "guest_role": ROLES.get(role, "unknown"),
+            "is_selected_game_or_webkit": role in (1, 5),
+        }
+    guest_gpu_slow = []
+    for r in by[138]:
+        identity = guest_gpu_identity(r)
+        guest_gpu_slow.append({
+            **identity,
+            "at_s": _time_s(r[3], origin),
+            "duration_ms": _round_ns(r[3], r[4]),
+            "gpu_method_selector": r[6],
+            "guest_thread_alias": r[7],
+            "method_result": r[8],
+            "actual_game_frame_stall_verified": False,
+        })
+    guest_gpu_activity = []
+    for r in by[139]:
+        identity = guest_gpu_identity(r)
+        guest_gpu_activity.append({
+            **identity,
+            "start_s": _time_s(r[3], origin),
+            "end_s": _time_s(r[4], origin),
+            "method_selector": r[6],
+            "count": r[7],
+            "sum_host_method_wall_ms": round(r[8] / MS, 3),
+            "partial_second_or_sampling_limited": True,
+            "actual_game_frame_cadence_verified": False,
+        })
     # Host method spans have a verified SO_PEERCRED guest process identity, but
     # no proof that a particular JavaScript frame awaited the method. Preserve
     # that boundary instead of promoting coincident GPU waits to root cause.
@@ -597,6 +633,15 @@ def _graphics(by, coverage, origin, phases):
         "post_playable_sampled_swaps": len(samples) if windows else None,
         "swaps": result, "truncated_swaps": 0,
         "slow_gpu_method_spans": control_stalls,
+        "guest_webkit_app_gpu_slow_calls": guest_gpu_slow,
+        "guest_webkit_app_gpu_activity": guest_gpu_activity,
+        "guest_webkit_activity_present": any(
+            r["is_selected_game_or_webkit"] for r in guest_gpu_activity),
+        "guest_gpu_call_coverage": (
+            "Guest process GPU method timing and sampled per-thread selector activity. "
+            "Shared GPU command rings, async completion and private WebKit JavaScript "
+            "frame production remain unobserved."),
+
         "active_scene_content_fps_verified": False,
         "first_late_stage": "unresolved unless a delayed joined swap is contrasted with a healthy same-scene swap",
         "alternatives": ["guest never produced SwapEnd", "coalesced earlier swap",
