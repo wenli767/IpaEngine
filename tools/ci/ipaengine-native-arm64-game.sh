@@ -106,6 +106,18 @@ ADB="adb -s 127.0.0.1:5555"
 $ADB shell getprop ro.product.cpu.abilist > "$RESULTS/android-abi.txt"
 grep -q arm64 "$RESULTS/android-abi.txt" || { echo "result=BLOCKED_NOT_ARM64_ANDROID" >> "$OUTPUT"; exit 1; }
 
+# IPAEngine's existing, documented Android 12+ child-process setup. Only
+# changes disposable Redroid state, never any personal phone.
+{
+  $ADB shell device_config set_sync_disabled_for_tests persistent
+  $ADB shell device_config put activity_manager max_phantom_processes 2147483647
+  $ADB shell settings put global settings_enable_monitor_phantom_procs false
+  echo "phantom_limit_setting=$($ADB shell device_config get activity_manager max_phantom_processes | tr -d '\r')"
+  echo "phantom_monitor_setting=$($ADB shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')"
+} > "$RESULTS/android-child-process-setup.txt" 2>&1
+echo "android_child_process_configured=true" >> "$OUTPUT"
+
+
 # Reuse exact existing signed v0.3.22; no build, signing credentials or releases.
 mkdir -p "$RUNNER_TEMP/ipaengine-apk"
 gh run download 52693817433 --repo "$GITHUB_REPOSITORY" --name IpaEngine-v0.3.22 --dir "$RUNNER_TEMP/ipaengine-apk" \
@@ -271,6 +283,20 @@ if [ "$state" != IOS_READY ]; then
 fi
 echo "ios_installed=setup-continue-enabled" >> "$OUTPUT"
 
+# Native ARM64 Redroid lacks a compatible host GPU. IPAEngine already
+# supports an EMPTY "no-gpu" marker for its documented DEVELOPMENT-only
+# CPU-rendering path (Gpu.cpuAllowed/Gpu.start). This is intentionally
+# isolated to the ephemeral GitHub Android app files, not an APK/source fix.
+# Test this existing path before concluding iOS itself cannot boot.
+if ! docker exec -u 0 ipaengine-free-arm64 sh -c \
+  'set -e; d=/data/user/0/dev.wenli767.ipaengine.experimental/files; test -f "$d/root/sbin/launchd"; : > "$d/no-gpu"; test -f "$d/no-gpu"; ls -l "$d/no-gpu"' \
+  > "$RESULTS/cpu-rendering-optin.txt" 2>&1; then
+  echo "result=BLOCKED_CPU_RENDERING_OPTIN" >> "$OUTPUT"
+  exit 1
+fi
+echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
+
+
 # The iOS installer is finished when setup enables Continue.
 # The app must complete its own first-run flow before importing an IPA.
 ui_capture() {
@@ -374,6 +400,13 @@ if ! ui_tap "$RESULTS/picker-initial.xml" 'Highway-Afterglow.*\.ipa'; then
 fi
 sleep 3
 ui_capture after-game-selection
+# Redroid can show Android's one-time immersive-mode education dialog
+# over IPAEngine. Dismiss only if the explicit GOT IT button is present.
+if ui_tap "$RESULTS/after-game-selection.xml" '^GOT IT$'; then
+  echo "android_immersive_dialog_dismissed=true" >> "$OUTPUT"
+  sleep 2
+  ui_capture after-game-selection
+fi
 # Multi-file picker sometimes requires confirming the selection.
 if ui_tap "$RESULTS/after-game-selection.xml" '^Select$|^Open$'; then
   sleep 3
@@ -385,12 +418,19 @@ INSTALLED=false
 for i in $(seq 1 48); do
   sleep 5
   ui_capture game-install-progress
+  if ui_tap "$RESULTS/game-install-progress.xml" '^GOT IT$'; then
+    echo "android_immersive_dialog_dismissed_during_import=true" >> "$OUTPUT"
+    sleep 2
+    ui_capture game-install-progress
+  fi
   if ui_find "$RESULTS/game-install-progress.xml" 'Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
     INSTALLED=true
     break
   fi
 done
 $ADB logcat -d -t 4000 > "$RESULTS/game-install-logcat.txt" 2>&1 || true
+docker exec -u 0 ipaengine-free-arm64 sh -c 'for f in /data/user/0/dev.wenli767.ipaengine.experimental/files/gpu-host.log /data/user/0/dev.wenli767.ipaengine.experimental/files/ikernel.log /data/user/0/dev.wenli767.ipaengine.experimental/files/fwprep.log; do if test -f "$f"; then echo "===== $f"; tail -n 200 "$f"; fi; done' > "$RESULTS/guest-debug-logs.txt" 2>&1 || true
+$ADB shell dumpsys activity activities > "$RESULTS/game-install-activity.txt" 2>&1 || true
 if [ "$INSTALLED" != true ]; then
   echo "result=BLOCKED_GAME_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
   exit 1
