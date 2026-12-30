@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ipa_perf_guest.h"
+#include "ipa_crash_hooks.h"
 #include "proc.h"
 
 #include "battery.h"
@@ -201,6 +202,9 @@ struct Proc {
   int32_t killed_by;              // who sent the SIGKILL ending it: a guest pid, kKilledByJetsam, 0 none
   int32_t pid;
   int32_t ppid;
+  // Preallocated in the shared process table: survives an unreported SIGSEGV.
+  crash_snapshot::Journal crash_journal;
+  std::atomic<uint64_t> crash_owner{0}, crash_image{0};
   int parent_slot;  // verify ppid under the process lock in case the slot was reused
   std::atomic<uint32_t> child_events;  // only this parent's observer and waiters
   int32_t pgid;
@@ -319,6 +323,21 @@ Table* g;
 int g_self = 0;  // slot (== task) of this process
 
 Proc& self() { return g->procs[g_self]; }
+
+// Only atomic writes to already shared memory: safe even when the dying child
+// cannot log or the performance recorder's normal ring slot is occupied.
+crash_snapshot::Ticket crash_enter(int sig, int code, uint64_t pc, uint64_t lr,
+                                  uint64_t sp, uint64_t address) noexcept {
+  if (!g) return {};
+  Proc& p = self();
+  return crash_snapshot::enter(&p.crash_journal, static_cast<uint32_t>(sig), code,
+                               pc, lr, sp, address, static_cast<uint64_t>(gettid()),
+                               p.crash_owner.load(std::memory_order_relaxed),
+                               p.crash_image.load(std::memory_order_relaxed));
+}
+void crash_finish(crash_snapshot::Ticket ticket, crash_snapshot::Stage state) noexcept {
+  crash_snapshot::finish(ticket, state);
+}
 
 // Process watcher wakeups. Each process's watcher sleeps on its own word (Proc::wake_seq),
 // so an event wakes only the processes it concerns: those with an EVFILT_PROC knote on the
@@ -1748,6 +1767,11 @@ static void clear_assumed_identity();
   if (trap::entitlement(resolved, "com.apple.private.security.container-required", value, sizeof value)) profile = true;
   if (profile) set_sandboxed();
   performance::exec(resolved);
+  // One stable child-identity token for every executable image. The parent can
+  // associate a fatal snapshot with this guest PID after waitid reaps the host.
+  crash_snapshot::reset(&self().crash_journal);
+  self().crash_owner.store(performance::process, std::memory_order_relaxed);
+  self().crash_image.store(performance::image, std::memory_order_release);
   ipc::diagnostic_exec_identity(performance::process, performance::image, performance::wait_role);
   sandbox::on_exec(resolved);
   probes_enable(only_matches(resolved));
@@ -3258,6 +3282,42 @@ static bool poll_children(bool* exiting = nullptr) {
         // exits are reported by the process itself). One a guest sent (sigkill_from) names its
         // sender; jetsam's said so as it shed it; any other is Android's or unknown.
         const bool signaled = si.si_code != CLD_EXITED;
+        if (!gone && signaled && si.si_status == SIGSEGV) {
+          // The child may have died while recursively handling an ordinary
+          // demand fault. Preserve the last state, never label an entry as
+          // an established fatal guest instruction without terminal evidence.
+          const crash_snapshot::Snapshot hit = crash_snapshot::latest(&p.crash_journal);
+          const uint64_t owner = p.crash_owner.load(std::memory_order_acquire);
+          const uint64_t image = p.crash_image.load(std::memory_order_acquire);
+          const bool matched = hit.sequence && owner && image &&
+                               hit.owner == owner && hit.image == image;
+          if (matched) {
+            logf("ikernel: child crash context guest-pid %d host-pid %d image %llu "
+                 "state %llu signal %llu code %d pc %#llx lr %#llx sp %#llx "
+                 "addr %#llx tid %llu dropped %llu",
+                 p.pid, p.host_pid, (unsigned long long)image,
+                 (unsigned long long)hit.stage, (unsigned long long)(hit.info >> 32),
+                 (int)(uint32_t)hit.info,
+                 (unsigned long long)hit.pc, (unsigned long long)hit.lr,
+                 (unsigned long long)hit.sp, (unsigned long long)hit.address,
+                 (unsigned long long)hit.thread, (unsigned long long)hit.lost);
+            if (performance::ring) {
+              ipa_perf_write(performance::ring, IPA_INCIDENT, 126, 0, 0,
+                             owner, image, hit.pc, hit.address);
+              ipa_perf_write(performance::ring, IPA_INCIDENT, 127, 0, 0,
+                             owner, image, hit.info, hit.stage);
+              ipa_perf_write(performance::ring, IPA_INCIDENT, 128, 0, 0,
+                             owner, image, hit.lr, hit.sp);
+            }
+          } else {
+            logf("ikernel: child crash context unavailable guest-pid %d host-pid %d "
+                 "signal 11 (handler not reached, or no coherent snapshot)",
+                 p.pid, p.host_pid);
+            if (performance::ring)
+              ipa_perf_write(performance::ring, IPA_INCIDENT, 129, 0, 0,
+                             owner, image, p.pid, 11);
+          }
+        }
         if (!p.exit_reported && !p.auto_collect) {
           if (signaled && p.killed_by > 0) {
             const Proc* sender = by_pid(p.killed_by);
