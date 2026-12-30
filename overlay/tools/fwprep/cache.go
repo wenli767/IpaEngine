@@ -1158,13 +1158,43 @@ type Options struct {
 	SoftPacga bool
 }
 
-// HostOptions are the options for the machine fwprep runs on (the phone, when the app
-// installs the firmware). Elsewhere (a Mac preparing a cache for a device) they are the
-// defaults, which suit a host with every feature.
+// The installer uses a single capability snapshot taken before entering install(),
+// which can remove an existing root. The upstream installOptions() callback keeps its
+// original HostOptions() interface and reads exactly that validated snapshot.
+var installHostOptions Options
+var installHostValidated bool
+
+// HostOptions retains the upstream interface for installOptions(). Direct callers
+// must also fail closed: they cannot silently treat a failed auxv read as features
+// present. The production install command preflights and returns a normal error.
 func HostOptions() Options {
-	o := hostOptions(runtime.GOOS, runtime.GOARCH, hostHWCap)
-	o.SoftPacga = coresDiffer(pacgaByCore())
+	if installHostValidated {
+		return installHostOptions
+	}
+	o, err := resolveHostOptions(os.ReadFile)
+	if err != nil {
+		panic(fmt.Sprintf("fwprep: CPU capability discovery failed: %v", err))
+	}
 	return o
+}
+
+// resolveHostOptions validates AT_HWCAP exactly once before deriving feature bits.
+// SoftPacga remains independent of LSE2/RCpc/PAuth capability discovery.
+func resolveHostOptions(readFile func(string) ([]byte, error)) (Options, error) {
+	var bits uint64
+	if (runtime.GOOS == "linux" || runtime.GOOS == "android") && runtime.GOARCH == "arm64" {
+		aux, err := readFile("/proc/self/auxv")
+		if err != nil {
+			return Options{}, fmt.Errorf("read /proc/self/auxv: %w", err)
+		}
+		bits, err = parseAuxvHWCAP(aux)
+		if err != nil {
+			return Options{}, fmt.Errorf("parse /proc/self/auxv: %w", err)
+		}
+	}
+	o := hostOptions(runtime.GOOS, runtime.GOARCH, func(bit uint64) bool { return bits&bit != 0 })
+	o.SoftPacga = coresDiffer(pacgaByCore())
+	return o, nil
 }
 
 func hostOptions(goos, goarch string, hwcap func(uint64) bool) Options {
@@ -1184,18 +1214,41 @@ const (
 	hwcapPACA  = 1 << 30
 )
 
-// hostHWCap reports whether AT_HWCAP has bit; true where the auxiliary vector cannot be read.
-func hostHWCap(bit uint64) bool {
-	aux, err := os.ReadFile("/proc/self/auxv")
-	if err != nil {
-		return true
+// parseAuxvHWCAP rejects partial entries, absent/duplicate capability records and
+// malformed terminators. Never infer absent CPU features from unknown auxv contents.
+func parseAuxvHWCAP(aux []byte) (uint64, error) {
+	if len(aux) == 0 || len(aux)%16 != 0 {
+		return 0, fmt.Errorf("missing or truncated AT_HWCAP entries")
 	}
-	for i := 0; i+16 <= len(aux); i += 16 {
-		if le.Uint64(aux[i:]) == atHWCap {
-			return le.Uint64(aux[i+8:])&bit != 0
+	var bits uint64
+	found := false
+	ended := false
+	for i := 0; i < len(aux); i += 16 {
+		key, value := le.Uint64(aux[i:]), le.Uint64(aux[i+8:])
+		if ended {
+			if key != 0 || value != 0 {
+				return 0, fmt.Errorf("auxv has data after terminator")
+			}
+			continue
+		}
+		if key == 0 {
+			if value != 0 {
+				return 0, fmt.Errorf("malformed auxv terminator")
+			}
+			ended = true
+			continue
+		}
+		if key == atHWCap {
+			if found {
+				return 0, fmt.Errorf("duplicate AT_HWCAP")
+			}
+			bits, found = value, true
 		}
 	}
-	return true
+	if !found {
+		return 0, fmt.Errorf("AT_HWCAP missing")
+	}
+	return bits, nil
 }
 
 // An install can leave these out before unpacking. The standalone cache command
@@ -1674,11 +1727,13 @@ func cacheCmd(args []string) error {
 	from := fl.String("from", "", "the firmware's cache directory, copied into DIR first (DIR is otherwise prepared in place)")
 	patchOnly := fl.Bool("patch-only", false, "only the code patches, in a prepared DIR")
 	cpuOnly := fl.Bool("cpu-only", false, "only the rewrites for this device's processor, in a DIR prepared on another device")
-	o := HostOptions()
-	fl.BoolVar(&o.Ldar, "ldar", o.Ldar, "rewrite LDAPR to LDAR, for a device without RCpc (the default on such a device)")
-	fl.BoolVar(&o.SoftPacga, "softpacga", o.SoftPacga, "have ikernel compute PACGA, for a device whose cores do not agree on it (the default on such a device)")
-	fl.BoolVar(&o.NoPauth, "nopauth", o.NoPauth, "rewrite XPACI and the stubs' BRAA, for a device without PAuth (the default on such a device)")
-	fl.BoolVar(&o.NoLse2, "nolse2", o.NoLse2, "make objc_msgSend check for a method cache's entry read in halves, for a device without LSE2 (the default on such a device)")
+	// Flag defaults are filled after parsing: -patch-only never needs host
+	// capabilities, even when /proc/self/auxv cannot be opened.
+	var o Options
+	fl.BoolVar(&o.Ldar, "ldar", false, "rewrite LDAPR to LDAR, for a device without RCpc (the default on such a device)")
+	fl.BoolVar(&o.SoftPacga, "softpacga", false, "have ikernel compute PACGA, for a device whose cores do not agree on it (the default on such a device)")
+	fl.BoolVar(&o.NoPauth, "nopauth", false, "rewrite XPACI and the stubs' BRAA, for a device without PAuth (the default on such a device)")
+	fl.BoolVar(&o.NoLse2, "nolse2", false, "make objc_msgSend check for a method cache's entry read in halves, for a device without LSE2 (the default on such a device)")
 	fl.Parse(args)
 	if fl.NArg() != 1 || (*from != "" && (*patchOnly || *cpuOnly)) || (*patchOnly && *cpuOnly) {
 		usage()
@@ -1687,6 +1742,16 @@ func cacheCmd(args []string) error {
 	if *patchOnly {
 		return patchCache(dir)
 	}
+	defaults, err := resolveHostOptions(os.ReadFile)
+	if err != nil {
+		return fmt.Errorf("cache CPU preflight: %w", err)
+	}
+	explicit := make(map[string]bool)
+	fl.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if !explicit["ldar"] { o.Ldar = defaults.Ldar }
+	if !explicit["nopauth"] { o.NoPauth = defaults.NoPauth }
+	if !explicit["nolse2"] { o.NoLse2 = defaults.NoLse2 }
+	if !explicit["softpacga"] { o.SoftPacga = defaults.SoftPacga }
 	if *cpuOnly {
 		return rewriteForCPU(dir, o)
 	}
