@@ -1,0 +1,26 @@
+# Temporary source-only v0.3.20 verification. NEVER builds or signs an APK.
+name: v0.3.20 host-only prebuild verification
+on:
+  push:
+    branches:
+      - work/v0.3.20-clean-diagnostics-prebuild
+permissions:
+  contents: read
+jobs:
+  jit-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Check pinned overlay and stage only
+        run: APP_ID=dev.wenli767.ipaengine.experimental sh tools/overlay/stage.sh
+      - name: Run JIT/PAuth native host regression test
+        shell: bash
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$T/jit-pauth"
+          "$T/jit-pauth"
