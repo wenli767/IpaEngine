@@ -75,7 +75,7 @@ def _status_metadata(contents, recorder_boot):
             result["recorder_applied"] = {"true": True, "false": False}.get(
                 line.partition(": ")[2].strip().lower())
     result["boot_join_verified"] = bool(
-        result["source_revision"] and result["build"] == "0.3.20" and
+        result["source_revision"] and result["build"] in ("0.3.20", "0.3.21") and
         result["idroid_pin"] == "4dd8a9ade0fcb81839612122e55c1730877cf5cc" and
         result["recorder_boot"] and
         result["recorder_boot"] == recorder_boot and result["recorder_applied"] is True)
