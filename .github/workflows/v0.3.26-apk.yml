@@ -29,6 +29,7 @@ env:
   APP_ID: dev.wenli767.ipaengine.experimental
   VERSION_NAME: '0.3.26'
   VERSION_CODE: '103302'
+  IPA_USE_PINNED_V013_GPU: '1'
   BASE_SOURCE_SHA: b06b3ca0b3e1c7b7069161a5ed5b641645ccd360
   EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
 
@@ -54,7 +55,7 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              tools/overlay/install-v013-gpu.sh) ;;
+              tools/overlay/install-v013-gpu.sh|tools/overlay/build.sh) ;;
               *) echo "::error::Unexpected production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
@@ -62,6 +63,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sh -n tools/overlay/install-turnip.sh
           sh -n tools/overlay/install-v013-gpu.sh
+          sh -n tools/overlay/build.sh
           sh tools/overlay/check.sh
       - uses: actions/setup-go@v7
         with:
@@ -118,7 +120,7 @@ jobs:
           while IFS= read -r changed; do
             [ -n "$changed" ] || continue
             case "$changed" in
-              tools/overlay/install-v013-gpu.sh) ;;
+              tools/overlay/install-v013-gpu.sh|tools/overlay/build.sh) ;;
               *) echo "::error::Unexpected production change: $changed"; exit 1 ;;
             esac
           done <<< "$changes"
@@ -157,6 +159,7 @@ jobs:
           test -s "$SIGN_KS"
           keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          grep -Fq 'build.sh: keeping verified upstream v0.13 GPU trio (no old-host rebuild)' "$RUNNER_TEMP/build.log"
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then
             echo "::error::A required build component was missing"
             exit 1
