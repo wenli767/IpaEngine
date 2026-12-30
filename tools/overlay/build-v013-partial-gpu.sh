@@ -115,12 +115,16 @@ docker run --rm \
   -e RUSTUP_HOME=/opt/rustup -e CARGO_HOME=/opt/cargo \
   -e CARGO_BUILD_JOBS=2 \
   -v "$SOURCE:/src" -w /src ipa-apk-builder sh -euc '
-    rustup toolchain install nightly-2026-11-03 --profile minimal
-    rustup target add --toolchain nightly-2026-11-03 aarch64-linux-android
-    test -f work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h
-    grep -Fq "memory_map_is_partial" work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h
-    grep -Fq "if config.memory_map_is_partial { None } else { config.memory_map.as_ref() }" work/src/reims-vgpu/crates/reims-vgpu/src/graphics.rs
-    grep -Fq "SEMANTICS_VERSION: u32 = 2530" work/src/metal2vulkan/crates/metal2vulkan/src/cache/mod.rs
+    echo "gpu-partial: start pinned Rust toolchain"
+    rustup toolchain install nightly-2026-11-03 --profile minimal || { echo "gpu-partial: Rust toolchain install failed"; exit 1; }
+    echo "gpu-partial: install Android ARM64 Rust target"
+    rustup target add --toolchain nightly-2026-11-03 aarch64-linux-android || { echo "gpu-partial: ARM64 Rust target install failed"; exit 1; }
+    echo "gpu-partial: check v0.13 patched source"
+    test -f work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h || { echo "gpu-partial: C header missing"; exit 1; }
+    grep -Fq "memory_map_is_partial" work/src/reims-vgpu/crates/reims-vgpu-c/include/reims_vgpu.h || { echo "gpu-partial: C API patch missing"; exit 1; }
+    grep -Fq "if config.memory_map_is_partial { None } else { config.memory_map.as_ref() }" work/src/reims-vgpu/crates/reims-vgpu/src/graphics.rs || { echo "gpu-partial: Rust memory map patch missing"; exit 1; }
+    grep -Fq "SEMANTICS_VERSION: u32 = 2530" work/src/metal2vulkan/crates/metal2vulkan/src/cache/mod.rs || { echo "gpu-partial: v0.13 XR blend semantics missing"; exit 1; }
+    echo "gpu-partial: source checks complete; compile native GPU host and library"
     bash scripts/build-gpu.sh lib host
     test -s build/gpu/host/bin/gpu-host
     test -s build/gpu/host/bin/reims-vgpu-compile
