@@ -1,10 +1,10 @@
 # IPAEngine v0.3.23 — development plan only
 
-**Status:** [v0.3.23 WebKit crash source-and-fix plan](docs/v0.3.23-webkit-crash-plan.md) written and verified on this isolated branch. No v0.3.23 code implementation, APK, root modification, firmware repair or release. Previous **S20-tested 0.3.22** source `fa9d56aec5533b2b2570dce4b92394f404a41a41` remains the baseline; package, signer, JIT, guest data and pinned iDroid v0.11 unchanged.
+**Status:** [v0.3.23 WebKit crash development plan](docs/v0.3.23-webkit-crash-plan.md) **technically reviewed and corrected**, with [seven resolved findings](docs/v0.3.23-technical-review.md), on this isolated branch. **READY for owner-authorized implementation of Gates A–C only.** No v0.3.23 functional source changes, APK, root modification, firmware repair or release. Previous **S20-tested 0.3.22** source `fa9d56aec5533b2b2570dce4b92394f404a41a41` remains the baseline; package, signer, JIT, guest data and pinned iDroid v0.11 unchanged.
 
 **Goal:** Resolve the source-confirmed `hostHWCap` fail-open capability probe, verify the actual installed non-LSE2 `objc_msgSend` cache guards, and identify the nonzero-PC WebKit zero-instruction failure. Any loader repair is conditional on verified branch/mapping evidence; **no blind cache rewrite**. Do not infer the Objective-C method-cache race from a zero opcode alone. Audio/graphics performance remains a regression metric, not a separate fix in this release.
 
-**ONE NEXT ACTION:** Implement the approved v0.3.23 plan on an isolated work branch, complete its source/firmware evidence gates and tests, and admit only a proven runtime repair before the next signed APK build.
+**ONE NEXT ACTION:** Implement the **reviewed** v0.3.23 plan on a separate source branch when authorized: fail-closed feature preflight **before installer root deletion**, preserve the existing `-patch-only`/`-cpu-only` commands, inspect installed cache read-only, and extend only missing SIGILL mapping identity. Source tests/CI do not establish the S20 root's crash cause; no runtime cache repair without independently verified evidence. An APK build or public release is not authorized by this review.
 
 ---
 
