@@ -497,7 +497,6 @@ final class GuestFiles {
             if (Device.current(c) == Device.PHONE && Device.WATCH.installed(c))
                 command.add("-watch-companion");
             if (islandFill != null) {
-                if (NumberPad.mode(c) == NumberPad.SERVICES) command.add("-keyboard-services");
                 command.add("-island-fill");
                 command.add(islandFill);
             }
