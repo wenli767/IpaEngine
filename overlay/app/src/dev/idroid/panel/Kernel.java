@@ -94,6 +94,16 @@ final class Kernel {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
             return State.RUNNING;
         }
+        // No guest-root mutation (GPU assets, LazyStore, cryptex, fwprep) is
+        // permitted before this read-only reused-root compatibility check.
+        if (Device.current(c) == Device.PHONE) {
+            try {
+                RootPreflight.inspect(new File(home(c), "root"));
+            } catch (IOException error) {
+                Log.e(TAG, "Guest root preserved; preflight rejected boot: " + error.getMessage(), error);
+                return State.FAILED;
+            }
+        }
         gpuRequired = false;
         ExitReport.finish();
         NetworkLink.start(c, home(c));
