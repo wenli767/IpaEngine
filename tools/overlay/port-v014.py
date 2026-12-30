@@ -17,6 +17,110 @@ NEW = "80bc3041164a58d7b3b6eb9b5d65a943c41d2015"
 def git(*args):
     return subprocess.check_output(["git", "-C", "upstream/idroid", *args])
 
+
+# Explicit reviewed resolutions of the only overlapping v0.13-fork / v0.14 hunks.
+# Changes in any other hunk or different number of conflicts fail closed.
+EXPECTED = {
+    "app/src/dev/idroid/panel/AudioLink.java": 1,
+    "app/src/dev/idroid/panel/Device.java": 2,
+    "app/src/dev/idroid/panel/Gpu.java": 1,
+    "app/src/dev/idroid/panel/Kernel.java": 3,
+    "app/src/dev/idroid/panel/MainActivity.java": 4,
+    "gpu/host/gpu-host.cpp": 1,
+    "kernel/bsd.cpp": 1,
+    "kernel/codesign.cpp": 1,
+    "tools/fwprep/launchd.go": 2,
+}
+
+def resolve_known_hunk(path, i, upstream, base, fork):
+    # Guard each resolution by the actual conflicting operations, not a line number.
+    def require(*terms):
+        if not all(x in upstream + "\n" + fork for x in terms):
+            raise ValueError(f"unexpected conflict content: {path} hunk {i}")
+    if path.endswith("/AudioLink.java"):
+        require("applyFocusGain(track)", "writeFully(probe")
+        return upstream.replace("writeFully(track, pcm, buf, usable)",
+                                "writeFully(probe, track, pcm, buf, usable)")
+    if path.endswith("/Device.java"):
+        if i == 0:
+            require("shortSide = Math.min", "longSide = Math.max")
+            return ""  # Already declared jointly immediately before this hunk in the fork.
+        require("boolean prefer2x", "fitted ? 0 : navigation")
+        return upstream.replace("shortSide, longSide, navigation, immersive);",
+                                "shortSide, longSide, fitted ? 0 : navigation, !fitted && immersive, fitted);")
+    if path.endswith("/Gpu.java"):
+        require("Device.VISION", "displayForAttempt", "if (!quiet)")
+        return upstream.replace("cmd.addAll(hostFlags(home));",
+                                "if (!quiet) cmd.addAll(hostFlags(home));")
+    if path.endswith("/Kernel.java"):
+        if i == 0:
+            require("Device.VISION", "PadKeys.boot(cmd)")
+            # Preserve v0.14's Vision input rules; standard Android keyboard remains.
+            return upstream
+        if i == 1:
+            require("PerformanceCapture.duration", "GuestFiles.install", "Device.VISION")
+            # Keep v0.14 Vision staging semantics and the fork's measured/error-aware prep.
+            return fork.replace("                GuestFiles.install(c, root, camera, packages, islandFill, lockScreen);",
+                                "                if (device != Device.VISION)\n                    GuestFiles.install(c, root, camera, packages, islandFill, lockScreen);")
+        require("root.names.gz", "SendActivity.PARTS")
+        return """        for (String name : new String[] {"root", "root.new", "root.names.gz", "root.names.idx",
+                "firmware", "pending-shares", SendActivity.PARTS, "mac-apps.new"}) {
+"""
+    if path.endswith("/MainActivity.java"):
+        if i == 0:
+            require("visionKeyboard.close()", "pad.collapse()")
+            return upstream + fork
+        if i == 1:
+            require("!vision", "!appMode", "homeGesture")
+            return """                        fromEdge = !mac && !vision && !appMode(Device.current(MainActivity.this))
+                                && (left || rightForIos || rightForHome);
+                        homeGesture = !mac && !vision && !appMode(Device.current(MainActivity.this))
+                                && rightForHome;
+"""
+        if i == 2:
+            require("visionKeyboard.close()", "asks.stop()", "turn.stop()")
+            return upstream + fork
+        require("syncMic(", "syncPerformanceMarker(")
+        # Preserve 0.14's live mic lifecycle and our diagnostic marker.
+        return """            runOnUiThread(() -> {
+                if (link == startLink) syncPerformanceMarker(isInPictureInPictureMode());
+            });
+""" + upstream
+    if path == "gpu/host/gpu-host.cpp":
+        require("hidden_declined", "perf.finish")
+        return upstream + fork
+    if path == "kernel/bsd.cpp":
+        require("reset_volume_uuid_cache_after_fork", "lazy::after_fork")
+        return upstream + fork
+    if path == "kernel/codesign.cpp":
+        require('"identity.h"', '"lazy.h"')
+        return upstream + fork
+    if path == "tools/fwprep/launchd.go":
+        if i == 0:
+            require("pruneSystemJobs", "pruneBoardMode")
+            return upstream + fork[fork.index("\tif appMode(root) {"):]
+        require('"vision"', '"keyboard-services"')
+        return upstream + fork
+    raise ValueError(f"unreviewed conflict {path} hunk {i}")
+
+
+def resolve_reviewed(path, content):
+    import re
+    pattern = re.compile(r"(?ms)^<<<<<<< [^\n]*\n(.*?)^\\|\\|\\|\\|\\|\\|\\|[^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n")
+    hits = list(pattern.finditer(content))
+    if path not in EXPECTED or len(hits) != EXPECTED[path]:
+        raise ValueError(f"unreviewed conflict count: {path} got {len(hits)}")
+    idx = 0
+    def replacement(match):
+        nonlocal idx
+        result = resolve_known_hunk(path, idx, match.group(1), match.group(2), match.group(3))
+        idx += 1
+        return result
+    resolved = pattern.sub(replacement, content)
+    if "<<<<<<<" in resolved or ">>>>>>>" in resolved:
+        raise ValueError(f"unresolved markers: {path}")
+    return resolved
+
 tree = Path(sys.argv[1])
 pin = git("rev-parse", "HEAD").decode().strip()
 if pin != NEW:
@@ -55,15 +159,14 @@ with tempfile.TemporaryDirectory(prefix="ipa-v014-") as tmp:
         merged = subprocess.run(["git", "merge-file", "-p", "--diff3", str(a), str(b), str(src)],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if merged.returncode != 0:
-            fail.append(f"{rel}: merge-file conflict (status {merged.returncode})")
-            lines = merged.stdout.decode("utf-8", errors="replace").splitlines()
-            spans = []
-            for i, line in enumerate(lines):
-                if line.startswith("<<<<<<< "):
-                    j = next((k for k in range(i+1, len(lines)) if lines[k].startswith(">>>>>>> ")), len(lines)-1)
-                    spans.append("\\n".join(f"{q+1}: {lines[q]}" for q in range(max(0,i-4), min(len(lines),j+5))))
-            print(f"CONFLICT {rel} ({len(spans)} hunks)\\n" +
-                  "\\n--- HUNK ---\\n".join(spans)[:12500], file=sys.stderr)
+            try:
+                resolved = resolve_reviewed(rel, merged.stdout.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError) as e:
+                fail.append(f"{rel}: {e}")
+                continue
+            dst.write_text(resolved)
+            counts["rebased"] += 1
+            print(f"port-v014.py: reviewed {rel} ({merged.returncode} overlapping hunks)")
             continue
         dst.write_bytes(merged.stdout)
         counts["rebased"] += 1
