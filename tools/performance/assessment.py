@@ -340,6 +340,10 @@ def _graphics(by, coverage, origin, playable):
 
 def _loading(by, coverage, origin, records):
     transactions = []
+    # Match to raw monotonic event time, never display-rounded milliseconds.
+    phases = list(capture_phases(records)) if records else []
+    windows = [(start, end) for _, _, start, end, _ in phases
+               if start is not None and end is not None]
     by_key = defaultdict(list)
     for row in by[133]:
         by_key[row[6]].append(row)
@@ -386,10 +390,12 @@ def _loading(by, coverage, origin, records):
             "reply_to_client_ms": _round_ns(response[3], taken[3]) if response and taken else None,
             "selected_thread_wait_ms": _round_ns(wait[3], wait[4]) if wait else None,
             "complete_observed_ipc_chain": complete,
+            "within_manual_loading_window": bool(
+                complete and entry and taken and
+                any(start <= entry[3] <= taken[3] <= end for start, end in windows)),
             "proved_playable_dependency": False,
             "missing": reasons,
         })
-    phases = list(capture_phases(records)) if records else []
     loads = [{"attempt": attempt,
               "opening_s": round((start-origin)/SECONDS, 3) if start else None,
               "playable_s": round((end-origin)/SECONDS, 3) if end else None,
@@ -496,13 +502,9 @@ def diagnose_observed_boundaries(result):
 
     loading = result["domains"]["loading"]
     # Manual opening/playable markers define the comparison window.
-    windows = [(x["opening_s"], x["playable_s"]) for x in loading["loading_attempts"]
-               if x["valid_markers"]]
     candidates = [t for t in loading["transactions"]
                   if t["complete_observed_ipc_chain"]
-                  and t["request_at_s"] is not None and t["client_received_at_s"] is not None
-                  and any(a <= t["request_at_s"] <= t["client_received_at_s"] <= b
-                          for a, b in windows)]
+                  and t["within_manual_loading_window"]]
     if candidates:
         loading["classification"] = "observed"
         biggest = max(candidates, key=lambda t: t["selected_thread_wait_ms"] or -1)
@@ -561,17 +563,9 @@ def _select_examples(result):
     graphics["truncated_swaps"] = max(0, len(swaps) - len(examples))
 
     transactions = loading["transactions"]
-    windows = [(attempt["opening_s"], attempt["playable_s"])
-               for attempt in loading["loading_attempts"] if attempt["valid_markers"]]
-
-    def within_loading(p):
-        return (p["request_at_s"] is not None and p["client_received_at_s"] is not None
-                and any(start <= p["request_at_s"] <= p["client_received_at_s"] <= end
-                        for start, end in windows))
-
     loading["transactions"] = sorted(
         transactions, key=lambda p: (
-            bool(p["complete_observed_ipc_chain"] and within_loading(p)),
+            p["within_manual_loading_window"],
             p.get("selected_thread_wait_ms") or -1,
             bool(p["complete_observed_ipc_chain"])), reverse=True)[:30]
     loading["truncated_transactions"] = max(0, len(transactions) - len(loading["transactions"]))
