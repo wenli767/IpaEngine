@@ -58,7 +58,7 @@ if [ "${IPA_USE_PINNED_V013_GPU:-0}" = 1 ]; then
       "$OUT/tree/build/gpu/host/lib/libreims_vgpu.so"; do
     [ -s "$file" ] || { echo "build.sh: missing verified prebuilt GPU $file" >&2; exit 1; }
   done
-  echo "build.sh: keeping verified upstream v0.13 GPU trio (no old-host rebuild)"
+  echo "build.sh: keeping staged matching GPU trio (no old-host rebuild)"
 else
   sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
 fi
