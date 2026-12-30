@@ -182,15 +182,24 @@ jobs:
           apk_turnip=$(unzip -p out/ipa-engine.apk lib/arm64-v8a/libvulkan_freedreno.so | sha256sum | awk '{print $1}')
           test "$built_turnip" = "$apk_turnip" || { echo '::error::Turnip in APK does not match pinned replacement'; exit 1; }
           test "$apk_turnip" = '6c78d1daaad817abfc099fb50d44acc0977966883cc0e0e2f2e4ac8faf92bfac' || { echo '::error::Wrong Turnip release library'; exit 1; }
-          # Verify all three GPU assets in the final APK byte-for-byte against the
-          # exact official 0.13 release binaries extracted on this runner.
-          for item in 'bin/gpu-host libgpuhost.so' 'bin/reims-vgpu-compile libreims_vgpu_compile.so' 'lib/libreims_vgpu.so libreims_vgpu.so'; do
-            src="${item%% *}"
-            dst="${item#* }"
-            expected="$(sha256sum "artifacts/gpu/host/$src" | awk '{print $1}')"
-            actual="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$dst" | sha256sum | awk '{print $1}')"
-            test "$actual" = "$expected" || { echo "::error::GPU $dst missing or mismatched"; exit 1; }
-            printf '%s  %s\n' "$actual" "$dst" >> "$RUNNER_TEMP/gpu-trio.sha256"
+          # The official iDroid build intentionally strips debug data from all
+          # three GPU binaries. Repeat the exact pinned NDK strip in the same
+          # Docker image used for this APK; never compare against unstripped bytes.
+          docker run --rm --network none \
+            -v "$PWD/artifacts/gpu/host:/source:ro" \
+            -v "$RUNNER_TEMP:/verified" \
+            ipa-apk-builder sh -euc '
+              ndkdir="$ANDROID_NDK/toolchains/llvm/prebuilt"
+              strip="$ndkdir/$(ls "$ndkdir" | head -1)/bin/llvm-strip"
+              "$strip" -o /verified/expected-libgpuhost.so /source/bin/gpu-host
+              "$strip" -o /verified/expected-libreims_vgpu_compile.so /source/bin/reims-vgpu-compile
+              "$strip" -o /verified/expected-libreims_vgpu.so /source/lib/libreims_vgpu.so
+            '
+          for name in libgpuhost.so libreims_vgpu_compile.so libreims_vgpu.so; do
+            expected="$(sha256sum "$RUNNER_TEMP/expected-$name" | awk '{print $1}')"
+            actual="$(unzip -p out/ipa-engine.apk "lib/arm64-v8a/$name" | sha256sum | awk '{print $1}')"
+            test "$actual" = "$expected" || { echo "::error::GPU $name missing or different after exact LLVM strip"; exit 1; }
+            printf '%s  %s\n' "$actual" "$name" >> "$RUNNER_TEMP/gpu-trio.sha256"
           done
           mkdir -p dist
           cp out/ipa-engine.apk dist/IpaEngine-v0.3.26.apk
