@@ -21,15 +21,15 @@ The harness uses IPAEngine's existing development-only `no-gpu` CPU-rendering op
 
 **Persistence is best-effort, not permanent:** Actions cache can expire or be evicted. A missing/invalid checkpoint must be reported as a blocker; do not silently reinstall the full environment. A cache is not a hosted continuously running VM.
 
-## Game-frame evidence gate
+## Evidence collection and review
 
-The harness now captures raw Android screen samples alongside PNGs at approximately **60 and 70 seconds after game launch**. [`tools/ci/check-game-frames.py`](https://github.com/wenli767/IpaEngine/blob/work/free-arm64-game-staging/tools/ci/check-game-frames.py) uses only Python's standard library to reject tiny splash icons, largely empty screens and motion confined to a loading indicator. It requires at least **15% colored scene coverage in both samples** and **8% of sampled viewport pixels changing**. These are conservative heuristics, not a game-provided ready signal or proof of playable 3D rendering.
+This CI test is an **evidence collector**, not an automated judge of game playability. After attempting to launch Highway Afterglow and sending basic inputs, it captures screenshots and UI hierarchy at approximately **20, 60 and 70 seconds**, Android `logcat`, bounded **post-launch iOS guest logs** (`guest-after-game-launch.txt`), and other activity/performance diagnostics. It checks that the essential screenshots and logs were actually captured, but does **not** score pixels or guess whether gameplay is working.
 
-- If frame evidence is insufficient or cannot be read, the Android test job **fails** with `result=BLOCKED_GAME_FRAME_NOT_CONFIRMED`; this is not hidden by successful setup, input attempts or checkpoint saving.
-- If the gate sees a substantial changing scene, it reports `result=GAME_SCENE_ACTIVITY_CANDIDATE_REVIEW_REQUIRED`. A green run at this stage still **requires screenshot/guest-log review** before calling the game playable.
-- On **both** paths, the harness captures `game-frame-evidence.txt`, `guest-after-game-launch.txt` (bounded iOS-side tail logs collected after the launch attempt), Android logcat, screenshots and UI snapshots. Raw uncompressed screencaps are discarded; cached Android state can still be saved after a failed gameplay gate.
+- `result=EVIDENCE_CAPTURED_REVIEW_REQUIRED` means the launch was attempted and evidence was collected; it does **not** mean the game rendered or ran correctly.
+- If essential screenshots or logs are missing, the job fails with `result=BLOCKED_EVIDENCE_CAPTURE_MISSING`. Other infrastructure and installation failures continue to block.
+- The workflow still checkpoints installed Android/iOS state separately and uploads the bounded evidence artifact. Inspect the screenshots and guest logs together to identify the actual launch blocker.
 
-The original [run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) predates this gate and displayed the unchanged **Starting…** screen at 60 and 70 seconds despite its green badge. Its screenshots were locally checked with the new verifier: scene-color fractions approximately **3.3%** and changed viewport approximately **0.2%**, so this known false-positive case is rejected.
+The historical [run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) showed **Starting…** at 60 and 70 seconds despite a green badge. That is why game acceptance must be decided by evidence review, not workflow success.
 
 ## Running it
 
@@ -43,8 +43,8 @@ The companion **IPAEngine ARM64 game harness syntax verification** workflow chec
 ## Verified checkpoint and limitations (December 30, 2026)
 
 - [Run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) completed **successfully** on commit [`12163f7`](https://github.com/wenli767/IpaEngine/commit/12163f7c848a13274c7385658a7e2b5837c46ed8). The workflow reported success for restoration, Android test step, checkpoint save, and evidence upload.
-- The historical harness wrote `result=GAME_OPENED_AND_INPUT_EXERCISED_VISUAL_REVIEW_REQUIRED` after attempted inputs. The new frame gate replaces that false-positive status; its positive candidate result still does **not** demonstrate playable 3D graphics, speed, audio, or parity with an Adreno-equipped phone.
+- The historical harness wrote `result=GAME_OPENED_AND_INPUT_EXERCISED_VISUAL_REVIEW_REQUIRED` after attempted inputs. The current harness instead explicitly reports `EVIDENCE_CAPTURED_REVIEW_REQUIRED`: game playability, 3D rendering, performance and S20 parity remain unverified until the screenshots and logs are reviewed.
 - Earlier staging iterations had bootstrap, sparse-restore, and guest app installation issues. The code deliberately blocks on incomplete restored iOS state and avoids confusing installer progress with a completed game install. See branch history and run artifacts for historical failures; do not treat them as current device results.
-- **Next testing action:** inspect the first enforced-gate run's post-launch guest diagnostics and screenshots; fix the actual app-launch blocker rather than declaring success from an Actions badge. Do not assume compatibility with the fork's separately signed APK.
+- **Next testing action:** inspect the latest post-launch iOS guest diagnostics and screenshots; identify the specific app-launch blocker before making a targeted fix. Do not assume compatibility with the fork's separately signed APK.
 
 For the fork's broader release/device-testing handoff, see [`PENDING.md`](../PENDING.md). Keep this guide limited to the hosted Android harness and its operational evidence.
