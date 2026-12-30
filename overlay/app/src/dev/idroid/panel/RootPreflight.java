@@ -76,7 +76,7 @@ final class RootPreflight {
                     || stamp.length() > 64 || stamp.length() == 0)
                 throw new IOException("Invalid launchd job stamp");
             String version = new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.US_ASCII);
-            if (!version.equals("p1-2-v34\\n") && !version.equals("p1-2-v34-noapp\\n"))
+            if (!version.equals("p1-2-v34\n") && !version.equals("p1-2-v34-noapp\n"))
                 throw new IOException("Unknown prior launchd job version: do not migrate automatically");
             if (!hasChecksum)
                 throw new IOException("Pruned launchd jobs lack an integrity marker");
@@ -86,7 +86,7 @@ final class RootPreflight {
                     || checksum.length() != 65)
                 throw new IOException("Invalid launchd jobs checksum metadata");
             String digest = new String(Files.readAllBytes(checksum.toPath()), StandardCharsets.US_ASCII);
-            if (!digest.equals(sha256(current) + "\\n"))
+            if (!digest.equals(sha256(current) + "\n"))
                 throw new IOException("Launchd job cache checksum mismatch; unsafe to overwrite");
         }
     }
