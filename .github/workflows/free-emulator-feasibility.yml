@@ -1,4 +1,4 @@
-# Zero-cost compatibility probe; intentionally independent of APK build/signing workflows.
+# Zero-cost compatibility probe; independent of APK build/signing workflows.
 # Public standard GitHub runner, Android 15 emulator, no IPA or personal data.
 name: Free IPAEngine Emulator Feasibility
 
@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: free-emulator-feasibility
@@ -27,8 +28,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-      - name: Probe signed IPAEngine 0.14.1 on Android 15 emulator
+      - name: Probe signed IPAEngine 0.3.22 on Android 15 emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: 35
           target: google_apis
