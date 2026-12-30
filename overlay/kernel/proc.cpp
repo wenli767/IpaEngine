@@ -3289,8 +3289,9 @@ static bool poll_children(bool* exiting = nullptr) {
           const crash_snapshot::Snapshot hit = crash_snapshot::latest(&p.crash_journal);
           const uint64_t owner = p.crash_owner.load(std::memory_order_acquire);
           const uint64_t image = p.crash_image.load(std::memory_order_acquire);
-          const bool matched = hit.sequence && owner && image &&
-                               hit.owner == owner && hit.image == image;
+          const bool matched = hit.sequence && hit.owner == owner && hit.image == image;
+          // The existing recorder is opt-in, but a non-content crash snapshot
+          // can still be written to the ordinary bounded ikernel.log when off.
           if (matched) {
             logf("ikernel: child crash context guest-pid %d host-pid %d image %llu "
                  "state %llu signal %llu code %d pc %#llx lr %#llx sp %#llx "
@@ -3301,21 +3302,14 @@ static bool poll_children(bool* exiting = nullptr) {
                  (unsigned long long)hit.pc, (unsigned long long)hit.lr,
                  (unsigned long long)hit.sp, (unsigned long long)hit.address,
                  (unsigned long long)hit.thread, (unsigned long long)hit.lost);
-            if (performance::ring) {
-              ipa_perf_write(performance::ring, IPA_INCIDENT, 126, 0, 0,
-                             owner, image, hit.pc, hit.address);
-              ipa_perf_write(performance::ring, IPA_INCIDENT, 127, 0, 0,
-                             owner, image, hit.info, hit.stage);
-              ipa_perf_write(performance::ring, IPA_INCIDENT, 128, 0, 0,
-                             owner, image, hit.lr, hit.sp);
-            }
+            if (performance::ring && owner && image)
+              ipa_perf_mark(performance::ring, IPA_INCIDENT, 125,
+                            owner, image, hit.pc, hit.address);
           } else {
             logf("ikernel: child crash context unavailable guest-pid %d host-pid %d "
                  "signal 11 (handler not reached, or no coherent snapshot)",
                  p.pid, p.host_pid);
-            if (performance::ring)
-              ipa_perf_write(performance::ring, IPA_INCIDENT, 129, 0, 0,
-                             owner, image, p.pid, 11);
+
           }
         }
         if (!p.exit_reported && !p.auto_collect) {
