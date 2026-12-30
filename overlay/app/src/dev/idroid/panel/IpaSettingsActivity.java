@@ -110,31 +110,11 @@ public final class IpaSettingsActivity extends Activity {
                     PerformanceCapture.select(this, checked);
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                 });
-        ui.switchRow(g, getString(R.string.ipa_gpu_trial), getString(R.string.ipa_gpu_trial_detail),
-                Gpu.trialEnabled(this), (button, checked) -> {
-                    Gpu.setTrialEnabled(this, checked);
-                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
-                });
         ui.switchRow(g, getString(R.string.ipa_jit_pauth), getString(R.string.ipa_jit_pauth_detail),
                 JitPauth.enabled(this), (button, checked) -> {
                     JitPauth.setEnabled(this, checked);
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                 });
-        ui.switchRow(g, getString(R.string.ipa_convert), getString(R.string.ipa_convert_detail),
-                JitPauth.fastConvert(this), (button, checked) -> {
-                    JitPauth.setFastConvert(this, checked);
-                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
-                });
-        boolean preload = LazyStore.preload(this);
-        ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
-                v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)
-                        .setMessage(R.string.ipa_preload_details)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(preload ? R.string.ipa_preload_disable : R.string.ipa_preload_enable, (d, w) -> {
-                            LazyStore.setPreload(this, !preload);
-                            Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
-                            render();
-                        }).show());
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
