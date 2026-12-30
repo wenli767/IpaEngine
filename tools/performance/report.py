@@ -39,9 +39,9 @@ def valid_event(schema, partition, event):
         return 20 <= event <= 31 or event in (97, 109, 110, 115, 116, 120, 122, 125)
     if partition == 2:
         return (40 <= event <= 53 or 100 <= event <= 107 or 112 <= event <= 114
-                or event in (92, 94, 95, 96, 98, 99, 117, 118, 119, 121, 123, 124, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136))
+                or event in (92, 94, 95, 96, 98, 99, 117, 118, 119, 121, 123, 124, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137))
     if partition == 3:
-        return 60 <= event <= 76
+        return 60 <= event <= 77
     if partition == 4:
         return 80 <= event <= 86
     if partition == 5:
