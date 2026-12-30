@@ -527,6 +527,19 @@ echo "ios_setup_completed=true" >> "$OUTPUT"
 
 fi
 
+# A restored game launch bypasses first-time setup. Run the one-shot GPU
+# trial here as well, before launching MainActivity/ikernel. The EXIT trap
+# restores the saved CPU-only baseline after capturing gpu-host diagnostics.
+if [ "$RESTORED" = true ] && [ "${IPAENGINE_GPU_TRIAL:-false}" = true ]; then
+  if ! docker exec -u 0 ipaengine-free-arm64 sh -c \
+    'set -e; d=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd"; rm -f "$d/no-gpu"; test ! -e "$d/no-gpu"' \
+    > "$RESULTS/cpu-rendering-optin.txt" 2>&1; then
+    echo "result=BLOCKED_GPU_TRIAL_SETUP" >> "$OUTPUT"
+    exit 1
+  fi
+  echo "gpu_trial=restored_ios_no_gpu_marker_removed" >> "$OUTPUT"
+fi
+
 # Public independent 3D offline game: verify the complete IPA before importing.
 GAME="Highway-Afterglow-WKWebView-latest-unsigned.ipa"
 GAME_URL="https://raw.githubusercontent.com/triple6xseven/highway/ios-downloads/downloads/ios/$GAME"
