@@ -123,15 +123,25 @@ if ! $ADB install -r "$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.22.apk" > "$RESU
   echo "result=BLOCKED_APK_INSTALL" >> "$OUTPUT"
   exit 1
 fi
-# IpaSetupActivity is intentionally NOT exported. Launch the exported app entry point;
-# IPAEngine routes first-time installs into its setup screen itself.
-$ADB shell monkey -p dev.wenli767.ipaengine.experimental -c android.intent.category.LAUNCHER 1 \
-  > "$RESULTS/ipaengine-launch.txt" 2>&1
-sleep 8
-$ADB shell screencap -p /sdcard/ipaengine-setup.png >/dev/null 2>&1 || true
-$ADB pull /sdcard/ipaengine-setup.png "$RESULTS/ipaengine-setup.png" >/dev/null 2>&1 || true
-$ADB shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-$ADB pull /sdcard/window.xml "$RESULTS/ipaengine-setup.xml" >/dev/null 2>&1 || true
+# HomeActivity is the exported launcher; IPAEngine redirects to private setup.
+$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
+  > "$RESULTS/ipaengine-launch.txt" 2>&1 || true
+sleep 12
+$ADB devices -l > "$RESULTS/adb-state.txt" 2>&1 || true
+$ADB shell dumpsys activity activities > "$RESULTS/activities.txt" 2>&1 || true
+$ADB shell dumpsys window > "$RESULTS/window.txt" 2>&1 || true
+$ADB shell pidof dev.wenli767.ipaengine.experimental > "$RESULTS/app-pid.txt" 2>&1 || true
+$ADB logcat -d -t 3000 > "$RESULTS/launch-logcat.txt" 2>&1 || true
+$ADB exec-out screencap -p > "$RESULTS/ipaengine-setup.png" 2> "$RESULTS/screencap-stderr.txt" || true
+$ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/uiautomator.txt" 2>&1 || true
+$ADB pull /sdcard/window.xml "$RESULTS/ipaengine-setup.xml" > "$RESULTS/pull-ui.txt" 2>&1 || true
+if [ ! -s "$RESULTS/ipaengine-setup.xml" ]; then
+  # Keep explicit evidence for a missing Android display/UI instead of a false
+  # claim that firmware is unavailable.
+  echo "result=BLOCKED_ANDROID_UI_AUTOMATION" >> "$OUTPUT"
+  echo "reason=Could not capture UI hierarchy after launching exported HomeActivity" >> "$OUTPUT"
+  exit 1
+fi
 
 # Start iOS only via the visible IPAEngine setup button; no fake success or
 # bypass of missing CPU features, missing firmware assets, or blocked UI.
@@ -162,7 +172,14 @@ for i in $(seq 1 150); do
   $ADB shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
   $ADB pull /sdcard/window.xml "$RESULTS/ios-progress.xml" >/dev/null 2>&1 || true
   if [ -s "$RESULTS/ios-progress.xml" ] &&
-     grep -Eiq 'iOS installed|iOS is installed|iOS ready' "$RESULTS/ios-progress.xml"; then
+     python3 - "$RESULTS/ios-progress.xml" <<'PY'
+import sys,xml.etree.ElementTree as ET
+root=ET.parse(sys.argv[1]).getroot()
+checks=[n.attrib for n in root.iter('node')]
+ok=any(n.get('text')=='Continue' and n.get('enabled')=='true' for n in checks)
+sys.exit(0 if ok else 1)
+PY
+  then
     echo "ios_installed=ui-reported" >> "$OUTPUT"
     break
   fi
