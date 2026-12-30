@@ -72,6 +72,11 @@ jobs:
           PY
           javac --release 8 -d "$T" overlay/app/src/dev/idroid/panel/LaunchdPlistCheck.java overlay/app/src/dev/idroid/panel/RootPreflight.java tools/android/RootPreflightTest.java
           java -cp "$T" dev.idroid.panel.RootPreflightTest "$T/original.plist" "$T/current.plist" "$T/xml.plist" "$T/own.plist" "$T/damaged.plist"
+      - name: Verify checked guest job and asynchronous failure-to-boot propagation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/android/guest-job-test.py
       - name: Check installed v0.3.19 updater parser accepts v0.3.20 metadata
         shell: bash
         run: |
