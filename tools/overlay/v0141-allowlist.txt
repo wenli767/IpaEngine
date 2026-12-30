@@ -24,6 +24,7 @@ app/res/xml/shortcuts.xml
 app/src/dev/idroid/panel/AppBack.java
 app/src/dev/idroid/panel/AppTurn.java
 app/src/dev/idroid/panel/AskDialog.java
+app/src/dev/idroid/panel/AudioCatchUp.java
 app/src/dev/idroid/panel/AudioLink.java
 app/src/dev/idroid/panel/BackgroundService.java
 app/src/dev/idroid/panel/BatteryLink.java
