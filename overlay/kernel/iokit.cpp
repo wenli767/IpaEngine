@@ -5431,8 +5431,55 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
         uint64_t result[gpulink::kScalars] = {};
         std::span<uint64_t> oscal(result, scalar_out);
         std::vector<uint8_t> so;
+        // Observe the actual guest WebKit / selected-app GPU call, not only the
+        // board compositor's eventual SwapEnd. No guest bytes or arguments logged.
+        const bool trace_guest_gpu = performance::ring &&
+                                     (performance::selected || performance::wait_role == 5);
+        const uint64_t gpu_started = trace_guest_gpu ? ipa_perf_now() : 0;
         int32_t r = gpu::method(cn.type, selector, inputs, inband, ool_addr && ool_out ? ool_out : inband_out,
                                 oscal, so);
+        if (trace_guest_gpu) {
+          const uint64_t finished = ipa_perf_now();
+          const uint64_t elapsed = finished >= gpu_started ? finished - gpu_started : 0;
+          // Event 138: one actual slow call, joined to its guest process and
+          // thread alias. This is a host-call span, NOT scene-frame causality.
+          if (elapsed >= 16000000ull && ipa_perf_admit(performance::ring, 38, finished, 12))
+            ipa_perf_write(performance::ring, IPA_GUEST, 138, gpu_started, finished,
+                           performance::process, selector, performance::thread_alias(),
+                           static_cast<uint32_t>(r));
+          struct GpuActivity {
+            uint64_t image = 0, since = 0;
+            uint64_t calls[5] = {}, wall_ns[5] = {};
+          };
+          static thread_local GpuActivity activity;
+          if (activity.image != performance::image) {
+            activity = {};
+            activity.image = performance::image;
+          }
+          if (!activity.since) activity.since = gpu_started;
+          // Group the four observable host selectors; 0 means other GPU
+          // methods, not an unobserved JavaScript or command-ring stage.
+          const uint32_t selected_method =
+              selector == kRgfxAccelMethodSubmit ? 1u :
+              selector == kRgfxAccelMethodSubmitBatch ? 2u :
+              selector == kRgfxAccelMethodTakeAnswers ? 3u :
+              selector == kRgfxAccelMethodWaitCompletions ? 4u : 0u;
+          if (finished >= activity.since + 1000000000ull) {
+            // Event 139: bounded one-second guest activity by actual
+            // caller/process and selector category, including fast calls.
+            for (unsigned k = 0; k < 5; k++) {
+              if (activity.calls[k] &&
+                  ipa_perf_admit(performance::ring, 37, finished, 20))
+                ipa_perf_write(performance::ring, IPA_GUEST, 139,
+                               activity.since, finished, performance::process,
+                               k, activity.calls[k], activity.wall_ns[k]);
+              activity.calls[k] = activity.wall_ns[k] = 0;
+            }
+            activity.since = finished;
+          }
+          ++activity.calls[selected_method];
+          activity.wall_ns[selected_method] += elapsed;
+        }
         if (r) {
           ILOG(kMissing, "GPU client %#x method %u -> %#x", cn.type, selector, r);
           out.ret = r;
