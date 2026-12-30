@@ -72,5 +72,25 @@ if preflight not in boot or airdrop not in boot or boot.index(preflight) >= boot
     raise SystemExit("v0.14.1: guest-root preflight must precede GuestAirDrop root mutation")
 if 'com.apple.mediaparserd' not in (tree / "tools/fwprep/board.go").read_text():
     raise SystemExit("v0.14.1: Frenzy media parser service missing from app-mode allowlist")
+# Verify the actual merged source, not only checked-in overrides. Earlier
+# v0.14.1 builds compiled successfully but emitted no child-fault context.
+proc = (tree / "kernel/proc.cpp").read_text()
+signals = (tree / "kernel/signals.cpp").read_text()
+capture = (tree / "app/src/dev/idroid/panel/PerformanceCapture.java").read_text()
+asserts = {
+    "shared process journal": "crash_snapshot::Journal crash_journal" in proc,
+    "parent exit snapshot": "child crash context guest-pid" in proc,
+    "parent incident event": "IPA_INCIDENT, 125" in proc,
+    "first signal breadcrumb": "proc::crash_enter(sig" in signals,
+    "signal terminal classification": "crash_snapshot::kHostTerminal" in signals,
+    "Java incident export": "event == 125" in capture,
+}
+missing = [key for key, ok in asserts.items() if not ok]
+if missing:
+    raise SystemExit("v0.14.2: missing staged crash capture hooks: " + ", ".join(missing))
+for rel in ("kernel/ipa_crash_snapshot.h", "kernel/ipa_crash_hooks.h"):
+    if not (tree / rel).is_file():
+        raise SystemExit(f"v0.14.2: missing staged signal-safe header: {rel}")
+
 print("v0.14.1: upstream GPU/audio preserved, optional experiments excluded, "
       "root preflight, updater, recorder and known media service present")
