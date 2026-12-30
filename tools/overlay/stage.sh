@@ -25,7 +25,9 @@ git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
 # Pinned v0.11 GPU source only: strict diagnostics-only patch, no renderer or memory trial.
 (cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/ipa-performance.patch")
-git rev-parse HEAD > "$T/app/ipa-source-revision.txt"
+# Bundle the exact reviewed SHA as a generated Android string resource.
+SOURCE_SHA=$(git rev-parse HEAD)
+printf '<resources><string name="ipa_source_revision">%s</string></resources>\n' "$SOURCE_SHA" > "$T/app/res/values/ipa-source-revision.xml"
 for p in app web keyboard symbols; do cp "tools/slim/recipes/$p.profile" "$T/app/ios/"; done
 if [ -d artifacts ]; then
   mkdir -p "$T/build"

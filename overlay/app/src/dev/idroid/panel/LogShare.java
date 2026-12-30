@@ -47,6 +47,14 @@ final class LogShare {
             PerformanceCapture.append(c, out);
             File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
+                    + "Build: 0.3.20; iDroid pin: 4dd8a9ade0fcb81839612122e55c1730877cf5cc\n"
+                    + "Source revision: " + c.getString(R.string.ipa_source_revision) + "\n"
+                    + "Official base: 70960304e824a29070440e5e31af3fe80ae77698\n"
+                    + "Recorder boot: " + PerformanceCapture.token() + "\n"
+                    + "Recorder applied: " + PerformanceCapture.effective() + "\n"
+                    + "Recording selected: " + PerformanceCapture.selected(c) + "\n"
+                    + "Tiny You phase markers: manual within Frenzy\n"
+                    + "App package: " + c.getPackageName() + "\n"
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + "\n- Performance recording selected: " + PerformanceCapture.selected(c)
                     + "\n- Recorder active in this Android process: " + PerformanceCapture.effective()
