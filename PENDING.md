@@ -4,7 +4,9 @@
 
 **Scope:** experiment solely on CPU contention, audio production, WebKit/game frame supply, GPU completion cadence, CPU/IPC hot paths, and conditional performance optimizations; preserve working Frenzy compatibility, JIT/PAuth correction, keyboard, firmware, guest data and current diagnostic line. **No optimization code, signed APK, public release or on-device speed improvement has yet been produced by this lab.** This Git branch is not automatically a second installable app package.
 
-**ONE NEXT ACTION:** Evaluate ordinary-app-UID scheduling feasibility of the *exact PCM writer* and the competing CPU workloads; implement a single reversible native change only after the code/permission/measurement gate in the plan is met. Do not push an unverified performance claim or merge experiments into the diagnostic line.
+**NEW RESEARCH (2026-12-30):** Verified 12 concrete/speculative source-backed experiments in the [expanded performance plan](docs/v0.3-performance-lab-plan.md), including existing direct GPU display transport, four Turnip modes, optional FrameHint OFF, post-v0.11 GPU pipeline-refusal cache and deferred block/IOSurface releases, external Adreno 650 TurnipZ evidence, audio cushion changes and CPU/IPC/JIT alternatives. The owner explicitly relaxed root-cause-first gates: plausibility suffices for an isolated experiment; correct operation and preservation are still mandatory. No experimental APK or measured device gain yet.
+
+**ONE NEXT ACTION:** Try the already-supported configuration-only E1 direct GPU display link, E2 Turnip modes, and E3 FrameHint OFF individually before developing heavier patches. Record each configuration and observed game/audio/loading behavior; keep compatibility and diagnostic line untouched.
 
 ---
 
