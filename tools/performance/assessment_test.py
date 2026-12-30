@@ -375,5 +375,26 @@ class AssessmentTest(unittest.TestCase):
 
 
 
+    def test_loading_marker_boundary_uses_original_ns_not_rounded_seconds(self):
+        reply = (9000 << 32) | 1
+        dest = (9001 << 32) | 2
+
+        def append(add):
+            add(2, 133, 0.465, 31, reply, dest, (1 << 32) | 31)
+            add(2, 133, 0.466, 41, reply, dest, (4 << 32) | 31)
+            add(2, 133, 0.499, 41, reply, 31, (2 << 32) | 132)
+            add(2, 133, 0.5004, 31, reply, 51, (3 << 32) | 132)
+            add(2, 134, 0.470, 31, reply, 51, 1, end=0.5002)
+        result = self.with_events(append)["domains"]["loading"]
+        outside = next(x for x in result["transactions"]
+                       if x["reply_port_generation"] == reply)
+        self.assertTrue(outside["complete_observed_ipc_chain"])
+        self.assertEqual(outside["client_received_at_s"], 0.5)
+        self.assertFalse(outside["within_manual_loading_window"])
+        self.assertEqual(result["classification"], "unresolved")
+        self.assertNotIn("longest_matched_loading_wait", result)
+
+
+
 if __name__ == "__main__":
     unittest.main()
