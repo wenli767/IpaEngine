@@ -153,7 +153,7 @@ jobs:
           grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
           mkdir -p dist
           cp out/ipa-engine.apk dist/IpaEngine-v0.3.24.apk
-          sha256sum dist/IpaEngine-v0.3.24.apk > dist/IpaEngine-v0.3.24.sha256
+          (cd dist && sha256sum IpaEngine-v0.3.24.apk > IpaEngine-v0.3.24.sha256)
           {
             printf 'Git source SHA: %s\n' "$GITHUB_SHA"
             printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
