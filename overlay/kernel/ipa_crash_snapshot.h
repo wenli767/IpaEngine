@@ -94,7 +94,6 @@ inline void finish(Ticket ticket, Stage stage) noexcept {
 inline Snapshot latest(const Journal* journal) noexcept {
   Snapshot result{};
   if (!journal) return result;
-  result.lost = journal->lost.load(std::memory_order_acquire);
   for (const Slot& slot : journal->slots) {
     const uint64_t first = slot.state.load(std::memory_order_acquire);
     const uint64_t stage = first & kStageMask, sequence = first >> 3;
@@ -113,6 +112,7 @@ inline Snapshot latest(const Journal* journal) noexcept {
     if (first != slot.state.load(std::memory_order_acquire)) continue;
     if (one.sequence > result.sequence) result = one;
   }
+  result.lost = journal->lost.load(std::memory_order_acquire);
   return result;
 }
 
