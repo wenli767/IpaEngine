@@ -1,0 +1,105 @@
+# Diagnostics only; against pinned iDroid v0.11 (4dd8a9ade0fcb81839612122e55c1730877cf5cc)
+--- a/gpu/host/gpu-host.cpp
++++ b/gpu/host/gpu-host.cpp
+@@ -100,6 +100,7 @@
+ 
+ #include "control_wait.hpp"
+ #include "display_events.hpp"
++#include "ipa_perf_gpu.h"
+ #include "display_out.hpp"
+ #include "frame_hint.hpp"
+ #include "frame_trace.hpp"
+@@ -560,6 +561,15 @@
+     SwapTimes swaps;
+     Client* client = nullptr;
+     auto peer = peers_.add(fd);
++    // Correlate only the verified same-UID guest process to this host connection.
++    uint64_t diagnostic_owner = 0;
++    if (ipa_perf_gpu) {
++      struct ucred credentials{};
++      socklen_t length = sizeof credentials;
++      if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) == 0 &&
++          credentials.uid == getuid())
++        diagnostic_owner = ipa_perf_process(ipa_perf_gpu, credentials.pid);
++    }
+     std::vector<uint8_t> packet(sizeof(gpulink::Request) + gpulink::kStructMax);
+     std::vector<uint8_t> struct_out;
+     for (;;) {
+@@ -644,6 +654,11 @@
+             break;
+           }
+           // The display connection arrives after the startup thread scan.
++          const uint32_t diagnostic_id = rq.scalars_in == 10 ?
++              static_cast<uint32_t>(rq.in[8]) : 0;
++          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
++            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
++                         uint64_t{1} << 32, ipa_perf_host);
+           // Place its worker once, like the service and display relay threads.
+           if (!display) {
+             display = true;
+@@ -660,6 +675,7 @@
+           rp.scalars_out = 1;
+           bool unwaited = false;
+           const auto epoch = hide_epoch_.load(std::memory_order_relaxed);
++          IpaGpuSpan diagnostic_span(5, ipa_perf_host);
+           auto result = gpulink::run_swap(
+               [&] {
+                 // No wait for the frame's render here: the device shows a present once the
+@@ -701,6 +717,11 @@
+           // present went first: the kernel logs it and presents on its own.
+           if (result == gpulink::SwapResult::Panel && unwaited) result = gpulink::SwapResult::WaitFailed;
+           rp.out[0] = static_cast<uint64_t>(result);
++          diagnostic_span.finish(rp.out[0]);
++          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
++            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
++                         (uint64_t{2} << 32) | static_cast<uint32_t>(result),
++                         ipa_perf_host);
+           // Read -v's end before any log write and finish the frame trace before the -v
+           // summary, so neither log's formatting is charged to a release interval.
+           const double end = g_verbose && result == gpulink::SwapResult::Released ? trace_now_ms() : 0;
+@@ -710,6 +731,11 @@
+           break;
+         }
+         case gpulink::kPresent: {
++          const uint32_t diagnostic_id = rq.scalars_in > 3 ?
++              static_cast<uint32_t>(rq.in[3]) : 0;
++          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
++            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
++                         uint64_t{3} << 32, ipa_perf_host);
+           std::optional<FrameTrace> frame;
+           if (g_trace_frames) {
+             frame.emplace(say, record_now_ns, "present", static_cast<uint32_t>(rq.in[0]),
+@@ -721,6 +747,10 @@
+                               rq.scalars_in > 2 ? rq.in[2] : 0, hide_epoch_.load(std::memory_order_relaxed),
+                               rq.scalars_in > 3 ? static_cast<uint32_t>(rq.in[3]) : 0,
+                               rq.scalars_in > 4 ? rq.in[4] : 0, frame ? &*frame : nullptr);
++          if (diagnostic_owner && diagnostic_id && (diagnostic_id & 3u) == 0)
++            ipa_gpu_mark(75, diagnostic_owner, diagnostic_id,
++                         (uint64_t{4} << 32) | static_cast<uint32_t>(rp.result),
++                         ipa_perf_host);
+           if (frame) {
+             frame->mark(FrameTrace::Returned);
+             frame->finish(static_cast<uint32_t>(rp.result));
+@@ -4066,6 +4096,11 @@
+ }
+ 
+ int main(int argc, char** argv) {
++  ipa_perf_gpu = ipa_perf_environment();
++  if (ipa_perf_gpu) {
++    ipa_perf_host = ipa_perf_producer(ipa_perf_gpu);
++    ipa_gpu_mark(60, ipa_perf_host, ipa_perf_process(ipa_perf_gpu, getpid()));
++  }
+   exit_on_sigterm();
+   int arg = 1;
+   const char* relay = nullptr;
+--- a/gpu/host/display_out.hpp
++++ b/gpu/host/display_out.hpp
+@@ -401,6 +401,8 @@
+       }
+       if (awaited && sure && (feedback_ & idroid::gpulink::kTransit)) sent_ns = mono_ns();
+       ok = sendmsg(link_, &msg, MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof p);
++      ipa_gpu_mark(69, ipa_perf_host, seq, ok ? 1 : 0, sure ? 1 : 0);
++      if (swap) ipa_gpu_mark(76, ipa_perf_host, swap, seq, (uint64_t(ok) << 32) | sure);
+     }
+     if (!ok) {
+       // An IDBF header may have arrived without its handle. Restart the packet stream.

@@ -23,6 +23,9 @@ mkdir -p "$T"
 # The pinned commit's files only: nothing left over in the checkout gets in.
 git -C upstream/idroid -c core.autocrlf=false archive HEAD | tar -x -C "$T"
 cp -R overlay/. "$T/"
+# Pinned v0.11 GPU source only: strict diagnostics-only patch, no renderer or memory trial.
+(cd "$T" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/overlay/patches/ipa-performance.patch")
+git rev-parse HEAD > "$T/app/ipa-source-revision.txt"
 for p in app web keyboard symbols; do cp "tools/slim/recipes/$p.profile" "$T/app/ios/"; done
 if [ -d artifacts ]; then
   mkdir -p "$T/build"
