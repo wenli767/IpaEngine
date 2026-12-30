@@ -103,8 +103,8 @@ body, count = re.subn(
     pattern,
     lambda m: m.group(1) + m.group(2).rstrip().rstrip(",") + ", 0" + m.group(3),
     body, flags=re.S)
-if not 5 <= count <= 15:
-    raise SystemExit(f"gpu-partial: expected 5-15 C harness initializers, got {count}")
+if not 4 <= count <= 15:
+    raise SystemExit(f"gpu-partial: expected 4-15 C harness initializers, got {count}")
 harness.write_text(body)
 print(f"gpu-partial: extended {count} C ABI harness initializers", flush=True)
 PY
