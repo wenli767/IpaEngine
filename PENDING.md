@@ -1,3 +1,13 @@
+# IPAEngine v0.3.24 — plan only; no implementation
+
+**Status (2026-12-30):** [v0.3.24 Evidence Closure and Diagnostic Reliability Plan](docs/v0.3.24-evidence-closure-plan.md) created on isolated `work/v0.3.24-evidence-closure-plan`. This branch starts from the S20-analyzed v0.3.23 implementation branch; the actually installed source remains `4c36104648452b00edc3b42e10628b902fe8c6fd` (iDroid v0.11). No v0.3.24 functional source change, test APK, firmware rewrite, signing, installation or public release.
+
+**Scope:** Confirmed `inspect-objc` 64-subcache limit and `assessment.py` version allowlist defect; fix both without changing runtime behavior. The alleged 12.663-second WebKit.Networking "reply wait" is actually a generic Mach receive-wait sample on port generation `0x100001c5f`, with no matching event-133 request and 11 waits on that port. No proven loading critical-path delay, WebKit zero-opcode cause, scene FPS bottleneck or earliest audio starvation mechanism. No guessed runtime repair.
+
+**ONE NEXT ACTION:** Review v0.3.24's bounded source/fixture/ZIP gates and missing causal joins; then obtain separate authorization to implement the two diagnostic corrections. A build or release is not authorized by this plan.
+
+---
+
 # IPAEngine v0.3.23 — S20 logs analyzed; root causes unresolved
 
 **Status (2026-12-30):** v0.3.23 Gates A–C implemented on `work/v0.3.23-implementation` under the [reviewed plan](docs/v0.3.23-webkit-crash-plan.md) and [implementation audit](docs/v0.3.23-implementation-audit.md). **Signed APK build PASSED**, from exact GitHub source `4c36104648452b00edc3b42e10628b902fe8c6fd`. [Verified GitHub Actions build](https://github.com/wenli767/IpaEngine/actions/runs/52706128732) · [artifact](https://github.com/wenli767/IpaEngine/actions/runs/52706128732/artifacts/18220989823). The automated build did not publish a release, tag, modify firmware, install on a device, or add a speculative WebKit repair; the owner subsequently installed and recorded the app on the S20.
