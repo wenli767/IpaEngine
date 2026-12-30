@@ -1,15 +1,38 @@
-name: IPAEngine ARM64 Game Staging QA
+# Isolated zero-cost native ARM64 touch/installer diagnosis. Not a release.
+name: IPAEngine ARM64 in-app iOS touch probe
+
 on:
   push:
-    branches:
-      - work/free-arm64-game-staging
+    branches: [work/free-arm64-game-staging]
+  workflow_dispatch:
+
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: free-ipaengine-arm64-touch-probe
+  cancel-in-progress: true
+
 jobs:
-  syntax:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  touch-probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Check harness syntax
-        run: bash -n tools/ci/ipaengine-native-arm64-game.sh
+      - name: Validate current and full game test scripts
+        run: |
+          bash -n tools/ci/native-arm64-touch-probe.sh
+          bash -n tools/ci/ipaengine-native-arm64-game.sh
+      - name: Diagnose iOS download button on native ARM64 Android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/native-arm64-touch-probe.sh
+      - name: Upload UI screenshots, input and service evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipaengine-arm64-ios-touch-probe
+          path: native-arm64-results/
+          retention-days: 7
+          if-no-files-found: warn
