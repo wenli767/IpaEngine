@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Single free native-ARM64 test gate for IPAEngine 0.3.22.
+# Cached native-ARM64 Android test with upstream IPAEngine v0.3.0.
 # Never download 11 GB of Apple firmware or run an IPA when Android cannot boot.
 set -euo pipefail
 
@@ -9,8 +9,8 @@ OUTPUT="$RESULTS/capabilities.txt"
 STATUS="unsupported"
 REASONS=()
 MIN_FREE_BYTES=3000000000
-VERSION="0.3.22"
-SOURCE="fa9d56aec5533b2b2570dce4b92394f404a41a41"
+VERSION="0.3.0"
+SOURCE="Ma7moud3ly/IpaEngine v0.3.0 upstream release, SHA256 aa51ca32ea9a193646a9da14cfb1ad0c2fef848e769b8e1678da43412e0b3113"
 GAME="Highway Afterglow (unsigned, no account)"
 
 ARCH="$(uname -m)"
@@ -61,7 +61,7 @@ if [ "${#REASONS[@]}" -gt 0 ]; then
   printf 'result=BLOCKED\n' >> "$OUTPUT"
   printf '%s\n' "${REASONS[@]}" | sed 's/^/blocker=/' >> "$OUTPUT"
   {
-    echo '### Free native ARM64 IPAEngine 0.3.22 game test'
+    echo '### Free native ARM64 IPAEngine 0.3.0 game test'
     echo ''
     echo '**BLOCKED before downloading Apple firmware or installing a game.**'
     echo ''
@@ -77,7 +77,7 @@ if [ "${#REASONS[@]}" -gt 0 ]; then
 fi
 
 # A native ARM64 Android container does not require KVM; it requires Binder.
-# If the host has Binder, run Android 13 and use the exact tested v0.3.22 APK.
+# If the host has Binder, run Android 13 and use the exact tested v0.3.0 APK.
 STATUS="android-container-starting"
 echo "host_android_binder=present" >> "$OUTPUT"
 sudo apt-get update -qq > "$RESULTS/apt.txt" 2>&1
@@ -118,34 +118,63 @@ grep -q arm64 "$RESULTS/android-abi.txt" || { echo "result=BLOCKED_NOT_ARM64_AND
 echo "android_child_process_configured=true" >> "$OUTPUT"
 
 
-# Reuse exact existing signed v0.3.22; no build, signing credentials or releases.
-mkdir -p "$RUNNER_TEMP/ipaengine-apk"
-gh run download 52693817433 --repo "$GITHUB_REPOSITORY" --name IpaEngine-v0.3.22 --dir "$RUNNER_TEMP/ipaengine-apk" \
-  > "$RESULTS/apk-download.txt"
-python3 - "$RUNNER_TEMP/ipaengine-apk" <<'PY'
-import pathlib,hashlib,re,sys
-folder=pathlib.Path(sys.argv[1])
-notes=(folder/"notes.md").read_text()
-apk=folder/"IpaEngine-v0.3.22.apk"
-m=re.search(r"(?m)^IPAEngine-Release: versionCode=103262 asset=IpaEngine-v0\.3\.22\.apk sha256=([0-9a-f]{64})$",notes)
-if not m or hashlib.file_digest(apk.open("rb"),"sha256").hexdigest()!=m.group(1):
-    raise SystemExit("v0.3.22 signed APK checksum verification failed")
-PY
-if ! $ADB install -r "$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.22.apk" > "$RESULTS/apk-install.txt" 2>&1; then
-  echo "result=BLOCKED_APK_INSTALL" >> "$OUTPUT"
+STATE_MARKER="$RUNNER_TEMP/redroid-data/.ipaengine-v03-ios-ready"
+RESTORED=false
+if [ -f "$STATE_MARKER" ]; then
+  # Validate restored iOS, not just a marker filename.
+  test -s "$RUNNER_TEMP/redroid-data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz" &&
+  test -f "$RUNNER_TEMP/redroid-data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd" || {
+    echo "result=BLOCKED_INVALID_RESTORED_IOS_STATE" >> "$OUTPUT"; exit 1;
+  }
+  RESTORED=true
+elif [ "${ALLOW_BOOTSTRAP:-false}" != true ]; then
+  echo "result=BLOCKED_NO_SAVED_STATE_BOOTSTRAP_NOT_AUTHORIZED" >> "$OUTPUT"
   exit 1
 fi
-# Avoid Android 13's notification permission dialog covering Import IPA.
-$ADB shell pm grant dev.wenli767.ipaengine.experimental android.permission.POST_NOTIFICATIONS \
-  > "$RESULTS/notification-permission.txt" 2>&1 || true
+echo "state_restored=$RESTORED" >> "$OUTPUT"
+# Install official upstream v0.3.0 only on a new, explicitly authorized bootstrap.
+# On restored Android, NEVER reinstall the base: an update must have matching
+# package identity and signing certificate, and is applied only when requested.
+mkdir -p "$RUNNER_TEMP/ipaengine-apk"
+if [ -n "${UPDATE_APK_PATH:-}" ]; then
+  [ "$RESTORED" = true ] || { echo "result=BLOCKED_UPDATE_REQUIRES_SAVED_STATE" >> "$OUTPUT"; exit 1; }
+  [ -s "$UPDATE_APK_PATH" ] || { echo "result=BLOCKED_UPDATE_APK_MISSING" >> "$OUTPUT"; exit 1; }
+  $ADB install -r "$UPDATE_APK_PATH" > "$RESULTS/apk-update.txt" 2>&1 || {
+    echo "result=BLOCKED_UPDATE_IDENTITY_SIGNATURE_OR_INSTALL" >> "$OUTPUT"; exit 1;
+  }
+  echo "apk_update=installed_in_place" >> "$OUTPUT"
+elif [ "$RESTORED" != true ]; then
+  BASE="$RUNNER_TEMP/ipaengine-apk/IpaEngine-v0.3.0.apk"
+  curl --fail --location --silent --show-error --retry 3 \
+    -o "$BASE" "https://github.com/Ma7moud3ly/IpaEngine/releases/download/v0.3.0/IpaEngine-v0.3.0.apk" \
+    > "$RESULTS/apk-download.txt" 2>&1
+  echo "aa51ca32ea9a193646a9da14cfb1ad0c2fef848e769b8e1678da43412e0b3113  $BASE" \
+    | sha256sum -c - > "$RESULTS/apk-sha256.txt" 2>&1
+  $ADB install "$BASE" > "$RESULTS/apk-install.txt" 2>&1 || {
+    echo "result=BLOCKED_BASE_APK_INSTALL" >> "$OUTPUT"; exit 1;
+  }
+  echo "apk_base=upstream_v0.3.0" >> "$OUTPUT"
+else
+  echo "apk_base=restored_no_reinstall" >> "$OUTPUT"
+fi
+$ADB shell pm path ma7moud3ly.ipaengine > "$RESULTS/apk-path.txt" 2>&1
+grep -q '^package:' "$RESULTS/apk-path.txt" || {
+  echo "result=BLOCKED_EXPECTED_PACKAGE_MISSING" >> "$OUTPUT"; exit 1;
+}
+if [ "$RESTORED" = true ]; then
+  echo "ios_install_skipped=restored" >> "$OUTPUT"
+  $ADB shell am start -n ma7moud3ly.ipaengine/dev.idroid.panel.HomeActivity \
+    > "$RESULTS/ipaengine-launch.txt" 2>&1
+  sleep 5
+else
 # HomeActivity is the exported launcher; IPAEngine redirects to private setup.
-$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
+$ADB shell am start -n ma7moud3ly.ipaengine/dev.idroid.panel.HomeActivity \
   > "$RESULTS/ipaengine-launch.txt" 2>&1 || true
 sleep 12
 $ADB devices -l > "$RESULTS/adb-state.txt" 2>&1 || true
 $ADB shell dumpsys activity activities > "$RESULTS/activities.txt" 2>&1 || true
 $ADB shell dumpsys window > "$RESULTS/window.txt" 2>&1 || true
-$ADB shell pidof dev.wenli767.ipaengine.experimental > "$RESULTS/app-pid.txt" 2>&1 || true
+$ADB shell pidof ma7moud3ly.ipaengine > "$RESULTS/app-pid.txt" 2>&1 || true
 $ADB logcat -d -t 3000 > "$RESULTS/launch-logcat.txt" 2>&1 || true
 $ADB exec-out screencap -p > "$RESULTS/ipaengine-setup.png" 2> "$RESULTS/screencap-stderr.txt" || true
 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/uiautomator.txt" 2>&1 || true
@@ -237,9 +266,7 @@ if [ "$state" = METERED_CONFIRMATION ]; then
   echo "ios_after_confirm=$state" >> "$OUTPUT"
 fi
 $ADB logcat -d -v threadtime -t 1600 > "$RESULTS/ios-initial-logcat.txt" 2>&1 || true
-$ADB shell dumpsys activity services dev.wenli767.ipaengine.experimental > "$RESULTS/ios-initial-services.txt" 2>&1 || true
-node tools/ci/live-checkpoint.cjs ios-after-tap "$RESULTS/ios-after-tap.png" "$RESULTS/ios-after-tap.xml" \
-  > "$RESULTS/live-upload-log.txt" 2>&1 || true
+$ADB shell dumpsys activity services ma7moud3ly.ipaengine > "$RESULTS/ios-initial-services.txt" 2>&1 || true
 if [ "$state" = DOWNLOAD_NOT_STARTED ] || [ "$state" = UNREADABLE ] || [ "$state" = UNKNOWN ] || [ "$state" = IOS_FAILED ]; then
   echo "result=BLOCKED_IOS_INSTALL_STATE_$state" >> "$OUTPUT"
   exit 1
@@ -260,10 +287,6 @@ if [ "$state" != IOS_READY ]; then
       cp "$RESULTS/ios-current.xml" "$RESULTS/checkpoints/ios-$(printf '%03d' "$i").xml" || true
       echo "ios_checkpoint=$i state=$state" >> "$OUTPUT"
     fi
-    if (( i % 15 == 0 && i <= 105 )); then
-      node tools/ci/live-checkpoint.cjs "ios-$(printf '%03d' "$i")" \
-        "$RESULTS/ios-current.png" "$RESULTS/ios-current.xml" >> "$RESULTS/live-upload-log.txt" 2>&1 || true
-    fi
     if [ "$state" = IOS_READY ] || [ "$state" = IOS_FAILED ] || [ "$state" = DOWNLOAD_NOT_STARTED ]; then
       echo "ios_exit_state=$state checkpoint=$i" >> "$OUTPUT"
       break
@@ -275,7 +298,7 @@ $ADB logcat -d -v threadtime -t 6000 > "$RESULTS/ios-final-logcat.txt" 2>&1 || t
 # Redroid's isolated test Android has no user data. Inspect the actual native
 # installer log without modifying the APK or guest filesystem.
 docker exec ipaengine-free-arm64 sh -c \
-  'tail -n 400 /data/user/0/dev.wenli767.ipaengine.experimental/files/fwprep.log' \
+  'tail -n 400 /data/user/0/ma7moud3ly.ipaengine/files/fwprep.log' \
   > "$RESULTS/fwprep-tail.txt" 2> "$RESULTS/fwprep-log-error.txt" || true
 if [ "$state" != IOS_READY ]; then
   echo "result=BLOCKED_IOS_INSTALL_STATE_$state" >> "$OUTPUT"
@@ -289,65 +312,13 @@ echo "ios_installed=setup-continue-enabled" >> "$OUTPUT"
 # isolated to the ephemeral GitHub Android app files, not an APK/source fix.
 # Test this existing path before concluding iOS itself cannot boot.
 if ! docker exec -u 0 ipaengine-free-arm64 sh -c \
-  'set -e; d=/data/user/0/dev.wenli767.ipaengine.experimental/files; test -f "$d/root/sbin/launchd"; : > "$d/no-gpu"; test -f "$d/no-gpu"; ls -l "$d/no-gpu"' \
+  'set -e; d=/data/user/0/ma7moud3ly.ipaengine/files; test -f "$d/root/sbin/launchd"; : > "$d/no-gpu"; test -f "$d/no-gpu"; ls -l "$d/no-gpu"' \
   > "$RESULTS/cpu-rendering-optin.txt" 2>&1; then
   echo "result=BLOCKED_CPU_RENDERING_OPTIN" >> "$OUTPUT"
   exit 1
 fi
 echo "cpu_rendering_optin=IPAEngine_documented_no-gpu_test_only" >> "$OUTPUT"
 
-
-# Controlled producer test: IPAEngine 0.3.22 has LazyStore.start(), but the
-# normal guest preparation/boot paths do not visibly invoke it. In prior
-# CPU-mode runs, store.source existed while store.log and store.sock did not.
-# Reproduce EXACTLY the fwprep store invocation defined by LazyStore.start()
-# without modifying the signed APK, confined to disposable Redroid.
-APP_HOME="/data/user/0/dev.wenli767.ipaengine.experimental/files"
-docker exec -u 0 ipaengine-free-arm64 sh -c \
-  'for p in /data/user/0/dev.wenli767.ipaengine.experimental/files/store.source /data/user/0/dev.wenli767.ipaengine.experimental/files/ios.index.gz; do test -s "$p" || exit 3; done' \
-  > "$RESULTS/lazy-source-check.txt" 2>&1 || {
-    echo "result=BLOCKED_MISSING_LAZY_STORE_SOURCE" >> "$OUTPUT"; exit 1;
-  }
-if docker exec -u 0 ipaengine-free-arm64 sh -c \
-  'test -S /data/user/0/dev.wenli767.ipaengine.experimental/files/store.sock' \
-  >/dev/null 2>&1; then
-  echo "lazy_store_preexisting=true" >> "$OUTPUT"
-else
-  echo "lazy_store_preexisting=false" >> "$OUTPUT"
-  FWPREP_PATH="$(docker exec -u 0 ipaengine-free-arm64 sh -c \
-    'find /data/app -type f -name libfwprep.so -print 2>/dev/null | head -n 1' | tr -d '\r')"
-  APP_UID="$(docker exec -u 0 ipaengine-free-arm64 sh -c \
-    'stat -c %u /data/user/0/dev.wenli767.ipaengine.experimental/files' | tr -d '\r')"
-  if [ -z "$FWPREP_PATH" ] || ! echo "$APP_UID" | grep -Eq '^[0-9]+$'; then
-    echo "result=BLOCKED_MISSING_LAZY_STORE_EXECUTABLE_OR_UID" >> "$OUTPUT"
-    exit 1
-  fi
-  printf 'fwprep_binary=%s\napp_uid=%s\n' "$FWPREP_PATH" "$APP_UID" \
-    > "$RESULTS/lazy-store-producer.txt"
-  if ! docker exec -d -u "$APP_UID" ipaengine-free-arm64 /system/bin/sh -c \
-    "cd '$APP_HOME' && '$FWPREP_PATH' store -root '$APP_HOME/root' -source ipsw >> '$APP_HOME/store.log' 2>&1"; then
-    echo "result=BLOCKED_LAZY_STORE_LAUNCH" >> "$OUTPUT"
-    exit 1
-  fi
-  LAZY_READY=false
-  for probe in $(seq 1 35); do
-    if docker exec -u 0 ipaengine-free-arm64 sh -c \
-      'test -S /data/user/0/dev.wenli767.ipaengine.experimental/files/store.sock' \
-      > /dev/null 2>&1; then
-      LAZY_READY=true
-      break
-    fi
-    sleep 0.3
-  done
-  if [ "$LAZY_READY" != true ]; then
-    docker exec -u 0 ipaengine-free-arm64 sh -c \
-      'tail -n 100 /data/user/0/dev.wenli767.ipaengine.experimental/files/store.log 2>&1' \
-      > "$RESULTS/lazy-store-start-error.txt" 2>&1 || true
-    echo "result=BLOCKED_LAZY_STORE_SOCKET_START" >> "$OUTPUT"
-    exit 1
-  fi
-  echo "lazy_store_manual_producer_running=true" >> "$OUTPUT"
-fi
 
 # The iOS installer is finished when setup enables Continue.
 # The app must complete its own first-run flow before importing an IPA.
@@ -391,7 +362,15 @@ if ! ui_tap "$RESULTS/ios-ready.xml" '^Continue$'; then
 fi
 sleep 5
 ui_capture ios-home
+# A checkpoint is valid only after firmware installation reached Continue.
+docker exec -u 0 ipaengine-free-arm64 sh -c \
+  'test -f /data/user/0/ma7moud3ly.ipaengine/files/root/sbin/launchd && test -s /data/user/0/ma7moud3ly.ipaengine/files/ios.index.gz' || {
+  echo "result=BLOCKED_IOS_FILES_INCOMPLETE" >> "$OUTPUT"; exit 1;
+}
+touch "$STATE_MARKER"
 echo "ios_setup_completed=true" >> "$OUTPUT"
+
+fi
 
 # Public independent 3D offline game: verify the complete IPA before importing.
 GAME="Highway-Afterglow-WKWebView-latest-unsigned.ipa"
@@ -411,7 +390,7 @@ $ADB push "$RUNNER_TEMP/$GAME" "/sdcard/Download/$GAME" > "$RESULTS/game-push.tx
 
 # IPAEngine's import button uses ACTION_OPEN_DOCUMENT; obtain a content URI
 # through the Android system picker, not an ungranted file:// path.
-$ADB shell am start -n dev.wenli767.ipaengine.experimental/dev.idroid.panel.HomeActivity \
+$ADB shell am start -n ma7moud3ly.ipaengine/dev.idroid.panel.HomeActivity \
   > "$RESULTS/ipaengine-home.txt" 2>&1 || true
 sleep 5
 ui_capture before-import
@@ -421,6 +400,13 @@ if ui_tap "$RESULTS/before-import.xml" '^(ALLOW|Allow)$'; then
   sleep 2
   ui_capture before-import
 fi
+# An installed game is preserved across runs; never reimport it unnecessarily.
+INSTALLED=false
+GAME_UI="$RESULTS/before-import.xml"
+if ui_find "$RESULTS/before-import.xml" 'Highway|Afterglow' | grep -Eq '^[0-9]+ [0-9]+$'; then
+  INSTALLED=true
+  echo "game_install_skipped=already_present" >> "$OUTPUT"
+else
 if ! ui_tap "$RESULTS/before-import.xml" 'Import IPA'; then
   echo "result=BLOCKED_IMPORT_BUTTON_UNAVAILABLE" >> "$OUTPUT"
   exit 1
@@ -468,7 +454,6 @@ echo "game_import_selected=true" >> "$OUTPUT"
 # Do NOT equate the game's NAME in the installation progress dialog with
 # an installed-app entry. This exact false positive made the prior CI run
 # green while the installer was still blocked at 95%.
-INSTALLED=false
 BOOT_ERRORS=0
 for i in $(seq 1 36); do
   sleep 5
@@ -495,7 +480,7 @@ for i in $(seq 1 36); do
   # Check the actual producer/consumer boot path before another long timeout.
   if (( i % 6 == 0 )); then
     docker exec -u 0 ipaengine-free-arm64 sh -c \
-      'f=/data/user/0/dev.wenli767.ipaengine.experimental/files/ikernel.log; test -f "$f" && grep -E "Library not loaded: .*/SpringBoard.framework/SpringBoard|ipa-launch.*signal 4" "$f" | tail -n 6' \
+      'f=/data/user/0/ma7moud3ly.ipaengine/files/ikernel.log; test -f "$f" && grep -E "Library not loaded: .*/SpringBoard.framework/SpringBoard|ipa-launch.*signal 4" "$f" | tail -n 6' \
       > "$RESULTS/ios-guest-blocking-observations.txt" 2>&1 || true
     if [ -s "$RESULTS/ios-guest-blocking-observations.txt" ]; then
       BOOT_ERRORS=$((BOOT_ERRORS+1))
@@ -506,12 +491,14 @@ for i in $(seq 1 36); do
     fi
   fi
 done
+  GAME_UI="$RESULTS/game-install-progress.xml"
+fi
 $ADB logcat -d -t 4000 > "$RESULTS/game-install-logcat.txt" 2>&1 || true
 $ADB shell dumpsys activity activities > "$RESULTS/game-install-activity.txt" 2>&1 || true
 # The logs of the LAZY STORE are needed to establish whether SpringBoard's
 # missing framework is absent from the indexed root, or a failed fetch.
 docker exec -u 0 ipaengine-free-arm64 sh -c '
-  root=/data/user/0/dev.wenli767.ipaengine.experimental/files
+  root=/data/user/0/ma7moud3ly.ipaengine/files
   for name in ikernel.log fwprep.log fwprep-job.log store.log store-fetch.log store-names.log store.progress; do
     f="$root/$name"
     if test -e "$f"; then echo "===== $name ($(wc -c < "$f") bytes)"; tail -n 160 "$f"; else echo "MISSING $name"; fi
@@ -532,7 +519,9 @@ if [ "$INSTALLED" != true ]; then
   exit 1
 fi
 echo "game_in_installed_app_list=true" >> "$OUTPUT"
-if ! ui_tap "$RESULTS/game-install-progress.xml" 'Highway|Afterglow'; then
+ui_capture before-game-launch
+GAME_UI="$RESULTS/before-game-launch.xml"
+if ! ui_tap "$GAME_UI" 'Highway|Afterglow'; then
   echo "result=BLOCKED_GAME_LAUNCH_BUTTON" >> "$OUTPUT"
   exit 1
 fi
@@ -551,9 +540,9 @@ sleep 10
 ui_capture game-at-70s
 $ADB logcat -d -t 6000 > "$RESULTS/game-run-logcat.txt" 2>&1 || true
 $ADB shell dumpsys activity activities > "$RESULTS/game-activities.txt" 2>&1 || true
-$ADB shell dumpsys meminfo dev.wenli767.ipaengine.experimental \
+$ADB shell dumpsys meminfo ma7moud3ly.ipaengine \
   > "$RESULTS/game-android-memory.txt" 2>&1 || true
-$ADB shell dumpsys gfxinfo dev.wenli767.ipaengine.experimental \
+$ADB shell dumpsys gfxinfo ma7moud3ly.ipaengine \
   > "$RESULTS/game-android-frames.txt" 2>&1 || true
 $ADB shell top -b -n 1 -m 20 > "$RESULTS/game-processes.txt" 2>&1 || true
 sha256sum "$RESULTS"/game-at-*.png > "$RESULTS/game-frame-hashes.txt"
