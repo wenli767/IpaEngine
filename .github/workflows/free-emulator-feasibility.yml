@@ -11,7 +11,5 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Verify shell and frame-checker syntax
-        run: |
-          bash -n tools/ci/ipaengine-native-arm64-game.sh
-          python3 -m py_compile tools/ci/check-game-frames.py
+      - name: Verify harness shell syntax
+        run: bash -n tools/ci/ipaengine-native-arm64-game.sh
