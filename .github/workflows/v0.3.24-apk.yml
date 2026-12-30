@@ -5,7 +5,7 @@ name: v0.3.24 Signed Diagnostic Test APK
 
 on:
   push:
-    branches: [work/v0.3.24-implementation]
+    branches: [work/v0.3.24-evidence-closure-plan]
     paths:
       - '.github/workflows/v0.3.24-apk.yml'
       - 'overlay/**'
