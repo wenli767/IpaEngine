@@ -33,7 +33,7 @@ The historical [run 52807703316](https://github.com/wenli767/IpaEngine/actions/r
 
 ## UI navigation catalogue
 
-The [version-specific UI catalogue](https://github.com/wenli767/IpaEngine/blob/work/free-arm64-game-staging/docs/hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness first explores Home, read-only Settings choices, and the installed app's menu, then saves a per-run `ui-catalog.md` with the screenshot/XML paths and actual visible labels in the diagnostic artifact. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. No preferences or installed apps are modified during catalogue capture.
+The [version-specific UI catalogue](hosted-android-ui-catalog.md) is grounded in observed Android screenshots and accessibility hierarchy, not guesses from source code. The hosted harness first explores Home, read-only Settings choices, and the installed app's menu, then saves a per-run `ui-catalog.md` with the screenshot/XML paths and actual visible labels in the diagnostic artifact. Navigation uses UI hierarchy; unknown screens are saved for screenshot review instead of guessed taps. No preferences or installed apps are modified during catalogue capture.
 
 ## Running it
 
@@ -46,9 +46,9 @@ The companion **IPAEngine ARM64 game harness syntax verification** workflow chec
 
 ## Verified checkpoint and limitations (December 30, 2026)
 
-- [Run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) completed **successfully** on commit [`12163f7`](https://github.com/wenli767/IpaEngine/commit/12163f7c848a13274c7385658a7e2b5837c46ed8). The workflow reported success for restoration, Android test step, checkpoint save, and evidence upload.
-- The historical harness wrote `result=GAME_OPENED_AND_INPUT_EXERCISED_VISUAL_REVIEW_REQUIRED` after attempted inputs. The current harness instead explicitly reports `EVIDENCE_CAPTURED_REVIEW_REQUIRED`: game playability, 3D rendering, performance and S20 parity remain unverified until the screenshots and logs are reviewed.
-- Earlier staging iterations had bootstrap, sparse-restore, and guest app installation issues. The code deliberately blocks on incomplete restored iOS state and avoids confusing installer progress with a completed game install. See branch history and run artifacts for historical failures; do not treat them as current device results.
-- **Next testing action:** inspect the latest post-launch iOS guest diagnostics and screenshots; identify the specific app-launch blocker before making a targeted fix. Do not assume compatibility with the fork's separately signed APK.
+- [Run 52813864715](https://github.com/wenli767/IpaEngine/actions/runs/52813864715) succeeded on [`f63fec1`](https://github.com/wenli767/IpaEngine/commit/f63fec1cef6e9b7be150eaad867be48f977e5aac). The test restored existing Android/iOS data, explored the main settings and app menu without changing preferences, captured per-screen screenshot/XML and a `ui-catalog.md`, attempted the game, and saved the Android checkpoint and evidence artifact. See the [observed screen and settings catalogue](hosted-android-ui-catalog.md).
+- The +70 s Highway Afterglow screenshot still displays **Starting…**. `result=EVIDENCE_CAPTURED_REVIEW_REQUIRED` means inputs and logs were captured; it does **not** demonstrate rendered gameplay, audio, performance, or compatibility with the S20 GPU.
+- [Historical run 52807703316](https://github.com/wenli767/IpaEngine/actions/runs/52807703316) restored and saved state successfully but did not yet capture the post-launch guest log and UI catalogue now provided by the updated harness.
+- **Next action:** inspect the game's post-launch iOS guest logs and screenshots together to identify the blocked operation and fix the real cause. Do not infer game success from a green workflow or treat this baseline as the separately signed fork APK.
 
 For the fork's broader release/device-testing handoff, see [`PENDING.md`](../PENDING.md). Keep this guide limited to the hosted Android harness and its operational evidence.
