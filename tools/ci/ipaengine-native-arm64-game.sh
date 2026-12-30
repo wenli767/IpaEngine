@@ -143,54 +143,130 @@ if [ ! -s "$RESULTS/ipaengine-setup.xml" ]; then
   exit 1
 fi
 
-# Start iOS only via the visible IPAEngine setup button; no fake success or
-# bypass of missing CPU features, missing firmware assets, or blocked UI.
-coords="$(python3 - "$RESULTS/ipaengine-setup.xml" <<'PY'
-import pathlib,sys,re,xml.etree.ElementTree as ET
-p=pathlib.Path(sys.argv[1])
+# Identify the exact enabled, clickable Button -- not the preceding paragraph
+# that also contains the words "download" and "iOS".
+capture_setup() {
+  local label="$1"
+  timeout 30 $ADB shell uiautomator dump /sdcard/window.xml > "$RESULTS/$label-dump.txt" 2>&1 || true
+  $ADB pull /sdcard/window.xml "$RESULTS/$label.xml" > "$RESULTS/$label-pull.txt" 2>&1 || true
+  $ADB exec-out screencap -p > "$RESULTS/$label.png" 2> "$RESULTS/$label-screen.txt" || true
+}
+find_button() {
+  python3 - "$1" "$2" <<'PY'
+import pathlib,re,sys,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1]);pattern=sys.argv[2]
 if p.exists():
-    root=ET.parse(p).getroot()
-    for n in root.iter('node'):
-        text=(n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()
-        if 'download' in text and 'ios' in text and n.attrib.get('enabled')=='true':
-            nums=re.findall(r'\d+',n.attrib.get('bounds',''))
-            if len(nums)==4:
-                x1,y1,x2,y2=map(int,nums)
-                print((x1+x2)//2,(y1+y2)//2)
-                break
+    try:
+        root=ET.parse(p).getroot()
+        for n in root.iter('node'):
+            label=n.get('text','').strip()
+            if (n.get('class')=='android.widget.Button'
+                    and n.get('clickable')=='true' and n.get('enabled')=='true'
+                    and re.search(pattern,label,re.I)):
+                box=re.findall(r'\d+',n.get('bounds',''))
+                if len(box)==4:
+                    x1,y1,x2,y2=map(int,box)
+                    if x2>x1 and y2>y1:
+                        print((x1+x2)//2,(y1+y2)//2)
+                        break
+    except ET.ParseError:
+        pass
 PY
-)"
+}
+ios_setup_status() {
+  python3 - "$1" <<'PY'
+import pathlib,sys,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1])
+try: nodes=list(ET.parse(p).getroot().iter('node'))
+except (ET.ParseError,FileNotFoundError):
+    print('UNREADABLE');sys.exit()
+labels=[n.get('text','').strip() for n in nodes if n.get('text','').strip()]
+if any(n.get('class')=='android.widget.Button' and n.get('text')=='Continue' and n.get('enabled')=='true' for n in nodes):
+    print('IOS_READY')
+elif 'Installing iOS' in labels:
+    print('IOS_INSTALLING')
+elif any('The download stopped' in x or 'download failed' in x.lower() for x in labels):
+    print('IOS_FAILED')
+elif any(n.get('class')=='android.widget.Button' and n.get('text')=='Download' for n in nodes):
+    print('METERED_CONFIRMATION')
+elif any(x.startswith('Download iOS (') for x in labels):
+    print('DOWNLOAD_NOT_STARTED')
+else:
+    print('UNKNOWN')
+PY
+}
+coords="$(find_button "$RESULTS/ipaengine-setup.xml" '^(Download iOS \(|Continue the download$)')"
 if [ -z "$coords" ]; then
-  echo "result=BLOCKED_IPAENGINE_IOS_SETUP_UI" >> "$OUTPUT"
+  echo "result=BLOCKED_NO_ENABLED_IOS_DOWNLOAD_BUTTON" >> "$OUTPUT"
   exit 1
 fi
-$ADB shell input tap $coords
-echo "ios_download_tapped=true" >> "$OUTPUT"
-# Observe setup rather than assert iOS installation or game launch without proof.
-for i in $(seq 1 150); do
-  sleep 8
-  $ADB shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-  $ADB pull /sdcard/window.xml "$RESULTS/ios-progress.xml" >/dev/null 2>&1 || true
-  if [ -s "$RESULTS/ios-progress.xml" ] &&
-     python3 - "$RESULTS/ios-progress.xml" <<'PY'
-import sys,xml.etree.ElementTree as ET
-root=ET.parse(sys.argv[1]).getroot()
-checks=[n.attrib for n in root.iter('node')]
-ok=any(n.get('text')=='Continue' and n.get('enabled')=='true' for n in checks)
-sys.exit(0 if ok else 1)
-PY
-  then
-    echo "ios_installed=ui-reported" >> "$OUTPUT"
-    break
+echo "ios_download_button_coords=$coords" >> "$OUTPUT"
+$ADB logcat -c || true
+$ADB shell input touchscreen tap $coords > "$RESULTS/tap-command.txt" 2>&1
+sleep 3
+capture_setup ios-after-tap
+state="$(ios_setup_status "$RESULTS/ios-after-tap.xml")"
+echo "ios_after_tap=$state" >> "$OUTPUT"
+if [ "$state" = METERED_CONFIRMATION ]; then
+  # IPAEngine intentionally asks once more when the connection is metered.
+  confirm="$(find_button "$RESULTS/ios-after-tap.xml" '^Download$')"
+  if [ -z "$confirm" ]; then
+    echo "result=BLOCKED_METERED_CONFIRMATION_BUTTON" >> "$OUTPUT"
+    exit 1
   fi
-done
-$ADB logcat -d -t 4000 > "$RESULTS/logcat.txt" 2>&1 || true
-$ADB shell screencap -p /sdcard/ios-result.png >/dev/null 2>&1 || true
-$ADB pull /sdcard/ios-result.png "$RESULTS/ios-result.png" >/dev/null 2>&1 || true
-if ! grep -q 'ios_installed=ui-reported' "$OUTPUT"; then
-  echo "result=BLOCKED_IOS_INSTALL_NOT_CONFIRMED" >> "$OUTPUT"
+  $ADB shell input touchscreen tap $confirm
+  echo "ios_metered_confirmed=true" >> "$OUTPUT"
+  sleep 3
+  capture_setup ios-after-confirm
+  state="$(ios_setup_status "$RESULTS/ios-after-confirm.xml")"
+  echo "ios_after_confirm=$state" >> "$OUTPUT"
+fi
+$ADB logcat -d -v threadtime -t 1600 > "$RESULTS/ios-initial-logcat.txt" 2>&1 || true
+$ADB shell dumpsys activity services dev.wenli767.ipaengine.experimental > "$RESULTS/ios-initial-services.txt" 2>&1 || true
+node tools/ci/live-checkpoint.cjs ios-after-tap "$RESULTS/ios-after-tap.png" "$RESULTS/ios-after-tap.xml" \
+  > "$RESULTS/live-upload-log.txt" 2>&1 || true
+if [ "$state" = DOWNLOAD_NOT_STARTED ] || [ "$state" = UNREADABLE ] || [ "$state" = UNKNOWN ] || [ "$state" = IOS_FAILED ]; then
+  echo "result=BLOCKED_IOS_INSTALL_STATE_$state" >> "$OUTPUT"
   exit 1
 fi
+echo "ios_install_begin_state=$state" >> "$OUTPUT"
+mkdir -p "$RESULTS/checkpoints"
+
+# Re-check every eight seconds; collect a screenshot every ~30 seconds.
+# Publish at most seven additional in-run artifacts (the GitHub Actions
+# limit is ten per job). Keep all remaining images in the final artifact.
+if [ "$state" != IOS_READY ]; then
+  for i in $(seq 1 150); do
+    sleep 8
+    capture_setup ios-current
+    state="$(ios_setup_status "$RESULTS/ios-current.xml")"
+    if (( i % 4 == 0 || i % 15 == 0 )); then
+      cp "$RESULTS/ios-current.png" "$RESULTS/checkpoints/ios-$(printf '%03d' "$i").png" || true
+      cp "$RESULTS/ios-current.xml" "$RESULTS/checkpoints/ios-$(printf '%03d' "$i").xml" || true
+      echo "ios_checkpoint=$i state=$state" >> "$OUTPUT"
+    fi
+    if (( i % 15 == 0 && i <= 105 )); then
+      node tools/ci/live-checkpoint.cjs "ios-$(printf '%03d' "$i")" \
+        "$RESULTS/ios-current.png" "$RESULTS/ios-current.xml" >> "$RESULTS/live-upload-log.txt" 2>&1 || true
+    fi
+    if [ "$state" = IOS_READY ] || [ "$state" = IOS_FAILED ] || [ "$state" = DOWNLOAD_NOT_STARTED ]; then
+      echo "ios_exit_state=$state checkpoint=$i" >> "$OUTPUT"
+      break
+    fi
+  done
+fi
+capture_setup ios-result
+$ADB logcat -d -v threadtime -t 6000 > "$RESULTS/ios-final-logcat.txt" 2>&1 || true
+# Redroid's isolated test Android has no user data. Inspect the actual native
+# installer log without modifying the APK or guest filesystem.
+docker exec ipaengine-free-arm64 sh -c \
+  'tail -n 400 /data/user/0/dev.wenli767.ipaengine.experimental/files/fwprep.log' \
+  > "$RESULTS/fwprep-tail.txt" 2> "$RESULTS/fwprep-log-error.txt" || true
+if [ "$state" != IOS_READY ]; then
+  echo "result=BLOCKED_IOS_INSTALL_STATE_$state" >> "$OUTPUT"
+  exit 1
+fi
+echo "ios_installed=setup-continue-enabled" >> "$OUTPUT"
 
 # The iOS installer is finished when setup enables Continue.
 # The app must complete its own first-run flow before importing an IPA.
