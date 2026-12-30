@@ -46,7 +46,7 @@ jobs:
           test -f overlay/app/src/dev/idroid/panel/PerformanceCapture.java
           grep -Fq 'IPA_JIT_PAUTH' overlay/app/src/dev/idroid/panel/Kernel.java
           grep -Fq 'IDROID_DISPLAY_DIRECT=1' overlay/app/src/dev/idroid/panel/Gpu.java
-          grep -Fq 'guest null instruction target' overlay/kernel/signals.cpp
+          grep -Fq 'crash_report(sig, si, uc, "null instruction target")' overlay/kernel/signals.cpp
           ! grep -Fq 'IPA_IOSURFACE_POLL' overlay/app/src/dev/idroid/panel/Gpu.java
           ! grep -Fq 'build-gpu-host.sh' tools/overlay/build.sh
           for file in gpu/host/gpu-host.cpp kernel/gpu.cpp kernel/gpu.h kernel/gpu_link.h kernel/iosurface.cpp kernel/iosurface.h; do
