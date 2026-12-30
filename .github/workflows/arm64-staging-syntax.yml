@@ -1,13 +1,129 @@
-# PAUSED: full ephemeral test environments were repeatedly rebuilt at significant
-# GitHub compute cost. Keep this test DISABLED until a persistent Android+iOS
-# environment has been demonstrated and APK-only in-place upgrades are verified.
-# Historical workflow preserved in git history. No runner should launch here.
-name: IPAEngine ARM64 full-install test (paused)
+# Android /data is preserved between disposable ARM64 Actions runners.
+# One explicitly authorized initialization only; never reinstall on cache misses.
+name: IPAEngine ARM64 preserved v0.3 test
 on:
+  push:
+    branches: [work/free-arm64-game-staging]
+    paths:
+      - .github/workflows/arm64-staging-syntax.yml
+      - tools/ci/ipaengine-native-arm64-game.sh
   workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "Initialize Android/iOS only if no cached state exists"
+        type: boolean
+        required: false
+        default: false
+      update_apk_url:
+        description: "Optional later APK URL (must match installed package/signature)"
+        type: string
+        required: false
+      update_sha256:
+        description: "Required SHA-256 when updating the APK"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipaengine-arm64-v03-preserved
+  cancel-in-progress: false
+
 jobs:
-  paused:
-    if: false
-    runs-on: ubuntu-latest
+  android-test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      ALLOW_BOOTSTRAP: ${{ (github.event_name == 'workflow_dispatch' && inputs.bootstrap) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[bootstrap-v03]')) }}
+      UPDATE_APK_URL: ${{ inputs.update_apk_url || '' }}
+      UPDATE_SHA256: ${{ inputs.update_sha256 || '' }}
     steps:
-      - run: echo 'This ephemeral test is intentionally disabled.'
+      - uses: actions/checkout@v4
+
+      - name: Validate test harness without running Android
+        run: bash -n tools/ci/ipaengine-native-arm64-game.sh
+
+      - name: Restore latest prior Android/iOS checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ipaengine-redroid-state.tar.zst
+          key: ipaengine-arm64-v03-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ipaengine-arm64-v03-
+
+      - name: Restore Android data, or require explicit first-run authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/ipaengine-redroid-state.tar.zst"
+          DATA="$RUNNER_TEMP/redroid-data"
+          if [ -s "$ARCHIVE" ]; then
+            sudo tar --numeric-owner -I zstd -xpf "$ARCHIVE" -C "$RUNNER_TEMP"
+            test -f "$DATA/.ipaengine-v03-ios-ready" || {
+              echo "::error::Cached state has no verified iOS-ready marker"; exit 1;
+            }
+            echo "Restored the prior Android installation. The iOS download will be skipped."
+          elif [ "$ALLOW_BOOTSTRAP" = true ]; then
+            mkdir -p "$DATA"
+            echo "First initialization explicitly authorized; the Android state will be saved."
+          else
+            echo "::error::No cached Android/iOS state. Refusing to reinstall."
+            exit 1
+          fi
+
+      - name: Retrieve optional update APK and validate its SHA-256
+        if: ${{ inputs.update_apk_url != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$UPDATE_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "::error::A full SHA-256 is required for an APK update"; exit 1;
+          }
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 \
+            -o "$RUNNER_TEMP/update.apk" "$UPDATE_APK_URL"
+          echo "$UPDATE_SHA256  $RUNNER_TEMP/update.apk" | sha256sum -c -
+          echo "UPDATE_APK_PATH=$RUNNER_TEMP/update.apk" >> "$GITHUB_ENV"
+
+      - name: Boot restored native ARM64 Android, test IPAEngine v0.3 and Highway Afterglow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/ipaengine-native-arm64-game.sh
+
+      - name: Stop Android and checkpoint installed iOS state even if game fails
+        id: checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATA="$RUNNER_TEMP/redroid-data"
+          ARCHIVE="$RUNNER_TEMP/ipaengine-redroid-state.tar.zst"
+          if [ ! -f "$DATA/.ipaengine-v03-ios-ready" ]; then
+            echo "Checkpoint skipped: iOS installation was never verified."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            docker stop -t 20 ipaengine-free-arm64 >/dev/null 2>&1 || true
+            exit 0
+          fi
+          docker exec ipaengine-free-arm64 sync >/dev/null 2>&1 || true
+          docker stop -t 30 ipaengine-free-arm64 >/dev/null 2>&1 || true
+          sudo tar --numeric-owner -I 'zstd -T0 -6' -cpf "$ARCHIVE" -C "$RUNNER_TEMP" redroid-data
+          sudo chmod 0644 "$ARCHIVE"
+          test -s "$ARCHIVE"
+          ls -lh "$ARCHIVE"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save new Android/iOS checkpoint for subsequent tests
+        if: always() && steps.checkpoint.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ipaengine-redroid-state.tar.zst
+          key: ipaengine-arm64-v03-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload bounded screenshots and diagnostic evidence, not Android data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipaengine-v03-highway-test-evidence
+          path: native-arm64-results/
+          retention-days: 7
+          if-no-files-found: warn
