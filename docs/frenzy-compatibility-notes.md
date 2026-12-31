@@ -70,7 +70,7 @@ The [official v0.3.0 release notes](https://github.com/Ma7moud3ly/IpaEngine/blob
 
 ## S20 standard keyboard
 
-**2026-12-30 · Open.** After restoring the original `kbd` job over ADB, the owner reports that the keyboard stays visible but does not respond to taps. Typing still fails. Registration was reported before reopening the app. No post-boot evidence yet establishes that the job survived, ran or answered. Both captures below predate the change.
+**2026-12-30 · Working after iOS download (owner-reported).** With the original `com.apple.TextInput.kbd` job registered through ADB, the Standard keyboard initially stayed visible without accepting taps while iOS files were still downloading. Once those downloads finished, the owner reports the keyboard worked perfectly. Both earlier captures below predate the registration; neither includes the working session. This establishes usable typing in that configuration, **not** a controlled attribution between the restored job and download completion, nor persistence across an iOS restart.
 
 ### What previously worked
 
@@ -97,7 +97,9 @@ The same address in both captures mapped on-device to `libcorecrypto.dylib + 0x2
 
 [S8 setup and recovery](s8-wireless-adb.md) covers pairing, stale connections, package access, capture settings and the exact Termux helper.
 
-**Next check on the existing boot.** With the field still open, check the active table and the app's running processes from the S8. These commands are read-only.
+**Follow-up:** An isolated [v0.3.17.1 source branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) retains `kbd` on demand through the normal app-mode job pruning and re-prunes existing roots. After a signed build is verified, test an in-place update, let iOS finish downloading and confirm Standard keyboard typing **without** the ADB helper, then retest after a normal iOS restart. This source change is not yet device-verified.
+
+**Earlier-build diagnostics only (versionCode 103242).** If repeating the old ADB experiment, these commands read its registration and process state:
 
 ```sh
 python ~/ipa-kbd-s20.py status
@@ -108,7 +110,7 @@ done | grep -xE 'AppProduction|InputUI|kbd'
 EOF
 ```
 
-A missing registration points to cache regeneration. If registered, check for `kbd` alongside the two control processes. A snapshot cannot distinguish a failed launch from an earlier exit or demonstrate that requests were answered. If neither control appears, the process check is inconclusive.
+A missing registration points to cache regeneration. A snapshot cannot distinguish a failed launch from an earlier exit or demonstrate answered requests. The S8 helper is tied to versionCode `103242`; **do not use `enable` or `undo` on a newer APK**. If a new test build fails, inspect its built-in records instead of reapplying the old helper.
 
 **Rollback.** The local S8 helper's `python ~/ipa-kbd-s20.py undo` stops this standalone app and restores the checked backup `files/kbd-103242.bak` only if the current table still matches the one-job experiment. Save work first. If the table has changed, do not force a restore. Keep the private archives and credentials off GitHub.
 
@@ -133,7 +135,7 @@ printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env
 
 ## Open questions / next checks
 
-1. **Frenzy under IpaEngine.** Continue with the [S20 standard keyboard check](#s20-standard-keyboard). The earlier Continue blocker and later Tiny You rendering, reload and performance issues are separate investigations.
+1. **Frenzy under IpaEngine.** Standard keyboard typing now works in the owner's ADB-registered, post-download session. The remaining keyboard check is automatic `kbd` retention without ADB, including after an iOS restart. The earlier Continue blocker and Tiny You rendering, reload and performance issues remain separate investigations.
 2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
 3. **Evidence for upstream:** The original Continue failure is reported fixed upstream in v0.3.0. Report only a **reproduced residual issue**, with the exact build and redacted evidence, rather than opening another issue for the already addressed blocker.
 4. **Source synchronization:** The recorded merge of upstream **v0.2.0** into this fork is historical; the v0.3.0 fix above was verified in **upstream source**, not by this document's S20 runtime tests or by assuming the fork's current branch contains it.
