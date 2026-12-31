@@ -74,3 +74,17 @@ The existing `interaction.profile` in standalone source `2930386` requests the f
 **ADB readback:** `lazy_store.xml` contains `preload=true`; `store.progress` returned `0 0 425984 0 1` (ended, 416 KiB fetched across that store session; not proof of profile success). Cumulative `store.log` shows interaction requests with 58 then 36 missing ranges. The latter logged 4 batches, 14.2 MB downloaded, 23.9 MB of files in 10 s, **0 failed**. The first request has no matching completion summary in the supplied excerpt. The success confirms the last logged prefetch completed without reported batch failures; it does not establish that every future-needed page is present or that playback improved quantitatively.
 
 **Owner direction:** Stop the fetch investigation after the successful preload and limited subjective improvement. Do not ask for more fetch checks. Continue with the separate audio/producer scheduling issues in `PENDING.md`. This is a prioritization decision, not proof that no demand fetch can ever cause a stall.
+
+## Standalone v0.3.17 settings inventory (2026-12-31)
+
+Inspected the owner's saved `IPAEngine-0.3.17-Standalone.apk`, SHA-256 `380b872ceb8d7bc9457563cefd01917913f235011988dc9dd5ccd7a7ca87c274`. Manifest matches package `dev.wenli767.ipaengine.standalone019`, versionName 0.3.17, versionCode 103242, and resources identify iDroid 0.11.0. The compiled `IpaSettingsActivity.render` references the following labels; the matching [source](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) establishes behavior and visibility.
+
+| Section | Visible controls in order |
+|---|---|
+| General | Theme (Follow system / Light / Dark), Language |
+| iOS | Graphics (Sharp 3× / Fast 2×), Performance overlay, Logging, Performance logging (only when Logging is on), Experimental GPU block release, JIT PAuth optimization (experimental), Fast number conversion (experimental), Preload iOS files, Battery optimization, Stop iOS, Share logs (only when Logging is on) |
+| About | Version / Check for updates, Based on iDroid 0.11.0, Licenses |
+
+**Absent from this screen:** Hardware settings, System audio effects, refresh-rate selector, and other upstream iDroid settings. The APK also packages a separate non-exported upstream `SettingsActivity` for internal links. Its settings cannot be assumed to be exposed in the normal IPAEngine screen. `AudioLink.systemAudioEffects()` instead reads the internal `shared_prefs/panel.xml` boolean `audio-effects`; an ADB-only test can change this key without a build. The earlier suggestion to open Hardware settings was incorrect for this standalone screen.
+
+Inventory verifies the matching APK, not a live S20 UI dump. Current selections other than observed preload are unverified.
