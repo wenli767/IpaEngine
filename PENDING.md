@@ -1,8 +1,10 @@
 # IPAEngine fork — current handoff
 
-## S20 standard keyboard · 2026-12-30
+## S20 standard keyboard · 2026-12-30 — deferred
 
-[Standalone v0.3.17 at 2930386](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) over standalone v0.3.19. On the Galaxy S20, the owner reports the keyboard now stays open after the ADB `kbd` registration but still ignores taps. Both traces predate that change. **Next** — [Check registration and the live process on this boot](docs/frenzy-compatibility-notes.md#s20-standard-keyboard) before restarting or changing anything else. [S8 Termux setup and helper](docs/s8-wireless-adb.md) · [Evidence and rollback](docs/frenzy-compatibility-notes.md#s20-standard-keyboard).
+[Standalone v0.3.17 at 2930386](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) over standalone v0.3.19: on Galaxy S20, the owner reports the Standard keyboard works perfectly with the original `com.apple.TextInput.kbd` job restored via ADB **after iOS file downloads finish**. It initially remained visible but ignored taps during downloads. The earlier traces predate the successful session; neither the causal role of download completion nor persistence across restart is established. [Full observations, S8 helper and rollback](docs/frenzy-compatibility-notes.md#s20-standard-keyboard).
+
+An isolated [v0.3.17.1 automatic `kbd` retention branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) exists; behavior on S20 is unverified. Work is **deferred by owner**; do not start further implementation or device testing without a new request. On resumption, verify automatic on-demand registration on a compatible signed in-place update, after download completion and again after restart. A proposed comment for [upstream keyboard issue #10](https://github.com/Ma7moud3ly/IpaEngine/issues/10) could not be posted through the current GitHub integration (403); no upstream comment was made.
 
 ## v0.3.30 recovery baseline · 2026-12-30
 
