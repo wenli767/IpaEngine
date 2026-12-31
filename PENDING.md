@@ -1,3 +1,11 @@
+# IPAEngine 0.3.17 for standalone 0.3.19
+
+[Verified build source](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) · [Signed APK in Actions ZIP](https://github.com/wenli767/IpaEngine/actions/runs/52889230880/artifacts/18297944763). Target `dev.wenli767.ipaengine.standalone019`, versionCode 103242, same certificate as standalone 103241. All 68 native and asset entries match original v0.3.17. Number pad and speech services options verified in DEX. Testing package only. APK SHA-256 `380b872ceb8d7bc9457563cefd01917913f235011988dc9dd5ccd7a7ca87c274`.
+
+Next check on Galaxy S20 is in-place installation over standalone 0.3.19, retained app data and keyboard behavior via Frenzy’s three-dot menu. These remain unverified. Both builds pin iDroid v0.11 and target iOS 27.2.1. No change to Lab or experimental packages.
+
+## Original build notes
+
 # IPAEngine performance handoff
 
 ## v0.3.17 corrective root-cause diagnostic plan · December 28, 2026
