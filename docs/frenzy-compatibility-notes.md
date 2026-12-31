@@ -97,7 +97,7 @@ The same address in both captures mapped on-device to `libcorecrypto.dylib + 0x2
 
 [S8 setup and recovery](s8-wireless-adb.md) covers pairing, stale connections, package access, capture settings and the exact Termux helper.
 
-**Follow-up:** An isolated [v0.3.17.1 source branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) retains `kbd` on demand through the normal app-mode job pruning and re-prunes existing roots. After a signed build is verified, test an in-place update, let iOS finish downloading and confirm Standard keyboard typing **without** the ADB helper, then retest after a normal iOS restart. This source change is not yet device-verified.
+**Deferred follow-up (owner request):** An isolated [v0.3.17.1 source branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) retains `kbd` on demand through the normal app-mode job pruning and re-prunes existing roots, but is not device-verified. Do not resume implementation or testing until requested. On resumption, verify signing and in-place update compatibility, let iOS finish downloading, confirm Standard keyboard typing **without** the ADB helper, then retest after a normal iOS restart. [Upstream keyboard issue #10](https://github.com/Ma7moud3ly/IpaEngine/issues/10) is a potentially related but unverified comparison; an attempted informational comment was rejected by GitHub (403), so nothing was posted upstream.
 
 **Earlier-build diagnostics only (versionCode 103242).** If repeating the old ADB experiment, these commands read its registration and process state:
 
