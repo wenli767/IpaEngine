@@ -1,6 +1,6 @@
 # Frenzy compatibility investigation (IpaEngine and iDroid)
 
-**Recorded:** 2026-12-24; **upstream resolution checked:** 2026-12-29. **Status:** Official IpaEngine v0.3.0 reports the Frenzy **Continue** blocker fixed by restoring media-file support. Full Frenzy sign-in/end-to-end function on the S20 remains unverified here.
+**Updated 2026-12-30.** The upstream v0.3.0 media fix addressed Continue. Standard keyboard sign-in succeeded once on v0.3.1. [S20 keyboard input remains blocked on standalone v0.3.17](#s20-standard-keyboard).
 
 This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
 
@@ -10,7 +10,7 @@ This is a troubleshooting record from hands-on tests, not a claim that the liste
 - **Bundle ID:** `com.fireapps.marquis.YapExperience`.
 - **Observed guest application process:** `AppProduction`.
 - **IpaEngine host:** Samsung Galaxy S20, Snapdragon 865, Android 13.
-- **IpaEngine builds tested:** **v0.1.0** and the official upstream **v0.2.0** release.
+- **Early IpaEngine builds tested:** **v0.1.0** and the official upstream **v0.2.0** release.
 - **Comparison:** Full **iDroid** was subsequently run on Android with the same app. The exact device and installed iDroid build were not independently reconfirmed for that test.
 
 **Repository state:** This fork originally pointed to commit `858da02a13c46376c589b3934aad77fd77b29bd2`, which predated upstream v0.2.0. On 2026-12-24, the official **v0.2.0 source** was merged into the fork, preserving this troubleshooting document. That brings in the upstream `F_PREALLOCATE` implementation; it does **not** mean Frenzy now works end-to-end.
@@ -68,6 +68,50 @@ The [official v0.3.0 release notes](https://github.com/Ma7moud3ly/IpaEngine/blob
 
 **Investigation lesson:** The v0.2.1 experimental-service shortlist (notifications, PluginKit, network helper, system events, accounts) [missed `mediaparserd`](v0.2.1-implementation-plan.md). The earlier Core ML, IOSurface, notifications and DNS warnings were plausible leads but did not establish the blocking dependency. For future compatibility/performance investigations, identify the **specific operation unable to progress**, trace its producer/consumer or daemon dependency chain, and compare actual enabled services/source with a working reference before proposing or testing fixes. Do not treat visible log errors alone as causal proof. This media-service finding does **not** explain later game lag, audio glitches or slow loading.
 
+## S20 standard keyboard
+
+**2026-12-30 · Open.** After restoring the original `kbd` job over ADB, the owner reports that the keyboard stays visible but does not respond to taps. Typing still fails. Registration was reported before reopening the app. No post-boot evidence yet establishes that the job survived, ran or answered. Both captures below predate the change.
+
+### What previously worked
+
+- **December 27, official v0.3.0.** Frenzy reached phone entry. The keyboard disappeared and Back went unanswered. The retained app trace included 78,413 failed lookups across 12 microphone image variants. A gap in the export obscured the onset.
+- **[v0.3.1 test 76325f5](https://github.com/wenli767/IpaEngine/commit/76325f5bcc33c6de41baa171779e80742b80619b).** The owner used Standard without the number pad or speech mode, entered the number and code, then found Frenzy signed in after restarting past a stall on the final digit. The [post-login export](https://github.com/wenli767/IpaEngine/blob/00c2ab8cf1a2d8516dead33f611ed211a9972a00/docs/frenzy-compatibility-notes.md) covers the restart only. No change to Standard that explains the success was isolated. That build also omitted `kbd`.
+- **December 30.** v0.3.18 removed optional keyboard controls and tracing. Installing [standalone v0.3.17](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) over [standalone v0.3.19](https://github.com/wenli767/IpaEngine/commit/e2beea1dd6ace7bb8e263288471114a6951cf2c1) restored them, but the keyboard still disappeared. The packaging change retained the [original v0.3.17 runtime](https://github.com/wenli767/IpaEngine/commit/a760a8b955e06f4373bdc2de2b82f065d63c705e). This install is separate from the v0.3.30 graphics recovery build.
+
+### Evidence before restoring kbd
+
+Galaxy S20 SM-G981U1, Snapdragon 865, Android 13. Standalone `dev.wenli767.ipaengine.standalone019`, versionCode `103242`, iDroid v0.11.0 (`4dd8a9a`), iOS 27.2.1 (24B156), app mode. Standard keyboard, keyboard tracing and performance logging on, iOS preload off. The APK SHA-256 is `380b872ceb8d7bc9457563cefd01917913f235011988dc9dd5ccd7a7ca87c274`.
+
+| Private capture (local time) | Observed |
+| --- | --- |
+| 21:11, built-in keyboard trace | Frenzy received focus. Editing began, then iOS announced the keyboard would show. No completed show, hide, end-editing or InputUI exit was recorded. Back timed out. The app's main thread used 20.69 CPU seconds over 20.91 elapsed seconds. |
+| 21:30, same settings with one-boot `--log time` via wireless ADB | Same sequence and Back timeout. InputUI requested `com.apple.TextInput` before editing. Frenzy requested `com.apple.inputservice.keyboardui` 55 ms after editing began and `com.apple.TextInput.preferences` at 562 ms. No `kbd` launch appeared. Main-thread usage reached about 99% of one core. |
+
+Both runs reached at least 4,096 probes for **one** image path, `CoreGlyphsPriority.bundle/mic@3x~iphone.png`. Probing began before the next tap. The first Frenzy probe in the second run preceded its TextInput preferences lookup by about 35 ms. The [counter](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/kernel/timeline.cpp) logs thresholds, not file errors or microphone access. The service trace records first lookups per process and name, without their results. Neither capture establishes what initiated the loop.
+
+The same address in both captures mapped on-device to `libcorecrypto.dylib + 0x2c5c`. It was a return instruction in [sampled compatibility traps](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/kernel/ipa_perf_guest.h). These samples cannot attribute total CPU time to that library. The firmware index lists a compiled asset catalog in that bundle. A missing loose PNG alone does not establish a missing icon. The [iDroid dictation retry fix](https://github.com/tiann/iDroid/commit/829e691c1a92fd319b300cb43fe4964cc09d5aa6) concerned Spotlight. No direct speech-service lookup from Frenzy was observed. [Upstream issue 10](https://github.com/Ma7moud3ly/IpaEngine/issues/10) describes similar Instagram symptoms without identifying a shared cause.
+
+### On-device change and recovery
+
+[Stock iDroid measurements](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/tools/measure/baseline-app.txt) show both InputUI and `kbd`. IPAEngine's [job list](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/tools/fwprep/board.go) keeps InputUI while [app-mode pruning](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/tools/fwprep/launchd.go) removes `com.apple.TextInput.kbd`. The S8 Termux helper used wireless ADB and `run-as` to check the original job's executable and both TextInput service names, back up the active cache, then add only that job on demand. It removed the job's startup triggers and verified the replacement by reading it back. The firmware's `launchd.plist.orig` was left intact. No APK, number pad or speech service change was involved.
+
+[S8 setup and recovery](s8-wireless-adb.md) covers pairing, stale connections, package access, capture settings and the exact Termux helper.
+
+**Next check on the existing boot.** With the field still open, check the active table and the app's running processes from the S8. These commands are read-only.
+
+```sh
+python ~/ipa-kbd-s20.py status
+adb shell -T run-as dev.wenli767.ipaengine.standalone019 sh <<'EOF'
+for p in $(ps -u "$(id -u)" -o PID=); do
+  cat "/proc/$p/comm" 2>/dev/null
+done | grep -xE 'AppProduction|InputUI|kbd'
+EOF
+```
+
+A missing registration points to cache regeneration. If registered, check for `kbd` alongside the two control processes. A snapshot cannot distinguish a failed launch from an earlier exit or demonstrate that requests were answered. If neither control appears, the process check is inconclusive.
+
+**Rollback.** The local S8 helper's `python ~/ipa-kbd-s20.py undo` stops this standalone app and restores the checked backup `files/kbd-103242.bak` only if the current table still matches the one-job experiment. Save work first. If the table has changed, do not force a restore. Keep the private archives and credentials off GitHub.
+
 ## Obtaining detailed logs
 
 Ordinary **Share Logs** was insufficient for troubleshooting some early app startup events. During the investigation:
@@ -89,7 +133,7 @@ printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env
 
 ## Open questions / next checks
 
-1. **Frenzy under IpaEngine:** The upstream v0.3.0 media parser fix explains the v0.2.0 Continue blocker. If further compatibility verification is needed, record the exact installed build, S20 behavior beyond Continue and any sign-in failure separately; do not re-open the original daemon hypotheses without new contrary evidence.
+1. **Frenzy under IpaEngine.** Continue with the [S20 standard keyboard check](#s20-standard-keyboard). The earlier Continue blocker and later Tiny You rendering, reload and performance issues are separate investigations.
 2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
 3. **Evidence for upstream:** The original Continue failure is reported fixed upstream in v0.3.0. Report only a **reproduced residual issue**, with the exact build and redacted evidence, rather than opening another issue for the already addressed blocker.
 4. **Source synchronization:** The recorded merge of upstream **v0.2.0** into this fork is historical; the v0.3.0 fix above was verified in **upstream source**, not by this document's S20 runtime tests or by assuming the fork's current branch contains it.

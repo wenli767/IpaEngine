@@ -1,5 +1,9 @@
 # IPAEngine fork — current handoff
 
+## S20 standard keyboard · 2026-12-30
+
+[Standalone v0.3.17 at 2930386](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) over standalone v0.3.19. On the Galaxy S20, the owner reports the keyboard now stays open after the ADB `kbd` registration but still ignores taps. Both traces predate that change. **Next** — [Check registration and the live process on this boot](docs/frenzy-compatibility-notes.md#s20-standard-keyboard) before restarting or changing anything else. [S8 Termux setup and helper](docs/s8-wireless-adb.md) · [Evidence and rollback](docs/frenzy-compatibility-notes.md#s20-standard-keyboard).
+
 ## v0.3.30 recovery baseline · 2026-12-30
 
 **[Signed testing APK](https://github.com/wenli767/IpaEngine/releases/download/ipaengine-v0.3.30-recovery-test.1/IpaEngine-v0.3.30.apk) · [verified source](https://github.com/wenli767/IpaEngine/commit/adb9b3ae1d758096f650b42b2a04191fbf9e2a41) · [build and release](https://github.com/wenli767/IpaEngine/actions/runs/52877663130) · [ADB guide](https://github.com/wenli767/IpaEngine/blob/work/v0.3.30-graphics-recovery/tools/performance/S20.md)**
