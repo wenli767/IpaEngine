@@ -1,7 +1,7 @@
-name: IPAEngine v0.3.17 for standalone v0.3.19
+name: IPAEngine v0.3.17.1 Standard keyboard recovery
 on:
   push:
-    branches: [work/v0.3.17-over-standalone019]
+    branches: [work/v0.3.17-kbd-auto]
     paths: ['.github/workflows/build.yml']
 
 permissions:
@@ -11,8 +11,8 @@ env:
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
   APP_ID: dev.wenli767.ipaengine.standalone019
-  APP_NAME: IPAEngine 0.3.17
-  MILESTONE: 0.3.17
+  APP_NAME: IPAEngine 0.3.17.1
+  MILESTONE: 0.3.17.1
 
 jobs:
   test:
@@ -128,9 +128,9 @@ jobs:
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
           export VERSION_NAME="$MILESTONE"
-          export VERSION_CODE=103242
-          if [ "$VERSION_CODE" -le 103241 ]; then
-            echo "::error::Version code must exceed the standalone v0.3.19 (103241)"
+          export VERSION_CODE=103243
+          if [ "$VERSION_CODE" -le 103242 ]; then
+            echo "::error::Version code must exceed the installed standalone v0.3.17 (103242)"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -181,15 +181,23 @@ jobs:
             }
           fi
           grep -Fq "versionName='$MILESTONE'" "$RUNNER_TEMP/apk.txt"
-          grep -Fq "versionCode='103242'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='103243'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          NAME=IPAEngine-0.3.17-Standalone
-          git diff --exit-code a760a8b955e06f4373bdc2de2b82f065d63c705e HEAD -- overlay overlay.lock tools upstream
-          grep -Fq 'android:label="IPAEngine 0.3.17"' out/tree/app/AndroidManifest.xml
+          NAME=IPAEngine-0.3.17.1-Standalone
+          # Guard against carrying unrelated experimental source into the keyboard build.
+          actual="$(git diff --name-only a760a8b955e06f4373bdc2de2b82f065d63c705e HEAD -- overlay overlay.lock tools upstream)"
+          expected="$(printf '%s\n' overlay/tools/fwprep/board.go overlay/tools/fwprep/board_test.go overlay/tools/fwprep/launchd.go)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Unexpected native/overlay changes compared with v0.3.17 baseline"
+            printf 'Actual changes:\n%s\n' "$actual"
+            exit 1
+          fi
+          git diff --check a760a8b955e06f4373bdc2de2b82f065d63c705e HEAD -- overlay overlay.lock tools upstream
+          grep -Fq 'android:label="IPAEngine 0.3.17.1"' out/tree/app/AndroidManifest.xml
           P=out/tree/app/src/dev/idroid/panel
           grep -Fq 'getApplicationInfo().loadLabel(getPackageManager())' "$P/HomeActivity.java"
           grep -Fq 'NumberPad.mode(this) == NumberPad.PAD' "$P/MainActivity.java"
