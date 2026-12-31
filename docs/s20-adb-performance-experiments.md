@@ -1,7 +1,7 @@
 # Galaxy S20: reversible ADB performance experiments
 
-**Last updated:** 2026-12-30  
-**Status:** 30 Hz guest-rate experiment prepared; not yet confirmed applied or tested on device.  
+**Last updated:** 2026-12-31  
+**Status:** Owner reports no improvement with 30 Hz; possible small improvement after restoring Auto and enabling preload. Preload completion is unverified.  
 **Runtime:** Galaxy S20 SM-G981U1, Snapdragon 865, Android 13; installed IPAEngine standalone **v0.3.17** (versionCode `103242`, package `dev.wenli767.ipaengine.standalone019`); Frenzy → Tiny You.
 
 ## Goal and constraints
@@ -29,9 +29,9 @@ Audio counters ended at **592 re-primes** and **1,109 Android AudioTrack underru
 
 **Lesson:** Do not present source-defined internal settings as confirmed visible UI features. Keep host Android scheduling and the guest iOS PCM-writer scheduler distinct; cannot safely change an unknown TID. ADB read failures and generic process names are not evidence that changing CPU affinity will improve audio.
 
-## Current next experiment: guest 30 Hz limit
+## Completed experiment: guest 30 Hz limit
 
-**Not yet reported as executed, verified, or effective.** The exact installed-version reference [`2930386`](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) contains [`Kernel.java`](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/app/src/dev/idroid/panel/Kernel.java), which reads **one boot argument per line** from the optional private `files/ikernel.args` and appends the arguments when booting iOS. Its GPU startup code recognizes `--refresh`. This provides a **source-supported, boot-scoped candidate**, but actual S20 behavior remains unverified.
+**Owner reports no improvement; exact argument acceptance was not independently verified.** The exact installed-version reference [`2930386`](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) contains [`Kernel.java`](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/app/src/dev/idroid/panel/Kernel.java), which reads **one boot argument per line** from the optional private `files/ikernel.args` and appends the arguments when booting iOS. Its GPU startup code recognizes `--refresh`. This provides a **source-supported, boot-scoped candidate**, but actual S20 behavior remains unverified.
 
 With the iOS instance stopped, on the already-connected ADB host (Termux), write:
 
@@ -65,10 +65,10 @@ adb shell cmd power set-fixed-performance-mode-enabled false
 
 The command to turn it off was previously given, but execution has **not** been verified.
 
-## Next handoff
+## December 31 preload follow-up
 
-1. Determine whether `files/ikernel.args` was **actually written**, the boot accepted the `--refresh 30` override, and what the owner noticed in Frenzy/Tiny You; **do not claim improvement absent owner feedback**.
-2. Restore the original Auto state after the A/B check (and the Android fixed-performance policy if needed).
-3. If 30 Hz is ineffective, do not loop on unsupported CPU-affinity or Settings UI guesses. Reassess existing producer-side LazyStore evidence and audio scheduling separately **before** proposing another correction.
+The owner reports no meaningful benefit from 30 Hz and says they completed the ADB block that force-stopped IPAEngine, removed `files/ikernel.args`, restored Android's default performance policy and wrote `preload=true` to `shared_prefs/lazy_store.xml`. After reopening and testing Tiny You, the owner said it may be a little smoother, but not by much. The individual settings and actual prefetch completion have not been read back; the combined changes and previously cached pages prevent attributing the small subjective change to preload alone.
 
-**No repository application code, APK, device state, iOS downloads, or diagnostics were changed by writing this document.**
+The existing `interaction.profile` in standalone source `2930386` requests the first 32 MiB of AppleColorEmoji and the first 32 MiB of dyld cache `.26.dyldreadonly`. `LazyStore.start` schedules it only for Apple IPSW source, phone mode, sufficient free storage and unmetered network. The prior stalls implicated those file families, but exact offset coverage is not yet established.
+
+**Next:** Inspect `lazy_store.xml`, `store.progress`, the interaction profile marker and recent matching `store-fetch.log` entries using ADB. Do not request another APK or full log export. If the profile was already cached or finished and lag persists, investigate the remaining producer and audio scheduling issues separately.
