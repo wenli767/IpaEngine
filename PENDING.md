@@ -10,9 +10,9 @@
 
 **Audio remains unresolved:** The track's final counters record **592 re-primes and 1,109 Android AudioTrack underruns** during the session. Cumulative counters cannot attribute the individual audio interruptions to the GPU/frame gaps. The targeted speaker-writer scheduler probe was unavailable: **525/525 observations were status 3 (stale/reused/changed target)**. Android, GPU, guest and summary record partitions overwrote older data (and some guest/summary records were missing), so no claimed complete root-cause closure. Current main-thread process CPU sample window covers only ~22:25:49 onward.
 
-**December 31 ADB results:** Owner reports the 30 Hz limit did nothing. The owner reports completing the ADB block restoring Auto and default Android performance policy and enabling iOS preload, followed by possibly slightly smoother Tiny You gameplay. Actual boot settings and preload completion remain unverified. [Experiment details](docs/s20-adb-performance-experiments.md). No new APK or full log capture.
+**December 31 ADB results:** Owner reports the 30 Hz limit did nothing. The owner reports completing the ADB block restoring Auto and default Android performance policy and enabling iOS preload, followed by possibly slightly smoother Tiny You gameplay. ADB verified `preload=true`; the latest logged interaction prefetch completed (4 batches, 23.9 MB of files in 10 s, 0 failed). Exact boot refresh/power settings and quantitative gameplay improvement remain unverified. [Experiment details](docs/s20-adb-performance-experiments.md). No new APK or full log capture.
 
-**ONE NEXT ACTION:** Read the preload setting, current store progress and interaction-profile fetch evidence through ADB; determine if prefetch ran or the requested pages were already present. Do not infer broad performance improvement from the subjective report. Upstream `kbd` report remains deferred separately.
+**ONE NEXT ACTION:** Use the existing store-fetch log to check whether continuing gameplay freezes coincide with fresh slow demand fetches after the successful interaction prefetch. Do not infer broad performance improvement from the subjective report. Upstream `kbd` report remains deferred separately.
 
 ## S20 standard keyboard · 2026-12-30 — automatic registration test; upstream report deferred
 
