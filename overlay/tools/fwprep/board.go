@@ -59,6 +59,7 @@ var ipaBoardJobs = map[string]bool{
 	"com.apple.lsd.system":               true,
 	"com.apple.fontservicesd":            true,
 	"com.apple.InputUI":                  true,
+	"com.apple.TextInput.kbd":            true, // Standard keyboard Mach services; start on demand
 	"com.apple.locationd":                true, // also turns the screen with the phone
 	"com.apple.systemstatusd":            true, // locationd crashes without it
 	"com.apple.nanoregistryd":            true, // locationd answers no app without it
