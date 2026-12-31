@@ -1,7 +1,7 @@
 # Galaxy S20: reversible ADB performance experiments
 
 **Last updated:** 2026-12-31  
-**Status:** Owner reports no improvement with 30 Hz; possible small improvement after restoring Auto and enabling preload. Preload completion is unverified.  
+**Status:** Owner reports no improvement with 30 Hz; possible small improvement after restoring Auto and enabling preload. Last logged interaction prefetch finished successfully.  
 **Runtime:** Galaxy S20 SM-G981U1, Snapdragon 865, Android 13; installed IPAEngine standalone **v0.3.17** (versionCode `103242`, package `dev.wenli767.ipaengine.standalone019`); Frenzy → Tiny You.
 
 ## Goal and constraints
@@ -71,4 +71,6 @@ The owner reports no meaningful benefit from 30 Hz and says they completed the A
 
 The existing `interaction.profile` in standalone source `2930386` requests the first 32 MiB of AppleColorEmoji and the first 32 MiB of dyld cache `.26.dyldreadonly`. `LazyStore.start` schedules it only for Apple IPSW source, phone mode, sufficient free storage and unmetered network. The prior stalls implicated those file families, but exact offset coverage is not yet established.
 
-**Next:** Inspect `lazy_store.xml`, `store.progress`, the interaction profile marker and recent matching `store-fetch.log` entries using ADB. Do not request another APK or full log export. If the profile was already cached or finished and lag persists, investigate the remaining producer and audio scheduling issues separately.
+**ADB readback:** `lazy_store.xml` contains `preload=true`; `store.progress` returned `0 0 425984 0 1` (ended, 416 KiB fetched across that store session; not proof of profile success). Cumulative `store.log` shows interaction requests with 58 then 36 missing ranges. The latter logged 4 batches, 14.2 MB downloaded, 23.9 MB of files in 10 s, **0 failed**. The first request has no matching completion summary in the supplied excerpt. The success confirms the last logged prefetch completed without reported batch failures; it does not establish that every future-needed page is present or that playback improved quantitatively.
+
+**Next:** Check whether persistent gameplay freezes coincide with fresh slow demand fetches in the current `store-fetch.log` after prefetch completion. If there are none, prioritize the remaining producer and audio scheduling issues independently. Do not request another APK or full log export.
