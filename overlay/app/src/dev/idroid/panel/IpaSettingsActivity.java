@@ -94,6 +94,22 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        // Preserve the selector and saved preference with v0.3.24 fallback order.
+        java.util.List<Gpu.DriverMode> drivers = Gpu.driverModes(this);
+        Gpu.DriverMode selectedDriver = Gpu.DriverMode.current(this);
+        String[] driverNames = new String[drivers.size()];
+        for (int i = 0; i < drivers.size(); ++i)
+            driverNames[i] = getString(drivers.get(i).label);
+        int selectedIndex = drivers.indexOf(selectedDriver);
+        if (selectedIndex < 0) selectedIndex = 0;
+        final int driverIndex = selectedIndex;
+        ui.row(g, getString(R.string.settings_gpu_driver), driverNames[driverIndex], v ->
+                ui.choose(getString(R.string.settings_gpu_driver), driverNames, driverIndex, which -> {
+                    if (which == driverIndex) return;
+                    drivers.get(which).save(this);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                    render();
+                }));
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
@@ -101,7 +117,7 @@ public final class IpaSettingsActivity extends Activity {
                 getString(R.string.ipa_performance_logging_detail), PerformanceCapture.selected(this),
                 (button, checked) -> { PerformanceCapture.select(this, checked); render(); });
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
-        ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
+        ui.row(g, getString(R.string.ipa_settings_save_logs), getString(R.string.ipa_settings_save_logs_detail), v -> confirmLogs());
 
         g = ui.card(body, getString(R.string.ipa_settings_about));
         versionRow(g);
@@ -197,36 +213,42 @@ public final class IpaSettingsActivity extends Activity {
                 .show();
     }
 
-    /** Shares the logs; while an app is recorded (RecordLog) it first says what they can hold. */
+    /** Saves logs to Downloads; active recording retains the existing privacy warning. */
     private void confirmLogs() {
         if (RecordLog.app(this) == null) {
-            shareLogs();
+            saveLogs();
             return;
         }
         new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.record_title, RecordLog.name(this)))
                 .setMessage(R.string.record_warning)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.record_send, (d, w) -> shareLogs())
+                .setPositiveButton(R.string.ipa_settings_save_logs_action, (d, w) -> saveLogs())
                 .show();
     }
 
-    /** Collects the logs' ZIP on a thread, then opens the share sheet. */
-    private void shareLogs() {
+    /** Collects the logs on a worker, then writes to public Downloads without sharing. */
+    private void saveLogs() {
         Toast.makeText(this, R.string.ipa_settings_collecting, Toast.LENGTH_SHORT).show();
         android.content.Context app = getApplicationContext();
         new Thread(() -> {
             File zip;
             try {
                 zip = LogShare.collect(app);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
+                    LogShare.saveToDownloads(app, zip);
             } catch (IOException | RuntimeException e) {
                 runOnUiThread(() -> Toast.makeText(this, e.toString(), Toast.LENGTH_LONG).show());
                 return;
             }
             runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) LogShare.share(this, zip);
+                if (!isFinishing() && !isDestroyed()) {
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q)
+                        LogShare.share(this, zip); // Preserve Android 8 and 9 share behavior.
+                    else Toast.makeText(this, getString(R.string.ipa_settings_logs_saved, zip.getName()), Toast.LENGTH_LONG).show();
+                }
             });
-        }, "share-logs").start();
+        }, "save-logs").start();
     }
 
     /** The app's license, then the notices of the parts from others, in a scrolling dialog. */

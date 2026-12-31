@@ -1,0 +1,243 @@
+name: IPAEngine v0.3.30 graphics recovery
+on:
+  push:
+    branches: [work/v0.3.30-graphics-recovery]
+    paths: ['.github/workflows/v0.3.30-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ipa-v0330-recovery
+  cancel-in-progress: false
+env:
+  APP_ID: dev.wenli767.ipaengine.experimental
+  VERSION_NAME: '0.3.30'
+  VERSION_CODE: '103342'
+  IPA_USE_RELEASE_GPU: '1'
+  BASE_SOURCE_SHA: b4e8cc3772d6badfe67063e5fdfcd876e85dde03
+  BASE_APK_SHA: d26474cc43a15e5be26ba79efd7e612443486f5da0e7ac764ab31704200ed2bd
+  EXPECTED_CERT_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Check narrow recovery diff against v0.3.24
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C upstream/idroid rev-parse HEAD)" = 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          git merge-base --is-ancestor "$BASE_SOURCE_SHA" HEAD
+          git diff --exit-code "$BASE_SOURCE_SHA" HEAD -- overlay overlay.lock tools/overlay tools/performance \
+            ':(exclude)overlay/app/res/values*/strings-ipa.xml' ':(exclude)tools/overlay/build.sh' \
+            ':(exclude)overlay/app/src/dev/idroid/panel/GuestFiles.java' \
+            ':(exclude)overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java' \
+            ':(exclude)overlay/app/src/dev/idroid/panel/LogShare.java'
+          test "$(git rev-parse HEAD:overlay/app/src/dev/idroid/panel/GuestFiles.java)" = 5baee42ef075f95f49e12e79682794e8f778152b
+          test "$(git rev-parse HEAD:overlay/app/src/dev/idroid/panel/LogShare.java)" = 527e68fa757ab9398bc5a0771e934123c9a62c7c
+          test "$(git rev-parse HEAD:overlay/app/res/values/strings-ipa.xml)" = 3b8755dd3e7c556ec07fb2126b1cad624d482285
+          test "$(git rev-parse HEAD:overlay/app/res/values-ar/strings-ipa.xml)" = 063b867eb03294bf07bb6a7f47301e8fa1867be9
+          test "$VERSION_CODE" -gt 103332
+          grep -Fq 'REPO = "wenli767/IpaEngine"' overlay/app/src/dev/idroid/panel/UpdateSite.java
+          grep -Fq -- '--debug-mode' overlay/scripts/build-apk.sh
+          sh -n tools/overlay/build.sh
+          grep -Fq 'R.string.ipa_settings_save_logs' overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java
+          grep -Fq 'LogShare.saveToDownloads(app, zip)' overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java
+          grep -Fq 'MediaStore.Downloads.EXTERNAL_CONTENT_URI' overlay/app/src/dev/idroid/panel/LogShare.java
+          python3 - <<'PY'
+          from pathlib import Path
+          t = Path('overlay/app/src/dev/idroid/panel/GuestFiles.java').read_text()
+          before = 'static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) throws IOException {'
+          assert t.count('LazyStore.start(c, root);') == 1
+          assert t.index(before) < t.index('LazyStore.start(c, root);') < t.index('Device device = Device.current(c);')
+          assert Path('overlay/app/src/dev/idroid/panel/LazyStore.java').is_file()
+          PY
+          sh tools/overlay/check.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Source regressions from production overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/overlay/stage.sh
+          (cd out/tree/tools/fwprep && ./with-apfs.sh vet ./... && ./with-apfs.sh test -skip Sileo ./...)
+          python3 tools/performance/report_test.py
+          python3 tools/performance/assessment_test.py
+          tmp=$(mktemp -d)
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -Iout/tree/kernel tools/performance/cache-map-test.cpp -o "$tmp/cache-map"
+          "$tmp/cache-map"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel tools/performance/jit-pauth-test.cpp -o "$tmp/jit-pauth"
+          "$tmp/jit-pauth"
+
+  build:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Stage verified v0.3.24 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          baseline="$RUNNER_TEMP/v024.apk"
+          curl -fsSL --retry 3 -o "$baseline" 'https://github.com/wenli767/IpaEngine/releases/download/ipaengine-v0.3.24-s20-test.1/IpaEngine-v0.3.24.apk'
+          echo "$BASE_APK_SHA  $baseline" | sha256sum -c -
+          sh tools/overlay/prebuilt.sh "$baseline"
+      - name: Prepare official pinned Android build image
+        run: docker build -q -t ipa-apk-builder tools/apk-builder
+      - name: Build and sign IpaEngine 0.3.30 with persistent experimental key
+        shell: bash
+        env:
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+          export SIGN_KEY_PASS="$SIGN_KS_PASS"
+          export SIGN_ALIAS=ipaexperimental
+          export SIGN_KS="$RUNNER_TEMP/ipaexperimental-signing.p12"
+          trap 'rm -f "$SIGN_KS"' EXIT
+          (umask 077 && printf '%s' "${TEST_SIGNING_BUNDLE#*:}" | base64 -d > "$SIGN_KS")
+          test -s "$SIGN_KS"
+          keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+          sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
+          grep -Fq 'build.sh: keeping staged matching GPU trio (no old-host rebuild)' "$RUNNER_TEMP/build.log"
+          if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then
+            echo "::error::A required build component was missing"
+            exit 1
+          fi
+          test -s out/ipa-engine.apk
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -F ">$GITHUB_SHA<" out/tree/app/res/values/ipa-source-revision.xml
+      - name: Verify APK signer, package, version and standalone artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -ec '
+            BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" verify --print-certs /o/ipa-engine.apk
+            "$BT/aapt2" dump badging /o/ipa-engine.apk | head -1
+          ' > "$RUNNER_TEMP/apk-info.txt"
+          cat "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          grep -Fq "versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-info.txt"
+          python3 - "$RUNNER_TEMP/v024.apk" out/ipa-engine.apk <<'PY'
+          import sys, zipfile, hashlib
+          def graphics(path):
+              with zipfile.ZipFile(path) as z:
+                  exclude = {'libikernel.so', 'libidroidrelay.so', 'libidroidpanel.so', 'libfwprep.so'}
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()
+                          if not n.endswith('/') and (n.startswith('assets/gpu/') or
+                          (n.startswith('lib/arm64-v8a/') and n.split('/')[-1] not in exclude))}
+          a,b = map(graphics, sys.argv[1:])
+          assert len(a) >= 12 and a == b, 'graphics mismatch'
+          assert a['lib/arm64-v8a/libvulkan_freedreno.so'] == '700028b563e107eeb78311400d6114ecc0cf3704f3810e252bdd1944b498b2e3'
+          print(len(a), 'graphics files identical to v0.3.24')
+          PY
+          mkdir -p dist
+          cp out/ipa-engine.apk dist/IpaEngine-v0.3.30.apk
+          (cd dist && sha256sum IpaEngine-v0.3.30.apk > IpaEngine-v0.3.30.sha256)
+          {
+            printf 'Git source SHA: %s\n' "$GITHUB_SHA"
+            printf 'Base iDroid: %s\n' "4dd8a9ade0fcb81839612122e55c1730877cf5cc"
+            printf 'Package: %s\n' "$APP_ID"
+            printf 'Version: %s (%s)\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf 'Expected and verified signing certificate SHA256: %s\n' "$EXPECTED_CERT_SHA256"
+            echo "Graphics source $BASE_APK_SHA (v0.3.24)"
+            echo "v0.11 kernel and JIT retained. LazyStore startup restored. Device acceptance pending."
+          } > dist/build-metadata.txt
+          cat dist/IpaEngine-v0.3.30.sha256
+          test -s dist/build-metadata.txt
+          test -s dist/IpaEngine-v0.3.30.apk
+      - name: Upload strictly verified APK and metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: IpaEngine-v0.3.30
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish-testing-prerelease:
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ipaengine-v0.3.30-recovery-test.1
+    steps:
+      - name: Retrieve validated signed APK
+        uses: actions/download-artifact@v7
+        with:
+          name: IpaEngine-v0.3.30
+          path: dist
+      - name: Verify immutable release gate and exact source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF_NAME" = work/v0.3.30-graphics-recovery
+          test -s dist/IpaEngine-v0.3.30.apk
+          test -s dist/IpaEngine-v0.3.30.sha256
+          test -s dist/build-metadata.txt
+          (cd dist && sha256sum -c IpaEngine-v0.3.30.sha256)
+          grep -Fx "Git source SHA: $GITHUB_SHA" dist/build-metadata.txt
+          grep -Fx "Base iDroid: 4dd8a9ade0fcb81839612122e55c1730877cf5cc" dist/build-metadata.txt
+          grep -Fx "Package: $APP_ID" dist/build-metadata.txt
+          grep -Fx "Version: $VERSION_NAME ($VERSION_CODE)" dist/build-metadata.txt
+          grep -Fx "Expected and verified signing certificate SHA256: $EXPECTED_CERT_SHA256" dist/build-metadata.txt
+          grep -Fx "Graphics source $BASE_APK_SHA (v0.3.24)" dist/build-metadata.txt
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Testing release tag already exists, refusing overwrite"
+            exit 1
+          fi
+      - name: Publish signed direct-APK testing prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            dist/IpaEngine-v0.3.30.apk \
+            dist/IpaEngine-v0.3.30.sha256 \
+            dist/build-metadata.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "IPAEngine v0.3.30 graphics recovery test" \
+            --prerelease \
+            --latest=false \
+            --notes "In-place test update for v0.3.29. Restores the complete v0.3.24 graphics stack and preserves JIT, LazyStore startup and Save Logs. Keep your existing data. Galaxy S20 rendering and performance remain unverified."
+      - name: Verify public prerelease and exact signed bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          echo "$response" | jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+            .tag_name == $tag and .prerelease == true and .draft == false and
+            .target_commitish == $sha and
+            ([.assets[].name] | index("IpaEngine-v0.3.30.apk") != null) and
+            ([.assets[].name] | index("IpaEngine-v0.3.30.sha256") != null)
+          ' > /dev/null
+          mkdir -p fetched
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern IpaEngine-v0.3.30.apk --dir fetched
+          cmp fetched/IpaEngine-v0.3.30.apk dist/IpaEngine-v0.3.30.apk
+          sha256sum fetched/IpaEngine-v0.3.30.apk
+          echo "Verified direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/IpaEngine-v0.3.30.apk"

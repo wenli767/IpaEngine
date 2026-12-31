@@ -89,6 +89,10 @@
     <string name="ipa_settings_stop">إيقاف النظام</string>
     <string name="ipa_settings_stop_detail">يوقف النظام ويغلق التطبيق لتحرير الذاكرة</string>
     <string name="ipa_settings_stop_confirm">سيتوقف النظام ويُغلق التطبيق. تبقى التطبيقات المثبتة وبياناتها.</string>
+    <string name="ipa_settings_save_logs">حفظ السجلات في التنزيلات</string>
+    <string name="ipa_settings_save_logs_detail">إنشاء ملف ZIP مباشرة في مجلد التنزيلات</string>
+    <string name="ipa_settings_save_logs_action">حفظ في التنزيلات</string>
+    <string name="ipa_settings_logs_saved">تم الحفظ في التنزيلات: %1$s</string>
     <string name="ipa_settings_collecting">جارٍ جمع السجلات…</string>
     <string name="ipa_settings_about">حول التطبيق</string>
     <string name="ipa_settings_upstream">مبني على iDroid %1$s</string>
