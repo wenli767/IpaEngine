@@ -1,20 +1,8 @@
-# Experimental APK builds only. No tag trigger or release publication.
-# PRs compile for verification only. Trusted branch push/manual builds use one
-# persistent TEST_SIGNING_BUNDLE; mismatched or missing signing stops artifact upload.
-name: Experimental APK
-
+name: IPAEngine v0.3.17 for standalone v0.3.19
 on:
   push:
-    branches: [work/v0.3.4-gpu-release, work/v0.3.5-performance, work/v0.3.6-logging, work/v0.3.7-diagnostics, work/v0.3.8-gpu-memory, work/v0.3.9-upstream-performance, work/v0.3.10-isa-diagnostics, work/v0.3.11-jit-pauth, work/v0.3.12-jit-lifecycle, work/v0.3.13-jit-max-protection, work/v0.3.14-gameplay-performance, work/v0.3.15-gameplay-performance, work/v0.3.16-gameplay-performance, work/v0.3.17-root-cause-closure]
-    paths-ignore: ['**/*.md', 'docs/**']
-  pull_request:
-    branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
-  workflow_dispatch:
-
-concurrency:
-  group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' }}
+    branches: [work/v0.3.17-over-standalone019]
+    paths: ['.github/workflows/build.yml']
 
 permissions:
   contents: read
@@ -22,9 +10,9 @@ permissions:
 env:
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
-  APP_ID: dev.wenli767.ipaengine.experimental
-  APP_NAME: IpaEngine Experimental
-  MILESTONE: ${{ github.ref == 'refs/heads/work/v0.3.4-gpu-release' && '0.3.4' || github.ref == 'refs/heads/work/v0.3.6-logging' && '0.3.6' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' && '0.3.7' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' && '0.3.8' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' && '0.3.9' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' && '0.3.10' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' && '0.3.11' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' && '0.3.12' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' && '0.3.13' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' && '0.3.14' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' && '0.3.15' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' && '0.3.16' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' && '0.3.17' || '0.3.5' }}
+  APP_ID: dev.wenli767.ipaengine.standalone019
+  APP_NAME: IPAEngine 0.3.17
+  MILESTONE: 0.3.17
 
 jobs:
   test:
@@ -139,10 +127,10 @@ jobs:
             echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
-          export VERSION_NAME="$MILESTONE-test.$(git rev-parse --short HEAD)"
-          export VERSION_CODE=$((103000 + GITHUB_RUN_NUMBER))
-          if [ "$VERSION_CODE" -le 103051 ]; then
-            echo "::error::Version code must exceed the last signed v0.3.16 build"
+          export VERSION_NAME="$MILESTONE"
+          export VERSION_CODE=103242
+          if [ "$VERSION_CODE" -le 103241 ]; then
+            echo "::error::Version code must exceed the standalone v0.3.19 (103241)"
             exit 1
           fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
@@ -192,14 +180,23 @@ jobs:
               exit 1
             }
           fi
-          grep -Fq "versionName='$MILESTONE-test.$(git rev-parse --short HEAD)'" "$RUNNER_TEMP/apk.txt"
-          grep -Fq "versionCode='$((103000 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionName='$MILESTONE'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='103242'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          NAME=IpaEngine-TEST-$(git rev-parse --short HEAD)
+          NAME=IPAEngine-0.3.17-Standalone
+          git diff --exit-code a760a8b955e06f4373bdc2de2b82f065d63c705e HEAD -- overlay overlay.lock tools upstream
+          grep -Fq 'android:label="IPAEngine 0.3.17"' out/tree/app/AndroidManifest.xml
+          P=out/tree/app/src/dev/idroid/panel
+          grep -Fq 'getApplicationInfo().loadLabel(getPackageManager())' "$P/HomeActivity.java"
+          grep -Fq 'NumberPad.mode(this) == NumberPad.PAD' "$P/MainActivity.java"
+          grep -Fq 'iOS keyboard + speech services' "$P/HomeActivity.java"
+          unzip -p out/ipa-engine.apk classes.dex > "$RUNNER_TEMP/classes.dex"
+          grep -aFq 'Ldev/idroid/panel/NumberPad;' "$RUNNER_TEMP/classes.dex"
+          grep -aFq 'Ldev/idroid/panel/PadKeys;' "$RUNNER_TEMP/classes.dex"
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
           (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
