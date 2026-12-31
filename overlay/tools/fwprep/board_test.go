@@ -16,13 +16,14 @@ func TestIPABoardJobs(t *testing.T) {
 		return map[string]any{"LaunchDaemons": map[string]any{
 			"a": job("com.apple.backboardd"), "b": job("com.apple.powerd"),
 			"c": job("com.apple.SpringBoard"), "d": job("com.apple.remindd"),
+			"e": job("com.apple.TextInput.kbd"),
 		}}
 	}
-	for board, want := range map[bool]string{true: "ac", false: "abc"} {
+	for board, want := range map[bool]string{true: "ace", false: "abce"} {
 		d := doc()
 		pruneAppMode(d, board, false)
 		got := ""
-		for _, k := range []string{"a", "b", "c", "d"} {
+		for _, k := range []string{"a", "b", "c", "d", "e"} {
 			if _, ok := d["LaunchDaemons"].(map[string]any)[k]; ok {
 				got += k
 			}
@@ -97,6 +98,12 @@ func TestGestaltJob(t *testing.T) {
 		"a": map[string]any{"Label": "com.apple.assistantd", "MachServices": map[string]any{"assistant": true}, "RunAtLoad": true},
 		"s": map[string]any{"Label": "com.apple.corespeechd", "MachServices": map[string]any{"speech": true}, "KeepAlive": true},
 		"d": map[string]any{"Label": "com.apple.assetsubscriptiond"},
+		"k": map[string]any{
+			"Label": "com.apple.TextInput.kbd",
+			"ProgramArguments": []any{"/System/Library/TextInput/kbd"},
+			"MachServices": map[string]any{"com.apple.TextInput": true, "com.apple.TextInput.preferences": true},
+			"RunAtLoad": true, "KeepAlive": true, "LaunchEvents": map[string]any{"on-demand": true},
+		},
 		"g": map[string]any{"Label": gestaltJob, "MachServices": map[string]any{gestaltJob: true}},
 		"b": map[string]any{"Label": "com.apple.backboardd"},
 		"p": map[string]any{"Label": "com.apple.powerd"},
@@ -123,6 +130,16 @@ func TestGestaltJob(t *testing.T) {
 			job, ok := jobs[key].(map[string]any)
 			if ok != speech || ok && (job["MachServices"] == nil || job["RunAtLoad"] != nil || job["KeepAlive"] != nil) {
 				t.Errorf("%s: speech job %s = %v", when, key, job)
+			}
+		}
+		kbd, ok := jobs["k"].(map[string]any)
+		if !ok {
+			t.Errorf("%s: Standard keyboard job was pruned", when)
+		} else {
+			services, _ := kbd["MachServices"].(map[string]any)
+			if services["com.apple.TextInput"] != true || services["com.apple.TextInput.preferences"] != true ||
+				kbd["RunAtLoad"] != nil || kbd["KeepAlive"] != nil || kbd["LaunchEvents"] != nil {
+				t.Errorf("%s: keyboard service was not retained on demand: %v", when, kbd)
 			}
 		}
 		if jobs["b"] == nil || jobs["p"] != nil || jobs["d"] != nil {
