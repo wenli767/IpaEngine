@@ -1,0 +1,74 @@
+# Galaxy S20: reversible ADB performance experiments
+
+**Last updated:** 2026-12-30  
+**Status:** 30 Hz guest-rate experiment prepared; not yet confirmed applied or tested on device.  
+**Runtime:** Galaxy S20 SM-G981U1, Snapdragon 865, Android 13; installed IPAEngine standalone **v0.3.17** (versionCode `103242`, package `dev.wenli767.ipaengine.standalone019`); Frenzy → Tiny You.
+
+## Goal and constraints
+
+Identify whether **gameplay stuttering, glitchy audio, or slow loading** improve under a *temporary, reversible, ADB-only correction*. The owner wants to avoid repeated APK builds/reinstalls, re-downloading the iOS runtime, repeated long log captures, and speculative source changes. Preserve this working standalone installation, iOS/Frenzy data, and its functioning standard keyboard. Do not assume a control exists in the on-device Settings UI merely because a setting appears in source.
+
+This is an experiment ledger, **not proof of a root cause or an implemented IPAEngine fix**. Established compatibility/history remains in [Frenzy compatibility notes](frenzy-compatibility-notes.md); current project status is in [PENDING.md](../PENDING.md).
+
+## Existing measured evidence (before this ADB exchange)
+
+The **22:11–22:27 December 30** standalone session already recorded visible frame delivery as low as ~14–30 FPS in some windows, with active gaps of **2.359 s**, **3.119 s**, and **1.116 s**. The first two long gaps aligned with **WebKit blocking on LazyStore** for AppleColorEmoji font segments and dyld shared-cache pages, with individual fetch waits of roughly **0.6–1.14 s**. The corresponding GPU submission gap and very low Android receive-to-apply latency make producer-side demand paging a plausible contributor to *those specific stalls*, not proof that all stutter comes from LazyStore.
+
+Audio counters ended at **592 re-primes** and **1,109 Android AudioTrack underruns**; the intended speaker-writer scheduler probe failed **525/525 samples** with status 3 (stale/reused/changed target). These counters do not establish the exact audio interruption cause. Prior isolated writer scheduling measurements suggested runnable queue delay, but not yet a validated fix for this standalone session. See [PENDING.md](../PENDING.md) for the scoped evidence and limitations.
+
+## Tests and observations from the ADB conversation
+
+| Experiment/check | Observed outcome | Interpretation / status |
+| --- | --- | --- |
+| `adb shell cmd power set-fixed-performance-mode-enabled true` | Owner reported **no meaningful improvement**. | CPU/GPU clock stabilization alone did not materially help in this test. `false` was provided as rollback, but **rollback execution was not confirmed**. |
+| `run-as … taskset -p 0` | Returned **current affinity mask `ff`**. | All eight numbered cores were eligible for the temporary command process; **not** a measurement of IPAEngine's PCM writer. The earlier shell-invoked `taskset -p $$` command gave a syntax/argument error and was corrected. |
+| `ps -A -T` process/thread inventory | Host app PID **8158**; `libikernel.so` process PID **22672**; system `audioserver` / `android.hardware.audio.service` entries. Aggregated `libikernel.so` threads: **11 `launchd`**, **6 `libikernel.so`**. | Those PIDs were **transient** and should never be reused after a restart. Generic names do **not** identify the PCM writer. |
+| `adb shell run-as dev.wenli767.ipaengine.standalone019 taskset -ap 22672` | **Permission denied**. | Current `run-as` access was insufficient for this target operation. Do not try blind thread pinning; this does not prove that every possible ADB control is inaccessible. |
+| Read `shared_prefs/panel.xml` for `refresh_mode`, GPU options, etc. | Owner reported **defaults** / no matching explicit override. | No explicit refresh preference was found. User reported that the suggested refresh-rate control **is not present in their IPAEngine UI**, despite the source containing an internal setting. |
+| `adb shell run-as dev.wenli767.ipaengine.standalone019 cat files/ikernel.args` | **No such file**. | There was no existing manual iOS boot-argument override when checked. This was **before** the 30 Hz write was proposed. |
+
+**Lesson:** Do not present source-defined internal settings as confirmed visible UI features. Keep host Android scheduling and the guest iOS PCM-writer scheduler distinct; cannot safely change an unknown TID. ADB read failures and generic process names are not evidence that changing CPU affinity will improve audio.
+
+## Current next experiment: guest 30 Hz limit
+
+**Not yet reported as executed, verified, or effective.** The exact installed-version reference [`2930386`](https://github.com/wenli767/IpaEngine/commit/293038654fb079bf8d907b57b849f82cea30119a) contains [`Kernel.java`](https://github.com/wenli767/IpaEngine/blob/293038654fb079bf8d907b57b849f82cea30119a/overlay/app/src/dev/idroid/panel/Kernel.java), which reads **one boot argument per line** from the optional private `files/ikernel.args` and appends the arguments when booting iOS. Its GPU startup code recognizes `--refresh`. This provides a **source-supported, boot-scoped candidate**, but actual S20 behavior remains unverified.
+
+With the iOS instance stopped, on the already-connected ADB host (Termux), write:
+
+```sh
+printf '%s\n' --refresh 30 | adb shell run-as dev.wenli767.ipaengine.standalone019 tee files/ikernel.args
+```
+
+Verify the exact two-line content:
+
+```sh
+adb shell run-as dev.wenli767.ipaengine.standalone019 cat files/ikernel.args
+# --refresh
+# 30
+```
+
+Then restart **iOS only**, not Android and not the app installation. Briefly compare Tiny You's **audio stability**, **frame pacing**, and **responsiveness** against the same scene, noting that intentionally limiting to 30 Hz reduces maximum smoothness and **cannot by itself eliminate demand-page stalls**. Do not request another log ZIP just to run this simple A/B check.
+
+Rollback, preferably after stopping iOS, then restart iOS:
+
+```sh
+adb shell run-as dev.wenli767.ipaengine.standalone019 rm files/ikernel.args
+```
+
+Verify rollback if needed with `cat files/ikernel.args` returning “No such file”. **Do not delete the file blindly if it has acquired other unrelated arguments in the meantime**; inspect it first. The checked pre-test state was no file.
+
+Separately, if fixed-performance mode was left enabled, restore default Android policy with:
+
+```sh
+adb shell cmd power set-fixed-performance-mode-enabled false
+```
+
+The command to turn it off was previously given, but execution has **not** been verified.
+
+## Next handoff
+
+1. Determine whether `files/ikernel.args` was **actually written**, the boot accepted the `--refresh 30` override, and what the owner noticed in Frenzy/Tiny You; **do not claim improvement absent owner feedback**.
+2. Restore the original Auto state after the A/B check (and the Android fixed-performance policy if needed).
+3. If 30 Hz is ineffective, do not loop on unsupported CPU-affinity or Settings UI guesses. Reassess existing producer-side LazyStore evidence and audio scheduling separately **before** proposing another correction.
+
+**No repository application code, APK, device state, iOS downloads, or diagnostics were changed by writing this document.**
