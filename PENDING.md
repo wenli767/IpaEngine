@@ -1,3 +1,9 @@
+# IPAEngine 0.3.19 standalone testing build
+
+[Source e2beea1](https://github.com/wenli767/IpaEngine/commit/e2beea1dd6ace7bb8e263288471114a6951cf2c1) · [Signed Actions ZIP](https://github.com/wenli767/IpaEngine/actions/runs/52881988860/artifacts/18296121100). Package `dev.wenli767.ipaengine.standalone019`, versionCode 103241. Launcher and home title **IPAEngine 0.3.19**. Signed with the experimental certificate. Verified APK SHA-256 `63bd5d0b6733a0648b6266a3a83ff0edba39eb9ac5afcafcaaa2117aa85e6224`. Original v0.3.19 native libraries and assets match except the source revision. Separate data and setup. No Lab upgrade or migration. Next check is side-by-side launch and menu behavior on the S20. Device results pending.
+
+## Original release history
+
 # IPAEngine v0.3.19 — causal diagnostic decision (December 29, 2026)
 
 **Released v0.3.19 (Dec 29; CI verified, not yet device validated):** [Official GitHub release](https://github.com/wenli767/IpaEngine/releases/tag/v0.3.19) and [signed APK](https://github.com/wenli767/IpaEngine/releases/download/v0.3.19/IpaEngine-v0.3.19.apk) (39,456,904 bytes); [GitHub Actions #125](https://github.com/wenli767/IpaEngine/actions/runs/52608695233), artifact [18181718907](https://github.com/wenli767/IpaEngine/actions/runs/52608695233/artifacts/18181718907). Release source `a543200263ee81b6ea753042534a4e7eff139c0e`; all test, signed build, package identity, signer continuity, release asset and latest-release checks passed. `versionName=0.3.19`, `versionCode=103240` from the verified build. **Next action (owner):** update in place on the Galaxy S20, enable desired experiments plus performance recording, mark actual Tiny You *Playable*, play normally and share **one** ZIP; verify installation, stability, the three evidence chains and whether any symptoms actually improve. No performance improvement has been claimed or verified.
