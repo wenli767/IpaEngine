@@ -12,7 +12,7 @@
 
 **December 31 ADB results:** Owner reports the 30 Hz limit did nothing. The owner reports completing the ADB block restoring Auto and default Android performance policy and enabling iOS preload, followed by possibly slightly smoother Tiny You gameplay. ADB verified `preload=true`; the latest logged interaction prefetch completed (4 batches, 23.9 MB of files in 10 s, 0 failed). Exact boot refresh/power settings and quantitative gameplay improvement remain unverified. [Experiment details](docs/s20-adb-performance-experiments.md). No new APK or full log capture.
 
-**ONE NEXT ACTION:** Use the existing store-fetch log to check whether continuing gameplay freezes coincide with fresh slow demand fetches after the successful interaction prefetch. Do not infer broad performance improvement from the subjective report. Upstream `kbd` report remains deferred separately.
+**ONE NEXT ACTION:** Owner directed us to stop the fetch investigation and move on. Focus on audio: test the existing reversible normal Android mixer option (`panel.xml`, `audio-effects=true` / System audio effects) against the current low-latency path. Standalone source `2930386` confirms the switch omits `PERFORMANCE_MODE_LOW_LATENCY` when building the AudioTrack; it does not correct the guest PCM writer itself. Previous 1,109 underruns justify an output-path comparison; neither mode is proven better here. Preserve current installation and avoid new builds. Upstream `kbd` report remains deferred separately.
 
 ## S20 standard keyboard · 2026-12-30 — automatic registration test; upstream report deferred
 
