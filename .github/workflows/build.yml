@@ -1,20 +1,8 @@
-# Verified v0.3.19 replacement. Accepted code must pass explicit plan tests
-# before APK compilation; public asset/tag mutation only after signed validation.
-# PRs compile for verification only and cannot publish.
-name: Experimental APK
-
+name: Standalone IPAEngine 0.3.19
 on:
   push:
-    branches: [work/v0.3.18-clean, work/v0.3.19-single-run-evidence]
-    paths-ignore: ['**/*.md', 'docs/**']
-  pull_request:
-    branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
-  workflow_dispatch:
-
-concurrency:
-  group: experimental-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/work/v0.3.7-diagnostics' || github.ref == 'refs/heads/work/v0.3.8-gpu-memory' || github.ref == 'refs/heads/work/v0.3.9-upstream-performance' || github.ref == 'refs/heads/work/v0.3.10-isa-diagnostics' || github.ref == 'refs/heads/work/v0.3.11-jit-pauth' || github.ref == 'refs/heads/work/v0.3.12-jit-lifecycle' || github.ref == 'refs/heads/work/v0.3.13-jit-max-protection' || github.ref == 'refs/heads/work/v0.3.14-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.15-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.16-gameplay-performance' || github.ref == 'refs/heads/work/v0.3.17-root-cause-closure' || github.ref == 'refs/heads/work/v0.3.19-single-run-evidence' || github.ref == 'refs/heads/work/v0.4.1-v011-compat' }}
+    branches: [work/v0.3.19-standalone]
+    paths: ['.github/workflows/build.yml']
 
 permissions:
   contents: read
@@ -22,8 +10,8 @@ permissions:
 env:
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
-  APP_ID: dev.wenli767.ipaengine.experimental
-  APP_NAME: IpaEngine Experimental
+  APP_ID: dev.wenli767.ipaengine.standalone019
+  APP_NAME: IPAEngine 0.3.19
   MILESTONE: 0.3.19
 
 jobs:
@@ -161,7 +149,7 @@ jobs:
             echo "::notice::PR APK is compiled for CI only and will not be uploaded."
           fi
           export VERSION_NAME="$MILESTONE"
-          export VERSION_CODE=$((103115 + GITHUB_RUN_NUMBER))
+          export VERSION_CODE=103241
           if [ "$VERSION_CODE" -le 103240 ]; then
             echo "::error::Replacement must have a versionCode greater than installed v0.3.19 (103240)"
             exit 1
@@ -216,21 +204,22 @@ jobs:
             }
           fi
           grep -Fq "versionName='$MILESTONE'" "$RUNNER_TEMP/apk.txt"
-          grep -Fq "versionCode='$((103115 + GITHUB_RUN_NUMBER))'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='103241'" "$RUNNER_TEMP/apk.txt"
 
       - name: Package verified test build
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          NAME=IpaEngine-v0.3.19
+          grep -Fq 'android:label="IPAEngine 0.3.19"' out/tree/app/AndroidManifest.xml
+          grep -Fq 'getApplicationInfo().loadLabel(getPackageManager())' out/tree/app/src/dev/idroid/panel/HomeActivity.java
+          git diff --exit-code efee83741e8d92c18cfe47c8516c9e464dfd3921 HEAD -- overlay overlay.lock tools upstream
+          NAME=IPAEngine-0.3.19-Standalone
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
           (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
           cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
-          CODE=$((103115 + GITHUB_RUN_NUMBER))
+          CODE=103241
           SHA=$(sha256sum "dist/$NAME.apk" | cut -d' ' -f1)
-          cat docs/releases/v0.3.19.md > dist/release-notes.txt
-          printf '\nIPAEngine-Release: versionCode=%s asset=%s.apk sha256=%s\n' "$CODE" "$NAME" "$SHA" >> dist/release-notes.txt
           unzip -tq "dist/$NAME.apk"
           printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
@@ -241,60 +230,3 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
-
-  release:
-    needs: [test, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0.3.19-single-run-evidence'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: IpaEngine-v0.3.19
-          path: dist
-      - name: Verify signed artifact and authorized release replacement
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          EXPECTED_OLD_TAG: a543200263ee81b6ea753042534a4e7eff139c0e
-        run: |
-          set -euo pipefail
-          test -s dist/IpaEngine-v0.3.19.apk
-          test -s dist/build-info.txt
-          grep -Fxq "commit=$GITHUB_SHA" dist/build-info.txt
-          grep -Fxq 'package=dev.wenli767.ipaengine.experimental' dist/build-info.txt
-          grep -Fxq 'signing=persistent' dist/build-info.txt
-          (cd dist && sha256sum -c apk.sha256)
-          TAG_SHA=$(gh api "repos/$GH_REPO/git/ref/tags/v0.3.19" --jq '.object.sha')
-          test "$TAG_SHA" = "$EXPECTED_OLD_TAG" || {
-            echo "::error::The release tag has changed unexpectedly; refusing overwrite"
-            exit 1
-          }
-          gh release view v0.3.19 --json isDraft --jq .isDraft | grep -Fxq false
-          echo "Source, signer, APK hash and authorized old release ref verified."
-      - name: Overwrite existing v0.3.19 APK, tag and release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          APK_SHA=$(cut -d' ' -f1 dist/apk.sha256)
-          gh release upload v0.3.19 dist/IpaEngine-v0.3.19.apk --clobber
-          ACTUAL=$(gh api "repos/$GH_REPO/releases/tags/v0.3.19" --jq '.assets[] | select(.name=="IpaEngine-v0.3.19.apk") | .digest')
-          [ "$ACTUAL" = "sha256:$APK_SHA" ] || {
-            echo "::error::Replacement asset digest does not match verified APK"
-            exit 1
-          }
-          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/v0.3.19" \
-            -f sha="$GITHUB_SHA" -F force=true >/dev/null
-          gh release edit v0.3.19 \
-            --target "$GITHUB_SHA" \
-            --title 'IPAEngine v0.3.19 (corrected diagnostic build)' \
-            --notes-file dist/release-notes.txt --latest
-          [ "$(gh api "repos/$GH_REPO/git/ref/tags/v0.3.19" --jq '.object.sha')" = "$GITHUB_SHA" ]
-          [ "$(gh api "repos/$GH_REPO/releases/tags/v0.3.19" --jq '.assets[] | select(.name=="IpaEngine-v0.3.19.apk") | .digest')" = "sha256:$APK_SHA" ]
-          [ "$(gh release view v0.3.19 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA" ]
-          gh release view v0.3.19 --json url --jq .url
-
