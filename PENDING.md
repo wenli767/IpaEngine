@@ -1,5 +1,9 @@
 # IPAEngine fork — current handoff
 
+## Cross-account consolidation · 2026-12-31
+
+[Local account investigation record](docs/performance/local-account-findings.md) captures the available account's discoveries by technical subsystem, with exact build identities, results and uncertainty. The other account is not yet merged; reconcile its evidence (especially JIT/PAuth) before duplicating experiments. This is a documentation checkpoint, not a new build or experiment authorization. Existing active baseline below remains the working control.
+
 ## Active S20 Tiny You baseline · 2026-12-30 22:35 CST
 
 **Owner-confirmed:** standalone v0.3.17 (versionCode 103242, package `dev.wenli767.ipaengine.standalone019`) does **not** reproduce the later Tiny You restart when a Frenzy UI menu is opened. Standard keyboard worked after adding the stock `kbd` service via ADB and allowing iOS downloads to finish. Preserve this exact runtime as the working compatibility control; do not merge the graphics-recovery or keyboard experimental branches into it without an evidence-backed plan.
