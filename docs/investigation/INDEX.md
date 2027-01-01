@@ -20,6 +20,10 @@ Start with the [current handoff](../../PENDING.md) if it is not already loaded. 
 | APK update, channel, signing, archive, standalone 103242/103243/103244 | [Build identity](compatibility.md#build-identity) | [Publishing](../overlay.md#publishing-a-release) |
 | Writer status 3, 525 failures, saved boots | [Standalone short boots](audio.md#standalone-short-boots) | [Offline analysis](scheduling-ipc.md#log-export-by-build) |
 
+## Development history
+
+Start from [main](../../PENDING.md). The original [standalone release](https://github.com/wenli767/IpaEngine/releases/tag/standalone-v0.3.17-103242) preserves the exact APK and source. Superseded source tips are available under `refs/tags/archive/<old-branch>` using the full former branch name. [Archive verification](https://github.com/wenli767/IpaEngine/actions/runs/53190524023). Keep the [keyboard](https://github.com/wenli767/IpaEngine/blob/work/v0.3.17-kbd-auto/PENDING.md) and [graphics recovery](https://github.com/wenli767/IpaEngine/blob/work/v0.3.30-graphics-recovery/PENDING.md) experiments separate.
+
 ## Evidence rules
 
 - One result per subsystem. Use a short heading containing the symptom and technical terms. Include date, exact build and device, setting and effective state, observed result, limitation, and a link to evidence. Link a shared experiment from other topics. Keep commands and rollback in the existing guides.

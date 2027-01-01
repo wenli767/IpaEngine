@@ -19,7 +19,14 @@ January 1 offline replay of two private December 30 S20 Share Logs exports, vers
 | 21:11:07 | 29622373895937 | 30 / 22 / 0 | 28 |
 | 21:30:20 | 30792679841376 | 19 / 13 / 4 | 22 |
 
-Neither retained a positive AudioTrack underrun delta event. These are boot-inclusive recordings. Neither proves uninterrupted audio or an in-game scheduling cause. Count event 122 rows once per boot, even after writer re-enrollment. [Reporter](https://github.com/wenli767/IpaEngine/blob/679482f11632f5a99fc4f22942f3cd752adbd3c8/tools/performance/report.py) · [Frame intervals](graphics.md#standalone-and-hardware-acceleration) · [QoS check](scheduling-ipc.md#s20-adb-tests).
+[The offline reporter](../../tools/performance/report.py) joins each successful status to the immediately preceding event 116 for its sampler. Adjacent polls must have the same generation, writer and sampler, nondecreasing counters and at most 1.5 s separation for the one-second sampler. Failed polls break continuity.
+
+| Export time | Valid intervals | Covered | Running | Runnable waiting |
+| --- | ---: | ---: | ---: | ---: |
+| 21:11:07 | 17 | 17.769 s | 1.605 s | 0.440 s |
+| 21:30:20 | 8 | 8.357 s | 0.582 s | 0.277 s |
+
+All 28 and 22 retained re-prime/underrun counter pairs respectively were zero. Neither retained a positive AudioTrack underrun delta event. These are boot-inclusive recordings. Neither proves uninterrupted audio or an in-game scheduling cause. Count event 122 rows once per boot, even after writer re-enrollment. [Reporter](https://github.com/wenli767/IpaEngine/blob/679482f11632f5a99fc4f22942f3cd752adbd3c8/tools/performance/report.py) · [Frame intervals](graphics.md#standalone-and-hardware-acceleration) · [QoS check](scheduling-ipc.md#s20-adb-tests).
 
 ## Writer and playback
 

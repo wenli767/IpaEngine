@@ -296,6 +296,31 @@ WRITER_STATUS = {
 }
 
 
+def writer_intervals(by):
+    """Use adjacent target polls only. Event 116 is also used for unrelated tasks."""
+    rows = {r[1]: r for r in by[116] if r[0] == 1}
+    total = run = wait = count = 0
+    previous = None
+    for poll in sorted((r for r in by[122] if r[0] == 1), key=lambda r: r[1]):
+        row = rows.get(poll[1] - 1)
+        key = tuple(poll[5:8])
+        if poll[8] or not all(key) or not row or row[5] != poll[7] or row[3] > poll[3]:
+            previous = None
+            continue
+        if previous and previous[0] == key:
+            before = previous[1]
+            delta = row[3] - before[3]
+            # Sampling sleeps one second. Exclude long pauses and reset counters.
+            if (0 < delta <= 1500 * MS and all(row[i] >= before[i] for i in (6, 7, 8))
+                    and row[6] - before[6] <= delta and row[7] - before[7] <= delta):
+                count += 1
+                total += delta
+                run += row[6] - before[6]
+                wait += row[7] - before[7]
+        previous = key, row
+    return count, total, run, wait
+
+
 def cadence_evidence(by, origin):
     """Same-boot observations only. Android applies cannot identify unique scene frames."""
     lines = []
@@ -303,6 +328,14 @@ def cadence_evidence(by, origin):
     if polls:
         lines.append("Writer polls by status: " + ", ".join(
             f"{code} {WRITER_STATUS.get(code, 'unknown')}={count}" for code, count in sorted(polls.items())))
+    if polls:
+        count, total, run, wait = writer_intervals(by)
+        if count:
+            lines.append(f"Adjacent writer intervals {count} covering {total/SECONDS:.3f}s, "
+                         f"running {run/SECONDS:.3f}s, runnable waiting {wait/SECONDS:.3f}s. "
+                         "Partial coverage only. Wait time does not establish a missed audio deadline.")
+        else:
+            lines.append("No adjacent validated writer intervals. Scheduling delay is unknown.")
     applies = defaultdict(list)
     for r in by[81]:
         applies[r[5]].append(r[3])

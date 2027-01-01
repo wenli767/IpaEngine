@@ -15,6 +15,16 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_writer_intervals_require_adjacent_valid_polls_and_stable_identity(self):
+        def pair(time, running, queued, identity=22, status=0):
+            return [(1, 116, time, time, identity, running * MS, queued * MS, time),
+                    (1, 122, time, time, 33, 44, identity, status)]
+        rows = (pair(10, 0, 0) + pair(1010, 125, 25) + pair(1110, 150, 40, status=3)
+                + pair(1200, 190, 50) + pair(1300, 200, 70, identity=23)
+                + pair(1400, 205, 80) + pair(1500, 1, 1) + pair(4000, 2, 2))
+        self.assertIn("Adjacent writer intervals 1 covering 1.000s, running 0.125s, runnable waiting 0.025s",
+                      self.summarize(rows, schema=3))
+
     def test_writer_reasons_and_audio_counters_follow_apply_generation(self):
         rows = [(4, 81, 1, 1, 1, 99, 0, 0), (4, 81, 150, 150, 2, 70, 0, 0),
                 (4, 81, 210, 210, 1, 100, 0, 0), (1, 122, 30, 30, 1, 2, 3, 12),
