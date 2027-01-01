@@ -8,6 +8,7 @@
     <string name="fetch_waiting">في انتظار مصدر iOS…</string>
     <string name="fetch_error">لا يمكن الوصول إلى مصدر iOS. تحقق من كابل USB ومن adb reverse على الكمبيوتر.</string>
     <string name="fetch_error_apple">تعذّر الوصول إلى خادم Apple. تحقق من اتصال الإنترنت.</string>
+    <string name="fetch_missing">لا تزال بعض أجزاء iOS بحاجة إلى التنزيل. أعد الاتصال بالإنترنت للمتابعة.</string>
     <string name="fetch_hide">إخفاء</string>
     <string name="fetch_files">جارٍ تنزيل ملفات iOS…</string>
 
@@ -42,6 +43,18 @@
     <string name="home_pin">إضافة إلى الشاشة الرئيسية</string>
     <string name="home_pin_unsupported">هذه الواجهة لا تدعم إضافة الاختصارات.</string>
     <string name="home_uninstall">إزالة</string>
+    <string name="record_menu">تسجيل السجلات</string>
+    <string name="record_confirm">تسجيل سجلات %1$s؟</string>
+    <string name="record_detail">سيُعاد تشغيل النظام ويُفتح التطبيق. كرّر المشكلة، ثم عُد إلى هنا واضغط «إيقاف ومشاركة».\n\nقد يكون التطبيق أبطأ أثناء ذلك. قد تحتوي السجلات على بيانات شخصية، وتبقى على هذا الهاتف حتى تشاركها.</string>
+    <string name="record_start">تسجيل</string>
+    <string name="record_title">يُسجَّل الآن: %1$s</string>
+    <string name="record_text">افتح التطبيق وكرّر المشكلة، ثم أوقف التسجيل من هنا. سيتوقف النظام أيضًا.</string>
+    <string name="record_discard">تجاهل</string>
+    <string name="record_share">إيقاف ومشاركة</string>
+    <string name="record_ready">مشاركة السجلات؟ (%1$s)</string>
+    <string name="record_warning">قد تحتوي على بيانات شخصية: أسماء ملفات، وما يكتبه التطبيق، وأجزاء مما يحفظه أو يرسله. ما يُرفق ببلاغ عام على الإنترنت يمكن لأي شخص قراءته.</string>
+    <string name="record_send">مشاركة</string>
+    <string name="record_failed">لا يمكن تسجيل هذا التطبيق.</string>
     <string name="home_uninstall_confirm">إزالة %1$s؟</string>
     <string name="home_uninstall_detail">سيُحذف التطبيق وبياناته. إذا كان النظام يعمل فسيتوقف.</string>
     <string name="home_uninstall_shortcut">سيصبح اختصاره رماديًا. لا يسمح أندرويد بإزالته إلا لك: اضغط عليه مطولًا ثم اسحبه إلى «إزالة».</string>
@@ -89,5 +102,15 @@
     <string name="install_close">إغلاق</string>
     <string name="install_copying">جارٍ نسخ التطبيق</string>
     <string name="install_installed">تم التثبيت</string>
+    <string name="install_left_out">أجزاء مشفّرة من المتجر لم تُثبَّت، لذا لن تعمل ميزاتها:\n%1$s</string>
     <string name="install_cancel_late">النظام يثبّته الآن، لذا لا يمكن الإلغاء.</string>
+    <string name="ipa_runtime_logging">التسجيل</string>
+    <string name="ipa_runtime_logging_detail">أوقف تسجيل IpaEngine ومشاركة السجلات. أعد تشغيل iOS لتطبيق الإعداد. قد تستمر رسائل تشخيص نظام Android.</string>
+    <string name="ipa_runtime_logging_disabled">فعّل التسجيل في الإعدادات لتسجيل السجلات أو مشاركتها.</string>
+    <string name="ipa_performance_logging">تسجيل الأداء</string>
+    <string name="ipa_performance_logging_detail">يسجّل توقيتات الأداء عند بدء iOS التالي. تتضمنها مشاركة السجلات عند تفعيل الخيار. يؤدي إيقافه إلى استبعادها من المشاركة فورًا وإيقاف التسجيل عند إعادة التشغيل التالية.</string>
+    <string name="ipa_mark_opening">علامة الفتح</string>
+    <string name="ipa_mark_playable">علامة الجاهزية</string>
+    <string name="ipa_mark_opening_a11y">سجّل فتح Tiny Town</string>
+    <string name="ipa_mark_playable_a11y">سجّل جاهزية Tiny Town للعب</string>
 </resources>

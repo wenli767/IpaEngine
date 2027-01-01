@@ -83,14 +83,14 @@ final class FetchProgress {
     private boolean failed;  // at the last look
     private boolean shown;   // iOS's app is on screen, no start screen
 
-    private FetchProgress(Activity a) {
+    private FetchProgress(Activity a, PerformanceOverlay performance) {
         activity = a;
-        badge = new FetchBadge(a);
+        badge = new FetchBadge(a, performance);
     }
 
     /** Starts watching the store for `a` until stop. */
-    static FetchProgress attach(Activity a) {
-        FetchProgress p = new FetchProgress(a);
+    static FetchProgress attach(Activity a, PerformanceOverlay performance) {
+        FetchProgress p = new FetchProgress(a, performance);
         p.main.postDelayed(p.tick, FIRST_LOOK_MS);
         return p;
     }
@@ -149,7 +149,7 @@ final class FetchProgress {
         bar = ui.progress(body, 0);
         line = ui.label(body, "", 14, ui.textSecondary);
         line.setPadding(0, ui.dp(8), 0, 0);
-        error = ui.label(body, LazyStore.unreachable(activity), 14, ui.error);
+        error = ui.label(body, LazyStore.missing(activity), 14, ui.error);
         error.setPadding(0, ui.dp(8), 0, 0);
         dialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.fetch_title)

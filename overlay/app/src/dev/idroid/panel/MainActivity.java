@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private volatile boolean linkDecided;  // this link's answer to whose volume is newer is in
     private volatile boolean muteReplay;  // the answer's: the level from before it is not applied
     private PanelView panel;
+    private NumberPad pad;
     private int appliedThemeMode = ThemePrefs.SYSTEM;
     private GuestQuickActions quickActions;
     private PerformanceOverlay performance;
@@ -198,6 +199,7 @@ public final class MainActivity extends Activity {
     private boolean watch;
     private boolean mac;
     private android.widget.FrameLayout macRoot;
+    private android.widget.Button performanceMarker;
     private int lastDensityDpi;
     private MacControls macControls;
     private MacExternalDisplay macExternal;
@@ -211,6 +213,7 @@ public final class MainActivity extends Activity {
     private FetchProgress fetchProgress;
     /** iOS's questions, over iOS; null before onCreate got that far. */
     private AskDialog asks;
+    private AppTurn turn;  // app mode only
     /** App mode's start screen; null in the other modes. */
     private StartScreen startScreen;
 
@@ -342,8 +345,7 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
-        fetchProgress = FetchProgress.attach(this);  // the lazy store's progress, over iOS
-        asks = new AskDialog(this);
+        asks = new AskDialog(this, this::showHome);
         displayManager = getSystemService(DisplayManager.class);
         powerManager = getSystemService(android.os.PowerManager.class);
         BatteryLink.start(this);  // the phone's battery, for the iOS running here
@@ -377,6 +379,7 @@ public final class MainActivity extends Activity {
 
         audio = getSystemService(android.media.AudioManager.class);
         maxVolume = Math.max(1, audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         sentVolume = getSharedPreferences("volume", MODE_PRIVATE).getFloat("sent", -1);
         Device device = Device.current(this);
         watch = device == Device.WATCH;
@@ -394,10 +397,10 @@ public final class MainActivity extends Activity {
         panel = new PanelView(this);
         if (appMode(device)) {
             startScreen = new StartScreen(this, panel);
+            turn = new AppTurn(this, panel, this::applyRequestedOrientation);
             panel.setWholeEdgesBack(true);
         }
-        boolean portraitOnly = !watch && !mac && orientationLock == null;
-        if (portraitOnly) panel.setPortraitLocked(true);
+        if (!watch && !mac && orientationLock == null) panel.setPortraitLocked(true);  // until AppTurn says
         if (orientationLock != null) {
             panel.onOrientationResynced(orientationLock::onOrientationSettled);
             applyRequestedOrientation(orientationLock.initialRequestedOrientation());
@@ -409,7 +412,6 @@ public final class MainActivity extends Activity {
         if (device.ios()) {
             homeReady = new HomeReady(this, panel, new GuestShare(this, device.home(this)), () -> {
                 if (orientationLock != null) orientationLock.onHomeReady();
-                if (portraitOnly) lockGuestPortrait(device);
                 runOnUiThread(bluetooth::reconcile);
             });
         }
@@ -435,6 +437,35 @@ public final class MainActivity extends Activity {
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
         overlayParams.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
         root.addView(performance, overlayParams);
+        fetchProgress = FetchProgress.attach(this, performance);
+        if (device == Device.PHONE && appMode(device) && NumberPad.mode(this) == NumberPad.PAD) {
+            // The phone panel container already tracks the navigation bar and display cutout.
+            android.widget.FrameLayout host = content instanceof android.widget.FrameLayout
+                    ? (android.widget.FrameLayout) content : root;
+            pad = new NumberPad(this, () -> link);
+            host.addView(pad);
+        }
+        if (device == Device.PHONE && appMode(device)) {
+            performanceMarker = new android.widget.Button(this);
+            performanceMarker.setTextSize(12);
+            performanceMarker.setAllCaps(false);
+            float markerDensity = getResources().getDisplayMetrics().density;
+            performanceMarker.setMinHeight(Math.round(48 * markerDensity));
+            performanceMarker.setMinWidth(Math.round(48 * markerDensity));
+            performanceMarker.setVisibility(View.GONE);
+            performanceMarker.setOnClickListener(v -> {
+                if (PerformanceCapture.markTinyTown(this)) {
+                    syncPerformanceMarker(isInPictureInPictureMode());
+                }
+            });
+            android.widget.FrameLayout.LayoutParams markerParams = new android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.END);
+            markerParams.topMargin = Math.round(64 * markerDensity);
+            markerParams.setMarginEnd(Math.round(12 * markerDensity));
+            root.addView(performanceMarker, markerParams);
+        }
         setContentView(root);
         if (device == Device.PHONE && hasPip(this)) panel.onLayout(this::updatePip);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
@@ -475,6 +506,7 @@ public final class MainActivity extends Activity {
 
     /** A completed back with no left-edge gesture closes macOS IME, takes iOS Home, or leaves the app. */
     private void backWithoutGesture() {
+        if (pad != null && pad.collapse()) return;
         if (macControls != null && macControls.isBarOpen()) {
             macControls.closeBar();
             return;
@@ -660,6 +692,9 @@ public final class MainActivity extends Activity {
             case KeyEvent.KEYCODE_VOLUME_UP:
             case KeyEvent.KEYCODE_VOLUME_DOWN:
                 if (watch) { usage = 0; break; }  // the Digital Crown, below
+                // In app mode there is no SpringBoard to answer them: Android changes the media
+                // volume and shows its slider, and volumePoll tells iOS the level.
+                if (appMode(Device.current(this))) return super.dispatchKeyEvent(e);
                 if (e.getRepeatCount() == 0 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP))
                     volumeKeys.handle(e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP,
                             e.getAction() == KeyEvent.ACTION_DOWN, e.isCanceled(), !mac);
@@ -843,7 +878,11 @@ public final class MainActivity extends Activity {
         WindowInsetsController c = getWindow().getInsetsController();
         if (c == null) return;
         if (barsShown) {
-            c.show(WindowInsets.Type.systemBars());
+            // Lying, the picture needs the status bar's height; a swipe from the top shows the bar.
+            boolean lying = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.show(lying ? WindowInsets.Type.navigationBars() : WindowInsets.Type.systemBars());
+            if (lying) c.hide(WindowInsets.Type.statusBars());
             return;
         }
         c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -952,18 +991,6 @@ public final class MainActivity extends Activity {
         return device.ios() && appMode(device, this);
     }
 
-    /**
-     * Turns iOS's orientation lock on, now and again over the next 15 s: SpringBoard sets the
-     * lock it saved once it is up, which can follow the Home Screen's ready signal.
-     */
-    private void lockGuestPortrait(Device device) {
-        for (long delay : new long[] {0, 2000, 5000, 15000}) {
-            panel.postDelayed(() -> {
-                if (!isDestroyed()) new Thread(() -> Installer.setOrientationLocked(this, device, true)).start();
-            }, delay);
-        }
-    }
-
     /** The window's orientation from what the orientation lock is now (any thread). */
     private void syncRequestedOrientation() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
@@ -982,7 +1009,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void syncPerformanceMarker(boolean inPip) {
+        if (performanceMarker == null) return;
+        boolean active = resumed && !inPip && PerformanceCapture.selected(this)
+                && PerformanceCapture.effective();
+        performanceMarker.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (active) {
+            boolean opening = PerformanceCapture.nextTinyTownOpens(this);
+            performanceMarker.setText(opening ? R.string.ipa_mark_opening : R.string.ipa_mark_playable);
+            performanceMarker.setContentDescription(getString(
+                    opening ? R.string.ipa_mark_opening_a11y : R.string.ipa_mark_playable_a11y));
+        }
+    }
+
     private void syncPerformanceOverlay(boolean inPip) {
+        syncPerformanceMarker(inPip);
         if (performance == null) return;
         boolean hidden = !resumed || inPip
                 || (macControls != null && macControls.isBarOpen());
@@ -991,6 +1032,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean small, android.content.res.Configuration config) {
         super.onPictureInPictureModeChanged(small, config);
+        if (pad != null) pad.setVisibility(small ? View.GONE : View.VISIBLE);
         // 画中画和窗口焦点回调的顺序因系统而异，缩小时立即停止采集。
         if (mic != null) mic.focus(!small && resumed && hasWindowFocus());
         bluetooth.focus(resumed && hasWindowFocus() && !small);
@@ -1032,6 +1074,8 @@ public final class MainActivity extends Activity {
         }
         if (mac && macControls != null) macControls.updateHardwareKeyboard(newConfig);
         if (panel != null && !mac && !watch) panel.syncRotation();
+        if (turn != null && resumed) turn.update();
+        if (barsShown) applyImmersiveMode();
     }
 
     private void applyPanelBrightness() {
@@ -1070,6 +1114,7 @@ public final class MainActivity extends Activity {
         }
         resumed = true;
         if (asks != null) asks.start();
+        if (turn != null) turn.start();
         refreshPowerState();
         bluetooth.focus(hasWindowFocus() && !isInPictureInPictureMode());
         syncMacDisplay();
@@ -1101,11 +1146,13 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         resumed = false;
         if (asks != null) asks.stop();
+        if (turn != null) turn.stop();
         bluetooth.focus(false);
         returnKey.cancel();
         inputFocus(false);
         volumeKeys.cancel();
         if (bootHelp != null) bootHelp.hide();
+        syncPerformanceMarker(isInPictureInPictureMode());
         if (performance != null) performance.stop();
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(reapplyImmersive);
@@ -1196,6 +1243,9 @@ public final class MainActivity extends Activity {
                 }
                 BackgroundService.start(app);
             }
+            runOnUiThread(() -> {
+                if (link == startLink) syncPerformanceMarker(isInPictureInPictureMode());
+            });
             // The Mac has no SendToAndroid poller. Refresh Android's cached roots after repair.
             if (Device.current(app) == Device.MAC) IosFiles.rootsChanged(app);
             // A reconnect skips GuestFiles.install. Never create input for a running guest.

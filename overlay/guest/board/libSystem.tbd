@@ -6,7 +6,7 @@ install-name:    '/usr/lib/libSystem.B.dylib'
 current-version: 1351
 exports:
   - targets:     [ arm64-ios, arm64e-ios ]
-    symbols:     [ __dispatch_main_q, _close, _dispatch_after_f, _dispatch_get_global_queue, _dispatch_time, _dlopen, _dlsym, _gettimeofday, _mkfifo,
-                   _notify_post, _notify_register_dispatch, _open, _pthread_create, _read, _unlink, _vsnprintf, _write,
+    symbols:     [ __dispatch_main_q, _close, _dispatch_after_f, _dispatch_get_global_queue, _dispatch_time, _dlopen, _dlsym, _getenv, _gettimeofday, _mkfifo,
+                   _notify_get_state, _notify_post, _notify_register_check, _notify_register_dispatch, _notify_set_state, _open, _pthread_create, _read, _unlink, _vsnprintf, _write,
                    __NSConcreteGlobalBlock, __NSConcreteStackBlock ]
 ...

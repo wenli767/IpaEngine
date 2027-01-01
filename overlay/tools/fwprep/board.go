@@ -70,6 +70,7 @@ var ipaBoardJobs = map[string]bool{
 	"com.apple.mDNSResponder.reloaded":         true,
 	"com.apple.audiomxd":                       true,
 	"com.apple.mediaplaybackd":                 true,
+	"com.apple.mediaparserd":                   true, // video and sound files, for mediaplaybackd
 	"com.apple.videocodecd":                    true,
 	"com.apple.cameracaptured":                 true,
 	"com.apple.pasteboard.pasted":              true,

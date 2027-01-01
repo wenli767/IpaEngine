@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
+#include "ipa_diagnostic.h"
 #include "trap.h"
 
 #include <atomic>
@@ -68,6 +70,7 @@ static void call(ucontext_t* uc) {
     x[0] = commpage::absolute_time();
     return;
   }
+  performance::MainTrapCpu main_cpu;
   if (num == 0x80000000ull) {  // platform call
     switch (static_cast<uint32_t>(x[3])) {
       case 2:  // set cthread: the guest's TPIDRRO_EL0, which its code reads from x18
@@ -91,7 +94,21 @@ static void call(ucontext_t* uc) {
          (unsigned long long)x[0], (unsigned long long)x[1], (unsigned long long)x[2],
          (unsigned long long)x[3], (unsigned long long)x[4], (unsigned long long)x[5]);
     if (log_on(Log::kTrap) && log_on(Log::kCaller)) log_frames(c.th ? c.th->host_tid : 0, uc);
+    uint64_t category = 0;
+    if (performance::ring) {
+      switch (n) {
+        case gen::M_mach_msg_trap: case gen::M_mach_msg_overwrite_trap: case gen::M_mach_msg2_trap:
+          category = 1; break;
+        case gen::M_semaphore_wait_trap: case gen::M_semaphore_wait_signal_trap:
+        case gen::M_semaphore_timedwait_trap: case gen::M_semaphore_timedwait_signal_trap:
+          category = 2; break;
+      }
+    }
+    performance::Wait wait(50, category, 16);
+    diagnostic::IpcOperation operation(category == 1 ? a[1] : 0);
     uint64_t kr = mach(c, n, a);
+    operation.finish(kr);
+    wait.finish();
     ILOG(kTrap, "[%d] mach %s(%#llx, %#llx, %#llx, %#llx) = %#llx", c.th ? c.th->host_tid : 0,
          mach_name(n), (unsigned long long)a[0], (unsigned long long)a[1],
          (unsigned long long)a[2], (unsigned long long)a[3], (unsigned long long)kr);
@@ -132,10 +149,30 @@ static void call(ucontext_t* uc) {
     }
     return;
   }
+  uint64_t category = 0;
+  if (performance::ring) {
+    switch (n) {
+      case gen::B_kevent: case gen::B_kevent64: case gen::B_kevent_qos: case gen::B_kevent_id:
+      case gen::B_poll: case gen::B_select:
+        category = 3; break;
+      case gen::B_ulock_wait: case gen::B_ulock_wait2:
+      case gen::B_psynch_cvwait: case gen::B_psynch_mutexwait:
+        category = 4; break;
+      case gen::B_open: case gen::B_open_nocancel: case gen::B_pread: case gen::B_pread_nocancel:
+        category = 5; break;
+      case gen::B_connect: case gen::B_connect_nocancel: case gen::B_connectx:
+      case gen::B_recvmsg: case gen::B_recvfrom: case gen::B_sendmsg: case gen::B_sendto:
+        category = 6; break;
+      case gen::B_read: case gen::B_read_nocancel: case gen::B_readv:
+        category = 7; break;
+    }
+  }
+  performance::Wait wait(50, category, 16);
   Sys r = bsd(c, n, a);
   // The host's kernel read a part of the dyld cache not fetched yet: fetch it, and again.
   for (int i = 0; i < 4 && __builtin_expect(r.err == darwin::EFAULT_, 0) && lazy::fill_args(a, 6); ++i)
     r = bsd(c, n, a);
+  wait.finish();
   ILOG(kTrap, "[%d] %s(%#llx, %#llx, %#llx, %#llx) = %s%#llx", c.th ? c.th->host_tid : 0,
        bsd_name(n), (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2],
        (unsigned long long)a[3], r.err ? "errno " : "",

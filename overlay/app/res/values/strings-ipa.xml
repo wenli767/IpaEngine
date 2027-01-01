@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- IpaEngine's own strings. -->
 <resources>
+    <string name="ipa_gpu_trial">Experimental GPU block release</string>
+    <string name="ipa_gpu_trial_detail">Defer eligible small GPU block releases. Stop iOS and reopen to apply. Enable Performance overlay for wait measurements.</string>
     <!-- The running notification's button that ends iOS and the app (StopRuntime). -->
     <string name="running_stop">Stop</string>
 
@@ -11,6 +13,7 @@
     <string name="fetch_waiting">Waiting for the iOS source…</string>
     <string name="fetch_error">Cannot reach the iOS source. Check the USB cable and adb reverse on the computer.</string>
     <string name="fetch_error_apple">Cannot reach Apple\'s server. Check the internet connection.</string>
+    <string name="fetch_missing">Some parts of iOS still need downloading. Reconnect to the internet to continue.</string>
     <string name="fetch_hide">Hide</string>
     <string name="fetch_files">Downloading iOS files…</string>
 
@@ -49,6 +52,19 @@
     <string name="home_pin">Add to home screen</string>
     <string name="home_pin_unsupported">This launcher cannot add shortcuts.</string>
     <string name="home_uninstall">Uninstall</string>
+    <!-- Recording logs of one app (RecordLog). -->
+    <string name="record_menu">Record logs</string>
+    <string name="record_confirm">Record logs of %1$s?</string>
+    <string name="record_detail">iOS restarts and the app opens. Repeat the problem, then come back here and tap Stop and share.\n\nThe app can be slower meanwhile. The logs can hold personal data. They stay on this phone until you share them.</string>
+    <string name="record_start">Record</string>
+    <string name="record_title">Recording logs of %1$s</string>
+    <string name="record_text">Open the app and repeat the problem, then stop here. iOS stops too.</string>
+    <string name="record_discard">Discard</string>
+    <string name="record_share">Stop and share</string>
+    <string name="record_ready">Share the logs? (%1$s)</string>
+    <string name="record_warning">They can hold personal data: names of files, what the app prints, and parts of what it saves or sends. A GitHub issue is public, so anyone can read logs attached to it.</string>
+    <string name="record_send">Share</string>
+    <string name="record_failed">This app cannot be recorded.</string>
     <string name="home_uninstall_confirm">Uninstall %1$s?</string>
     <string name="home_uninstall_detail">The app and its data are deleted. If iOS is running, it stops.</string>
     <string name="home_uninstall_shortcut">Its shortcut turns grey. Android lets only you remove it: hold it, then drag it to Remove.</string>
@@ -81,6 +97,12 @@
     <string name="ipa_graphics_sharp">Sharp (3×)</string>
     <string name="ipa_graphics_fast">Fast (2×)</string>
     <string name="ipa_graphics_next">Applies the next time iOS starts</string>
+    <string name="ipa_preload">Preload iOS files</string>
+    <string name="ipa_preload_off">Off</string>
+    <string name="ipa_preload_on">On · unmetered start</string>
+    <string name="ipa_preload_enable">Turn on</string>
+    <string name="ipa_preload_disable">Turn off</string>
+    <string name="ipa_preload_details">When iOS starts on an unmetered connection, download missing parts of the emoji font and shared libraries in the background. This may reduce pauses in apps. Up to 64 MiB of files will be cached. Network usage varies. Turning this off keeps cached files and skips future preloads.</string>
     <string name="ipa_settings_stop">Stop iOS</string>
     <string name="ipa_settings_stop_detail">Ends iOS and closes the app to free its memory</string>
     <string name="ipa_settings_stop_confirm">iOS stops and the app closes. Installed apps and their data stay.</string>
@@ -100,5 +122,15 @@
     <string name="install_close">Close</string>
     <string name="install_copying">Copying the app</string>
     <string name="install_installed">Installed</string>
+    <string name="install_left_out">Installed without these parts, which the App Store encrypted. Their features will not work:\n%1$s</string>
     <string name="install_cancel_late">iOS is already installing it, so it cannot be cancelled now.</string>
+    <string name="ipa_runtime_logging">Logging</string>
+    <string name="ipa_runtime_logging_detail">Turn off IpaEngine logging and log sharing. Restart iOS to apply. Android system diagnostics may still appear.</string>
+    <string name="ipa_runtime_logging_disabled">Turn on Logging in Settings to record or share logs.</string>
+    <string name="ipa_performance_logging">Performance logging</string>
+    <string name="ipa_performance_logging_detail">Record performance timings from the next iOS start. Share logs includes them while this switch is on. Turning it off hides them from exports immediately and stops recording at the next restart.</string>
+    <string name="ipa_mark_opening">Mark opening</string>
+    <string name="ipa_mark_playable">Mark playable</string>
+    <string name="ipa_mark_opening_a11y">Mark Tiny Town opening</string>
+    <string name="ipa_mark_playable_a11y">Mark Tiny Town playable</string>
 </resources>

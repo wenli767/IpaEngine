@@ -184,6 +184,7 @@ final class Installer {
                 // The daemon would refuse this too, but only after copying it into the inbox.
                 failure = incomplete;
             } else {
+                leaveOutEncrypted(part, job.id);
                 // 先记录等待状态再发布完整目录，避免覆盖客体刚写回的结果。
                 store.save(job, "waiting", "");
                 if (!part.renameTo(new File(inbox, job.id))) throw new IOException("Cannot publish IPA");
@@ -203,6 +204,18 @@ final class Installer {
         }
         if (failure != null) store.fail(job, staging, failure);
         else wake(new File(inbox, ".wake"));
+    }
+
+    /** Deletes the unpacked app's encrypted extensions; the dialog names them once it is installed. */
+    private static void leaveOutEncrypted(File part, String id) {
+        StringBuilder names = new StringBuilder();
+        for (File extension : IpaPayload.encryptedExtensions(part)) {
+            InstallJobs.deletePart(extension);
+            String name = extension.getName().replaceFirst("\\.appex$", "");
+            Log.i(TAG, "Left out an encrypted extension: " + name);
+            names.append(names.length() == 0 ? "" : "\n").append(name);
+        }
+        if (names.length() > 0) InstallDialog.leftOut(id, names.toString());
     }
 
     static void manageHelper(Activity activity, Device device) {

@@ -34,6 +34,7 @@ typedef struct { double x, y, w, h; } CGRect;
 extern void *dlopen(const char *path, int mode);
 extern void *dlsym(void *handle, const char *symbol);
 extern int open(const char *path, int flags, ...);
+extern char *getenv(const char *name);
 extern ssize_t read(int fd, void *buf, size_t n);
 extern ssize_t write(int fd, const void *buf, size_t n);
 extern int close(int fd);
@@ -41,6 +42,7 @@ extern int vsnprintf(char *buf, size_t n, const char *fmt, __builtin_va_list ap)
 extern int gettimeofday(void *tv, void *tz);
 extern unsigned notify_post(const char *name);
 extern unsigned notify_register_dispatch(const char *name, int *token, void *queue, void *handler);
+extern unsigned notify_get_state(int token, unsigned long *state);
 extern char _dispatch_main_q[];
 extern int unlink(const char *path);
 extern int mkfifo(const char *path, unsigned short mode);
@@ -60,6 +62,7 @@ static const char kLog[] = "/private/var/tmp/ipa-board.log";
 static const char kOpen[] = "/private/var/idroid/app-open";
 static const char kBack[] = "/private/var/idroid/app-back";
 static const char kRebuild[] = "/private/var/idroid/ls-rebuild";
+static const char kTurns[] = "/private/var/idroid/app-turns";
 
 static id (*getClass)(const char *);
 static SEL (*selector)(const char *);
@@ -76,7 +79,10 @@ static void (*poolPop)(void *);
 #define M1(R, o, s, T1, a) ((R(*)(id, SEL, T1))msgSend)((id)(o), selector(s), a)
 #define M2(R, o, s, T1, a, T2, b) ((R(*)(id, SEL, T1, T2))msgSend)((id)(o), selector(s), a, b)
 
+static int quietLog;
+
 static void blog(const char *fmt, ...) {
+  if (quietLog) return;
   struct { long sec; int usec; } tv;
   gettimeofday(&tv, 0);
   char buf[512];
@@ -199,6 +205,9 @@ static void watchContent(void *arg) {
 }
 
 static void showApp(void);
+static void setHeld(void *arg);
+static void writeTurns(long mask);
+static long g_turns;
 
 static void relaunch(void *arg) {
   if ((long)arg != g_app) return;
@@ -258,6 +267,7 @@ static void openOther(void *arg) {
       return;
     }
     // It runs already: only the start screen is to go away.
+    if (g_scene) writeTurns(g_turns);
     if (g_ready) {
       g_ready = 0;
       bootDone();
@@ -521,8 +531,8 @@ static void watchBacks(void) {
   notify_register_dispatch("ma7moud3ly.ipaengine.back.none", &token, _dispatch_main_q, ^(int t) { (void)t, answerBack('N'); });
 }
 
-// Reads kOpen: 'B' is a back, 'A' an answer (readAnswers), any other byte an open. On its own thread. The Android app sees by
-// the FIFO having a reader that ipa-board takes opens.
+// Reads kOpen: 'B' is a back, 'A' an answer (readAnswers), '1' to '4' how the phone is held (setHeld), any other
+// byte an open. On its own thread. The Android app sees by the FIFO having a reader that ipa-board takes opens.
 static void *watchOpens(void *arg) {
   (void)arg;
   mkfifo(kOpen, 0666);
@@ -534,7 +544,10 @@ static void *watchOpens(void *arg) {
   char buf[16];
   ssize_t n;
   while ((n = read(fd, buf, sizeof buf)) > 0)
-    for (ssize_t i = 0; i < n; i++) onMain(0, buf[i] == 'B' ? goBack : buf[i] == 'A' ? readAnswers : openOther, 0);
+    for (ssize_t i = 0; i < n; i++) {
+      if (buf[i] >= '1' && buf[i] <= '4') onMain(0, setHeld, (void *)(long)(buf[i] - '0'));
+      else onMain(0, buf[i] == 'B' ? goBack : buf[i] == 'A' ? readAnswers : openOther, 0);
+    }
   blog("no more opens");
   close(fd);
   return 0;
@@ -662,7 +675,99 @@ static void updateFocus(void *arg) {
   if (target) M0(void, target, "release");
 }
 
+// Which way up the app is. Orientations have UIInterfaceOrientation's numbers: 1 portrait, 2 upside
+// down, 3 and 4 landscape, the phone's top to the left and to the right (UIDeviceOrientation numbers
+// the way the phone is held the same). A mask has the bit 1 << n for each. The app turns its own
+// picture, as on an iPhone, in a scene that stays portrait. All on the main queue.
+enum { kPortrait = 1, kLandscapeRight = 3, kLandscapeLeft = 4 };
+enum { kTurnedByApp = 100 };  // UIApplicationSceneInterfaceOrientationMode "legacy", SpringBoard's for iPhone apps
+static long g_held = kPortrait;  // how the phone is held, as the Android app said last
+static long g_declared;  // the mask in the app's Info.plist
+static long g_said;  // the mask of the app's front screen, from ipa-back.dylib; 0 until it has said
+static long g_turns;  // the mask kTurns has
+
+// The mask the app's Info.plist declares, portrait where it has none.
+static long declaredTurns(void) {
+  static const struct { const char *name; long turn; } kNames[] = {
+      {"UIInterfaceOrientationPortrait", kPortrait}, {"UIInterfaceOrientationPortraitUpsideDown", 2},
+      {"UIInterfaceOrientationLandscapeRight", kLandscapeRight}, {"UIInterfaceOrientationLandscapeLeft", kLandscapeLeft}};
+  static const char kProxy[] = "applicationProxyForIdentifier:";
+  id proxies = getClass("LSApplicationProxy"), proxy = can(proxies, kProxy) ? M1(id, proxies, kProxy, id, str(g_ident)) : 0;
+  id url = proxy && can(proxy, "bundleURL") ? M0(id, proxy, "bundleURL") : 0;
+  id bundle = url ? M1(id, getClass("NSBundle"), "bundleWithURL:", id, url) : 0;
+  id names = bundle ? M1(id, bundle, "objectForInfoDictionaryKey:", id, str("UISupportedInterfaceOrientations")) : 0;
+  long mask = 0;
+  if (names && M1(BOOL, names, "isKindOfClass:", id, getClass("NSArray")))
+    for (unsigned i = 0; i < sizeof kNames / sizeof *kNames; i++)
+      if (M1(BOOL, names, "containsObject:", id, str(kNames[i].name))) mask |= 1L << kNames[i].turn;
+  return mask ? mask : 1L << kPortrait;
+}
+
+// Writes the mask for the Android app, which turns its window and answers with how the phone is held.
+static void writeTurns(long mask) {
+  char text[8];
+  g_turns = mask;
+  format(text, sizeof text, "%02ld\n", mask & 0x1e);  // always as long: a reader never sees half of it
+  int fd = open(kTurns, O_WRONLY | O_CREAT, 0644);
+  if (fd < 0) return;
+  write(fd, text, 3);
+  close(fd);
+}
+
+// How the app is told the phone is held: as it is, or as the app can be shown, `was` before the others.
+static long turnFor(long mask, long was) {
+  if (mask >> g_held & 1) return g_held;
+  if (was >= kPortrait && was <= kLandscapeLeft && mask >> was & 1) return was;
+  return mask >> kPortrait & 1 ? kPortrait : mask >> kLandscapeRight & 1 ? kLandscapeRight
+                                         : mask >> kLandscapeLeft & 1 ? kLandscapeLeft : kPortrait;
+}
+
+// Tells the scene how the phone is held, and which way up the app has turned.
+static void updateTurn(void *arg) {
+  (void)arg;
+  if (!g_scene || !M0(BOOL, g_scene, "isValid")) return;
+  long mask = g_said ? g_said : g_declared;
+  id client = M0(id, g_scene, "clientSettings"), settings = M0(id, g_scene, "settings");
+  if (mask != g_turns) {
+    blog("the app can be shown in %#lx", mask);
+    writeTurns(mask);
+  }
+  static const char kHeld[] = "deviceOrientation", kShown[] = "interfaceOrientation";
+  if (!settings || !M1(BOOL, settings, "respondsToSelector:", SEL, selector(kHeld))) return;
+  long told = M0(long, settings, kHeld), held = turnFor(mask, told), was = M0(long, settings, kShown);
+  long shown = client && M1(BOOL, client, "respondsToSelector:", SEL, selector(kShown)) ? M0(long, client, kShown) : 0;
+  if (!shown) shown = was;
+  if (held == told && shown == was) return;
+  M1(void, g_scene, "performUpdate:", id, (id)^(id s, id transition) {
+    (void)transition;
+    M1(void, s, "setDeviceOrientation:", long, held);
+    M1(void, s, "setInterfaceOrientation:", long, shown);
+  });
+  blog("held %ld, the app shows %ld", held, shown);
+}
+
+// The Android app said how the phone is held.
+static void setHeld(void *arg) {
+  g_held = (long)arg;
+  updateTurn(0);
+}
+
+static void watchTurns(void) {
+  int token;
+  notify_register_dispatch("ma7moud3ly.ipaengine.turns", &token, _dispatch_main_q, ^(int t) {
+    unsigned long mask = 0;
+    if (notify_get_state(t, &mask) || !(mask & 0x1e)) return;
+    g_said = (long)(mask & 0x1e);
+    updateTurn(0);
+  });
+}
+
 // FBSceneObserver, of the app's scene.
+static void didUpdateClientSettings(id self, SEL cmd, id scene, id update) {
+  (void)self, (void)cmd, (void)update;
+  if (scene == g_scene) onMain(0, updateTurn, 0);
+}
+
 static void sceneContentStateDidChange(id self, SEL cmd, id scene) {
   (void)self, (void)cmd;
   if (scene == g_scene && M0(long, scene, "contentState") == kContentReady) g_drew = 1;
@@ -681,6 +786,7 @@ static id sceneObserver(void) {
   if (!cls) return 0;
   addMethod(cls, selector("sceneContentStateDidChange:"), (void *)sceneContentStateDidChange, "v@:@");
   addMethod(cls, selector("scene:clientDidConnect:"), (void *)clientDidConnect, "v@:@@");
+  addMethod(cls, selector("scene:didUpdateClientSettings:"), (void *)didUpdateClientSettings, "v@:@@");
   registerClassPair(cls);
   return observer = make("IPABoardSceneObserver");
 }
@@ -703,7 +809,25 @@ static id predicateFor(const char *which, id senders, unsigned type, int add) {
 // where the keyboard's focus is (updateFocus). Then the keyboard arbiter, which runs in
 // InputUI: this launches InputUI. Apps wait for its answers before they show the keyboard.
 enum { kOrientationEvent = 10, kDigitizerEvent = 11 };
+extern char *getenv(const char *);
 static void startKeyboard(void) {
+  const char *flag = getenv("IPA_KEYBOARD_TRACE");
+  if (flag && flag[0] == '1' && !flag[1]) {
+    static const char *const events[] = {"ipa.keyboard.hide", "ipa.keyboard.show", "ipa.keyboard.shown",
+                                         "ipa.keyboard.hidden", "ipa.keyboard.edit", "ipa.keyboard.end"};
+    static unsigned total;
+    for (int i = 0; i < 6; ++i) {
+      int token;
+      notify_register_dispatch(events[i], &token, _dispatch_main_q, ^(int t) {
+        (void)t;
+        if (total < 128) {
+          ++total;
+          blog("%s", events[i]);
+        }
+      });
+    }
+    blog("keyboard trace enabled");
+  }
   static const char kRules[] = "dispatchDiscreteEventsForReason:withRules:";
   id manager = M0(id, getClass("BKSHIDEventDeliveryManager"), "sharedInstance");
   Class rule = getClass("BKSHIDEventDiscreteDispatchingRule"), target = getClass("BKSHIDEventDispatchingTarget");
@@ -791,6 +915,10 @@ static void showApp(void) {
 
   dropScene();
   g_drew = 0;
+  g_said = 0;
+  g_declared = declaredTurns();
+  writeTurns(g_declared);
+  long turn = turnFor(g_declared, 0);
   if (!g_workspace) {
     g_workspace = M1(id, M0(id, getClass("FBSceneWorkspace"), "alloc"), "initWithIdentifier:", id, str("dev.ipa.board"));
     watchProcesses();
@@ -808,7 +936,9 @@ static void showApp(void) {
         if (can(s, "setDisplayConfiguration:")) M1(void, s, "setDisplayConfiguration:", id, display);
         M1(void, s, "setFrame:", CGRect, frame);
         M1(void, s, "setLevel:", double, 1.0);
-        M1(void, s, "setInterfaceOrientation:", long, 1);  // portrait
+        M1(void, s, "setInterfaceOrientation:", long, turn);
+        if (can(s, "setInterfaceOrientationMode:")) M1(void, s, "setInterfaceOrientationMode:", long, kTurnedByApp);
+        if (can(s, "setDeviceOrientation:")) M1(void, s, "setDeviceOrientation:", long, turn);
         M1(void, s, "setForeground:", BOOL, 0);
         if (M1(BOOL, s, "respondsToSelector:", SEL, selector("setStatusBarDisabled:")))
           M1(void, s, "setStatusBarDisabled:", BOOL, 1);
@@ -889,6 +1019,7 @@ static BOOL didFinishLaunching(id self, SEL cmd, id app, id options) {
     if (pthread_create(&thread, 0, rebuildApps, 0) != 0) blog("no thread for the rebuild");
   }
   watchBacks();
+  watchTurns();
   startAsks();
   startGeo();
   void *opens;
@@ -903,6 +1034,7 @@ static BOOL didFinishLaunching(id self, SEL cmd, id app, id options) {
 }
 
 int main(int argc, char **argv) {
+  quietLog = getenv("IPA_NO_LOGGING") != 0;
   blog("start");
   if (!bundleID(g_ident, sizeof g_ident)) {
     blog("no app in %s", kConfig);

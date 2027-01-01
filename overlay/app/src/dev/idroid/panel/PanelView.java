@@ -414,6 +414,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         synchronized (lock) { return quarterTurns == 0 || (orientationSynced && !orientationResyncPosted); }
     }
 
+    /** How the panel is held, as UIDeviceOrientation numbers it: 1 portrait, 2 upside down, 3 and 4 landscape. */
+    int orientation() {
+        synchronized (lock) { return quarterTurns == 1 ? 3 : quarterTurns == 2 ? 2 : quarterTurns == 3 ? 4 : 1; }
+    }
+
     /** Told (on the main thread) each time the panel has re-sent its orientation to SpringBoard. */
     void onOrientationResynced(Runnable r) {
         onOrientationResynced = r;
@@ -591,7 +596,17 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
         if (!hasExternal) layoutScreen(width, height);
         draw();
+        removeCallbacks(redraw);
+        for (int ms : REDRAWS_MS) postDelayed(redraw, ms);
     }
+
+    // The first canvas after a change of size can still have the old size, and Android then
+    // stretches the surface, with the GPU's layer in it, until the next one.
+    private static final int[] REDRAWS_MS = {50, 200, 600};
+    private final Runnable redraw = () -> {
+        synchronized (lock) { surfaceCleared = false; }
+        draw();
+    };
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
@@ -1632,6 +1647,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             boolean wasUp = up(now);
             if (isReady && stats != null) stats.home(android.os.SystemClock.elapsedRealtime());
             if (isReady && !ready) {
+                PerformanceCapture.mark(PerformanceCapture.BOARD_READY, 0, 0, 0, 0);
                 readyAt = now;
                 framesAtReady = framesSeen = DisplayLink.frames() + linkFrames;
                 firstFrameAt = 0;

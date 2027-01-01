@@ -19,6 +19,9 @@
 namespace idroid::timeline {
 
 bool on();
+// Separate from --log time: never collect generic service names or paths.
+extern bool keyboard_trace;
+void keyboard_probe();
 void start(int32_t pid);
 // A new program in this process: its own lookups and messages are counted again.
 void exec(int32_t pid, const char* path);

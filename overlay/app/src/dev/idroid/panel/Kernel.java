@@ -101,6 +101,8 @@ final class Kernel {
         // A surviving guest child can still answer the panel after launchd was killed.
         // Only trust the socket when we have no launchd handle (an earlier app process).
         if (process == null && panelAnswers(c)) {
+            RuntimeLogging.setProcessLogging(RuntimeLogging.enabled(c));
+            PerformanceCapture.reattach(c);
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)
@@ -120,6 +122,7 @@ final class Kernel {
             killAll();  // what is left of a boot that no longer serves the panel
             ++generation;  // a watcher of the last boot's end belongs to that one, not this
         }
+        PerformanceCapture.start(c);
         BootStats boot = new BootStats(android.os.SystemClock.elapsedRealtime(), DisplayLink.frames());
         stats = boot;
         File home = home(c);
@@ -132,7 +135,10 @@ final class Kernel {
         SafeModeNotice.forget(c);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
         AskDialog.forget(c);
+        AppTurn.forget(c);
         quietLogs(home);
+        boolean logging = RuntimeLogging.enabled(c);
+        RuntimeLogging.setProcessLogging(logging);
         OrientationLockSync.forget(c);
         new InstallJobs(home).discardPreviews();
         String panelSocket = PanelLink.socketPath(c).getPath();
@@ -166,6 +172,7 @@ final class Kernel {
             cmd.add("--wifi-socket");
             cmd.add(WifiLink.socketPath(c).getPath());
             Keyboard.bootArguments(cmd);
+            if (!safe && device == Device.PHONE && NumberPad.mode(c) == NumberPad.PAD) PadKeys.boot(cmd);
             MouseState.bootArguments(cmd, Mouse.devices());
             Gamepad.bootArguments(cmd);
         }
@@ -209,9 +216,12 @@ final class Kernel {
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
         Runnable guestPrep = () -> {
+            long token = PerformanceCapture.token();
+            long prepStarted = PerformanceCapture.now();
             GuestFiles.install(c, root, camera, sileoSetting, islandFill);
             syncAppliedSerial(home, bootSerial);
             if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
+            PerformanceCapture.duration(token, PerformanceCapture.PREPARE, prepStarted, 0, 0, 0, 0);
         };
         java.util.List<String> gpu;
         if (safe) {
@@ -245,6 +255,7 @@ final class Kernel {
             // exit to report: nothing was started.
             synchronized (boot) { boot.failed = true; }
             gpuRequired = true;
+            PerformanceCapture.stop(PerformanceCapture.FAILURE);
             Log.e(TAG, "the GPU cannot draw for " + device.system + " (files/gpu-host.log): not started");
             return State.FAILED;
         }
@@ -293,10 +304,25 @@ final class Kernel {
             cmd.add("--system-env");
             cmd.add("CA_DISABLE_ASYNCHRONOUS=1");
         }
+        if (device.ios()) {
+            // No HDR headroom: with it iOS draws normal content at about a quarter of its light
+            // and asks the display for as much more, which Android's screen does not follow. iOS
+            // does that for some seconds at each start.
+            cmd.add("--system-env");
+            cmd.add("CA_DISPLAY_EDR_HEADROOM=1");
+        }
         if (customSerial != null) {
             cmd.add("--serial");
             cmd.add(customSerial);
         }
+        if (!safe && device == Device.PHONE) {
+            if (logging && NumberPad.prefs(c).getBoolean("trace", false)) {
+                cmd.add("--system-env");
+                cmd.add("IPA_KEYBOARD_TRACE=1");
+            }
+            cmd.addAll(RecordLog.options(c));
+        }
+        if (!logging) java.util.Collections.addAll(cmd, "--system-env", RuntimeLogging.QUIET_ENV + "=1");
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
@@ -310,12 +336,20 @@ final class Kernel {
             if (video != null) cmd.addAll(beforeExtra, decoders);
         }
         try {
-            LogShare.beforeBoot(home);
-            process = new ProcessBuilder(cmd)
+            if (logging) LogShare.beforeBoot(home);
+            ProcessBuilder launcher = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
-                    .start();
+                    .redirectOutput(logging ? new File(home, "ikernel.log") : RuntimeLogging.DISCARD);
+            if (!safe && JitPauth.enabled(c)) launcher.environment().put("IPA_JIT_PAUTH", "1");
+            else launcher.environment().remove("IPA_JIT_PAUTH");
+            if (!safe && JitPauth.fastConvert(c)) launcher.environment().put("IPA_FAST_CONVERT", "1");
+            else launcher.environment().remove("IPA_FAST_CONVERT");
+            PerformanceCapture.enrollGuest(c, launcher);
+            PerformanceCapture.mark(PerformanceCapture.BOOT_OPTIONS, device.ios() ? 1 : 0,
+                    cpuDisplay ? 1 : 0, LazyStore.preload(c) ? 1 : 0, RecordLog.app(c) == null ? 0 : 1);
+            process = launcher.start();
+            PerformanceCapture.mark(PerformanceCapture.LAUNCH, 0, 0, 0, 0);
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
                 boot.child = process;
@@ -371,6 +405,7 @@ final class Kernel {
 
     private static State launchFailed(Context c, BootStats boot, String reason, Exception e) {
         synchronized (boot) { boot.failed = true; }
+        PerformanceCapture.stop(PerformanceCapture.FAILURE);
         ExitReport.save(c, 0, 0, 0);
         Log.e(TAG, reason, e);
         return State.FAILED;
@@ -413,6 +448,7 @@ final class Kernel {
      * fails writes the reason last, and the log of a long run is large (64 KiB read).
      */
     static String why(Context c) {
+        if (!RuntimeLogging.enabled(c)) return null;
         File log = new File(home(c), "ikernel.log");
         final int tail = 64 * 1024;
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
@@ -471,6 +507,7 @@ final class Kernel {
      * never takes the old one's last moments for the new one running.
      */
     static synchronized void switchTo(Context c, Device d) {
+        PerformanceCapture.stop(PerformanceCapture.STOP);
         BackgroundService.stop();
         WifiLink.stop();
         ExitReport.finish();
@@ -742,6 +779,10 @@ final class Kernel {
                 return;
             }
             if (unexpectedExit) {
+                synchronized (Kernel.class) {
+                    if (process == p && boot == generation)
+                        PerformanceCapture.stop(PerformanceCapture.FAILURE);
+                }
                 report(boot, WifiLink::stop);
                 return;  // killed, crashed, or stopped by the app: the boot watcher's to report
             }
@@ -827,6 +868,7 @@ final class Kernel {
 
     /** Powers the phone off: ends every guest process. */
     static synchronized void shutdown() {
+        PerformanceCapture.stop(PerformanceCapture.STOP);
         BackgroundService.stop();
         WifiLink.stop();
         ExitReport.finish();

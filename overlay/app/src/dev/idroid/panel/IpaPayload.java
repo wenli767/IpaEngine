@@ -7,12 +7,15 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -89,6 +92,87 @@ final class IpaPayload {
         File binary = new File(app, exe);
         if (!binary.isFile() || binary.length() == 0) return NO_EXECUTABLE;
         return null;
+    }
+
+    /**
+     * The app extensions in `staging` whose code the App Store encrypted: iOS here cannot run
+     * them. Only the folders iOS runs extensions from are looked at, not an Apple Watch app's.
+     */
+    static List<File> encryptedExtensions(File staging) {
+        List<File> found = new ArrayList<>();
+        File[] apps = new File(staging, "Payload").listFiles((dir, name) -> name.endsWith(".app"));
+        if (apps == null) return found;
+        for (File app : apps) {
+            for (String folder : new String[] {"PlugIns", "Extensions"}) {
+                File[] bundles = new File(app, folder).listFiles((dir, name) -> name.endsWith(".appex"));
+                if (bundles == null) continue;
+                Arrays.sort(bundles);
+                for (File bundle : bundles) {
+                    File binary = executable(bundle);
+                    if (binary != null && encrypted(binary)) found.add(bundle);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** The executable a bundle's Info.plist names, or null. */
+    static File executable(File bundle) {
+        File plist = new File(bundle, "Info.plist");
+        if (!plist.isFile() || plist.length() > MAX_INFO) return null;
+        try {
+            Map<String, String> info = read(Files.readAllBytes(plist.toPath()));
+            String exe = info == null ? null : info.get("CFBundleExecutable");
+            return exe == null || exe.isEmpty() || exe.indexOf('/') >= 0 ? null : new File(bundle, exe);
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    private static final int FAT_MAGIC = 0xcafebabe;       // a universal file, big-endian
+    private static final int MACHO_MAGIC_64 = 0xfeedfacf;  // little-endian, as all after it
+    private static final int CPU_ARM64 = 0x0100000c;
+    private static final int LC_ENCRYPTION_INFO_64 = 0x2c;
+    private static final int MAX_COMMANDS = 16 << 20;
+
+    /** Whether the 64-bit ARM code of a Mach-O, alone or in a universal file, is encrypted (its cryptid is not 0). */
+    static boolean encrypted(File binary) {
+        if (!binary.isFile()) return false;
+        try (RandomAccessFile f = new RandomAccessFile(binary, "r")) {
+            if (f.readInt() != FAT_MAGIC) return encryptedAt(f, 0);
+            int slices = f.readInt();
+            for (int i = 0; i < slices && 8 + (i + 1) * 20L <= f.length(); i++) {
+                f.seek(8 + i * 20L);
+                int cpu = f.readInt();
+                f.readInt();  // which kind of that processor
+                long offset = f.readInt() & 0xffffffffL;
+                if (cpu == CPU_ARM64 && encryptedAt(f, offset)) return true;
+            }
+            return false;
+        } catch (IOException cutShort) {
+            return false;
+        }
+    }
+
+    private static boolean encryptedAt(RandomAccessFile f, long offset) throws IOException {
+        f.seek(offset);
+        byte[] head = new byte[32];
+        f.readFully(head);
+        ByteBuffer b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+        if (b.getInt(0) != MACHO_MAGIC_64 || b.getInt(4) != CPU_ARM64) return false;
+        int commands = b.getInt(16), size = b.getInt(20);
+        if (size < 0 || size > MAX_COMMANDS || size > f.length() - offset - head.length) return false;
+        byte[] data = new byte[size];
+        f.readFully(data);
+        b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int at = 0;
+        for (int i = 0; i < commands && at <= size - 8; i++) {
+            int length = b.getInt(at + 4);
+            if (length < 8 || length > size - at) return false;
+            if (b.getInt(at) == LC_ENCRYPTION_INFO_64 && length >= 20 && b.getInt(at + 16) != 0) return true;
+            at += length;
+        }
+        return false;
     }
 
     /** The top-level dictionary of a property list, in either of the two formats (also IpaApps). */

@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "avc.h"
+#include "ipa_diagnostic.h"
 #include "bluetooth.h"
 #include "video_surface.h"
 #include "bsd_aio.h"
@@ -76,6 +77,7 @@
 #include "threads.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "jit_pauth.h"
 #include "kevent.h"
 #include "proc.h"
 #include "trap.h"
@@ -1238,6 +1240,7 @@ Sys do_mmap(const uint64_t* a) {
     if (!(flags & d::MAP_FIXED_)) vm::release(addr, len);
     return Sys::fail(d::err(e));
   }
+  isa_compat::jit_mapping_replaced(addr, len);
   if (code) {
     if (meta.is_reg && meta.size > off) {
       uint64_t in_file = static_cast<uint64_t>(meta.size - off);
@@ -1276,6 +1279,9 @@ Sys do_mmap(const uint64_t* a) {
   }
   if (flags & d::MAP_FIXED_) vm::mark(addr, len, true);
   memobj::bump_maps_gen(addr, addr + len);
+  // The guest receives an anywhere mapping only after this registration.
+  if (anon && (flags & d::MAP_JIT_) && !(flags & d::MAP_FIXED_))
+    isa_compat::note_jit(addr, len, prot);
   ILOG(kVm, "mmap %#llx+%#llx prot %d flags %#x fd %d off %#llx", (unsigned long long)addr,
        (unsigned long long)len, prot, flags, fd, (unsigned long long)off);
   return Sys::ok(addr);
@@ -1296,6 +1302,7 @@ Sys duplicated(int from, int to, bool clofork = false) {
     necp_duplicated(from, to, clofork);
     fsevents::fd_duplicated(from, to);
     dev_synth_duplicated(from, to);
+    diagnostic::speaker_dup(from, to);
   }
   return host(to);
 }
@@ -2552,6 +2559,7 @@ int close_guest_slot(int fd) {
 int replace_guest_slot(int from, int to, int flags) {
   if (gpu::is_host_pidfd(from) || gpu::is_host_pidfd(to)) { errno = EBADF; return -1; }
   Hold guard(fd_slot(to));
+  if (from != to) diagnostic::speaker_forget(to);
   return change_fd(to, [&] { return flags ? dup3(from, to, flags) : dup2(from, to); });
 }
 
@@ -2809,8 +2817,15 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         iovec iov{buf, len};
         return net_dgram_write(fd, &iov, 1);
       }
+      const uint64_t speaker = diagnostic::speaker_generation(fd);
+      const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
       long r = pipe_write(fd, [&] { return write(fd, buf, len); },
                           [len](size_t written) { return written < len; });
+      if (speaker) {
+        const int saved = errno;
+        diagnostic::speaker_write(fd, speaker, speaker_epoch, len, r, saved, true);
+        errno = saved;
+      }
       if (!guarded && r < 0 && errno == EBADF && (fd == 1 || fd == 2)) {
         // stdout/stderr closed by the guest's setup: keep the text in the kernel log.
         logf("[pid %d fd %d] %.*s", proc::self_pid(), fd,
@@ -2898,7 +2913,24 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         }
         return false;
       };
-      return transfer(fd, true, host(pipe_write(fd, [&] { return writev(fd, v, count); }, short_write)));
+      const uint64_t speaker = diagnostic::speaker_generation(fd);
+      const uint64_t speaker_epoch = speaker ? diagnostic::speaker_epoch(fd) : 0;
+      // Bounded metadata only; vector length is unknown if it cannot be read safely.
+      uint64_t length = 0;
+      bool known = speaker && count <= 8;
+      if (known) for (int i = 0; i < count; ++i) {
+        iovec part;
+        if (!copy_in(&part, args[0] + i * sizeof part, sizeof part) ||
+            part.iov_len > UINT64_MAX - length) { known = false; break; }
+        length += part.iov_len;
+      }
+      const ssize_t r = pipe_write(fd, [&] { return writev(fd, v, count); }, short_write);
+      if (speaker) {
+        const int saved = errno;
+        diagnostic::speaker_write(fd, speaker, speaker_epoch, length, r, saved, known);
+        errno = saved;
+      }
+      return transfer(fd, true, host(r));
     }
     case B_guarded_close_np:
     case B_close: case B_close_nocancel: {
@@ -2911,6 +2943,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         dev_synth_drop(fd);
       }
       int lo = fd >= 0 ? net_lo_closing(fd) : -1;
+      diagnostic::speaker_forget(fd);
       Sys r = host(close_guest_slot(fd));
       net_lo_closed(lo);
       return r;
@@ -3369,9 +3402,26 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       uint64_t addr = a[0], len = 0;
       if (!vm::mprotect_range(addr, a[1], &len)) return Sys::fail(d::EINVAL_);
       int prot = linux_prot(a[2]);
+      if (!isa_compat::jit_current_allowed(addr, len, prot))
+        return Sys::fail(d::EACCES_);
+      if (isa_compat::jit_ceiling_overlaps(addr, len)) {
+        isa_compat::JitProtectChange jit_change(addr, len, prot);
+        const int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+        Sys r = host(result);
+        if (result == 0) {
+          memobj::on_protect(addr, len, prot);
+          lazy::after_protect(addr, len, prot);
+          memobj::bump_maps_gen(addr, addr + len);
+          jit_change.succeeded = true;
+        }
+        return r;
+      }
       if (prot & PROT_WRITE) vm::note_ro_cache_write(addr, len);
+      isa_compat::JitProtectChange jit_change(addr, len, prot);
       memobj::on_protect(addr, len, prot);
-      Sys r = host(mprotect(reinterpret_cast<void*>(addr), len, prot));
+      int result = mprotect(reinterpret_cast<void*>(addr), len, prot);
+      Sys r = host(result);
+      jit_change.succeeded = result == 0;
       lazy::after_protect(addr, len, prot);
       memobj::bump_maps_gen();
       return r;
@@ -3889,7 +3939,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         // process was spawned as an app, otherwise the legacy class (4: qos_class_main() is then
         // QOS_CLASS_DEFAULT, never unspecified).
         const bool app = proc::spawned_as_app();
-        uint64_t main_qos = 1u << (8 + (app ? 6 : 4) - 1) | 0xff, hint = 0x16f000000ull;
+        uint64_t main_qos = qos_nice::main_priority(app), hint = 0x16f000000ull;
         memcpy(data + 16, &main_qos, 8);
         memcpy(data + 40, &hint, 8);   // stack_addr_hint
         uint32_t policy = 0x100 | 0;   // ulock-based mutexes, first-fit

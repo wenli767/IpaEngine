@@ -339,7 +339,7 @@ func (s *store) fetchIPSW(ranges []profilePiece) error {
 	var last atomic.Value
 	fail := func(err error) {
 		last.Store(&prefetchError{err})
-		s.prog.failed()
+		s.prefetchFailed()
 		fmt.Fprintf(os.Stderr, "store: prefetch: %v\n", err)
 	}
 	work, err := s.ipsw.batches(s.absent(ranges))

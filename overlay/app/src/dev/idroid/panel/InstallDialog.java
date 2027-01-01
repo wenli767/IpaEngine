@@ -42,9 +42,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * While iOS downloads parts of itself, the stage says so with the percentage or the MB, and a
  * note tells that iOS's first start takes longer. Cancel stops the jobs not yet
  * claimed by iOS. When all are installed it closes and the home screen lists the new apps; a
- * failure stays shown until Close.
+ * failure, or a note of what was left out of an app, stays shown until Close.
  *
- * Also the worker's side of it (Installer): each job's payload size, and the cancel requests.
+ * Also the worker's side of it (Installer): each job's payload size, its encrypted extensions
+ * that were left out, and the cancel requests.
  */
 final class InstallDialog {
     /** Thrown on the worker when the job being unpacked was cancelled. */
@@ -53,6 +54,7 @@ final class InstallDialog {
     }
 
     private static final Map<String, Long> totals = new ConcurrentHashMap<>();
+    private static final Map<String, String> leftOut = new ConcurrentHashMap<>();
     private static final Set<String> cancels = ConcurrentHashMap.newKeySet();
 
     /** Now, as job IDs begin: the jobs made from here on sort after it. */
@@ -63,6 +65,11 @@ final class InstallDialog {
     /** The job's payload size, uncompressed (0: unknown, the bar then runs without a value). */
     static void total(String id, long bytes) {
         if (bytes > 0) totals.put(id, bytes);
+    }
+
+    /** The extensions the job's app is installed without, one to a line. */
+    static void leftOut(String id, String names) {
+        leftOut.put(id, names);
     }
 
     static boolean cancelled(String id) {
@@ -80,6 +87,7 @@ final class InstallDialog {
         new File(home, "root/private/var/mobile/Media/iDroidInbox/.results/" + id).delete();
         cancels.remove(id);
         totals.remove(id);
+        leftOut.remove(id);
     }
 
     static void show(Activity a, String since) {
@@ -215,12 +223,14 @@ final class InstallDialog {
         last = state.toString();
 
         int done = 0, failed = 0;
+        boolean note = false;
         rows.removeAllViews();
         for (InstallJobs.Job j : all) {
             boolean ok = "installed".equals(j.stage);
             if (j.finished()) {
                 done++;
                 if (!ok) failed++;
+                else if (leftOut.containsKey(j.id)) note = true;
             }
             row(j, ok);
         }
@@ -234,14 +244,23 @@ final class InstallDialog {
         if (failed == 0) {
             title.setText(R.string.install_done);
             subtitle.setText(all.size() == 1 ? all.get(0).name : activity.getString(R.string.install_count, done, all.size()));
-            action.setEnabled(false);
-            main.postDelayed(this::close, 900);
+            if (note) {
+                closeButton();
+            } else {
+                action.setEnabled(false);
+                main.postDelayed(this::close, 900);
+            }
         } else {
             title.setText(R.string.install_failed_title);
             subtitle.setText(activity.getString(R.string.install_count, done - failed, all.size()));
-            action.setText(R.string.install_close);
-            action.setTextColor(ui.accent);
+            closeButton();
         }
+    }
+
+    private void closeButton() {
+        action.setEnabled(true);
+        action.setText(R.string.install_close);
+        action.setTextColor(ui.accent);
     }
 
     /** One IPA: its name, a bar, the stage at the left and the percentage at the right. */
@@ -292,6 +311,11 @@ final class InstallDialog {
         if (bad && !j.detail.isEmpty()) {
             TextView why = ui.label(item, detail(j.detail), 13, ui.error);
             why.setPadding(0, ui.dp(4), 0, 0);
+        }
+        String missing = ok ? leftOut.get(j.id) : null;
+        if (missing != null) {
+            TextView note = ui.label(item, activity.getString(R.string.install_left_out, missing), 13, ui.textSecondary);
+            note.setPadding(0, ui.dp(4), 0, 0);
         }
     }
 

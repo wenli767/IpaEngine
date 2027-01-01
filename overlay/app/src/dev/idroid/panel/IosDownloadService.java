@@ -194,11 +194,12 @@ public final class IosDownloadService extends Service {
 
         LazyStore.stop();  // it would hold store.sock
         String libs = getApplicationInfo().nativeLibraryDir, failure = null;
-        Process p = new ProcessBuilder(libs + "/libfwprep.so", "net-install",
+        ProcessBuilder builder = new ProcessBuilder(libs + "/libfwprep.so", "net-install",
                 "-root", new File(home, "root").getPath(), "-ikernel", libs + "/libikernel.so")
                 .directory(home)
-                .redirectError(new File(home, "fwprep.log"))
-                .start();
+                .redirectError(RuntimeLogging.output(this, new File(home, "fwprep.log")));
+        if (!RuntimeLogging.enabled(this)) builder.environment().put(RuntimeLogging.QUIET_ENV, "1");
+        Process p = builder.start();
         process = p;
         if (stopped) p.destroyForcibly();
         boolean complete = false;

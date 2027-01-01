@@ -110,8 +110,10 @@ func openStore(r, source, logPath string, keep int64) (*store, error) {
 		words: map[string][]byte{},
 	}
 	var err error
-	if s.log, err = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-		return nil, err
+	if os.Getenv("IPA_NO_LOGGING") != "1" {
+		if s.log, err = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+			return nil, err
+		}
 	}
 	if url, ok := strings.CutPrefix(source+" ", "ipsw "); ok {
 		s.ipsw, err = openIPSWSource(filepath.Join(dir, "ios.index.gz"), strings.TrimSpace(url),
@@ -132,8 +134,10 @@ func openStore(r, source, logPath string, keep int64) (*store, error) {
 func (s *store) listen(sock string) (net.Listener, error) {
 	dir := filepath.Dir(s.roots[0])
 	var err error
-	if s.namesLog, err = os.OpenFile(filepath.Join(dir, "store-names.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-		return nil, err
+	if os.Getenv("IPA_NO_LOGGING") != "1" {
+		if s.namesLog, err = os.OpenFile(filepath.Join(dir, "store-names.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+			return nil, err
+		}
 	}
 	if s.names, err = openNames(s.roots[0], s.namesLog); err != nil {
 		return nil, fmt.Errorf("%s: %w", namesFile, err)
@@ -158,7 +162,9 @@ func (s *store) close() {
 	if s.ipsw != nil {
 		s.ipsw.file.Close()
 	}
-	s.log.Close()
+	if s.log != nil {
+		s.log.Close()
+	}
 	if s.namesLog != nil {
 		s.namesLog.Close()
 	}
@@ -197,7 +203,9 @@ type store struct {
 
 	aheadMu    sync.Mutex
 	aheadOf    map[string]bool // the profiles asked for: true while being fetched, false once there
-	urgent     atomic.Bool     // iOS waits for the profile being fetched
+	aheadNow   map[string]bool // those of them iOS waits for
+	urgent     atomic.Bool     // iOS waits for one of them
+	extra      atomic.Bool     // the profile being fetched is one of them, not the first prefetch
 	prefetchMu sync.Mutex      // held by the profile being fetched: one at a time
 
 	names *names // nil without root.names.gz
@@ -467,7 +475,7 @@ func (s *store) fill(p string, off, n int64, ahead bool) (int64, error) {
 		fetched += int64(len(b))
 		s.prog.fetched.Add(int64(len(b)))
 	}
-	if fetched > 0 {
+	if fetched > 0 && s.log != nil {
 		tag := ""
 		if ahead {
 			tag = "\tprefetch"
@@ -544,7 +552,7 @@ func (s *store) fetchRanges(ranges []profilePiece, workers int) error {
 				fetched.Add(n)
 				s.prog.done.Add(pc.n)
 				if err != nil && !errors.Is(err, os.ErrNotExist) {
-					s.prog.failed()
+					s.prefetchFailed()
 					fmt.Fprintf(os.Stderr, "store: prefetch: %s @%d+%d: %v\n", pc.p, pc.off, pc.n, err)
 					last.Store(&err)
 					failed.Add(1)

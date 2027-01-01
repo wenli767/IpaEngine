@@ -19,11 +19,13 @@
 
 #include "commpage.h"
 #include "identity.h"
+#include "jit_pauth.h"
 #include "lazy.h"
 #include "lock.h"
 #include "log.h"
 #include "maps_reader.h"
 #include "memobj.h"
+#include "plain_pages.h"
 #include "shm.h"
 
 namespace idroid::vm {
@@ -390,8 +392,9 @@ void release(uint64_t addr, uint64_t len) {
   lazy::forget(addr, len);
   note_ro_cache_write(addr, len);
   ILOG(kVm, "release %#llx+%#llx", (unsigned long long)addr, (unsigned long long)len);
-  mmap(reinterpret_cast<void*>(addr), len, PROT_NONE,
-       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+  if (mmap(reinterpret_cast<void*>(addr), len, PROT_NONE,
+           MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) != MAP_FAILED)
+    isa_compat::jit_mapping_replaced(addr, len);
   mark(addr, len, false);
   memobj::bump_maps_gen(addr, addr + len);
 }
@@ -533,7 +536,9 @@ static int map_region(uint64_t* addr_io, uint64_t size, uint64_t mask, uint32_t 
     if (claimed) mark(addr, len, false);
     return 3;
   }
+  isa_compat::jit_mapping_replaced(addr, len);
   if (!claimed) mark(addr, len, true);
+  if (!staged && prot == (PROT_READ | PROT_WRITE)) memobj::g_plain.add(addr, addr + len);
   memobj::bump_maps_gen(addr, addr + len);
   *addr_io = addr;
   ILOG(kVm, "vm_map %s %#llx+%#llx flags %#x prot %d", staged ? "staged" : "anon", (unsigned long long)addr,
@@ -582,12 +587,26 @@ int protect(uint64_t a, uint64_t size, int prot) {
   uint64_t addr = round_down(a), len = round_up(end) - addr;
   if (!len) return 0;
   if (!range_in_guest(addr, len)) return 1;
+  if (!isa_compat::jit_current_allowed(addr, len, prot)) return 2;
+  if (isa_compat::jit_ceiling_overlaps(addr, len)) {
+    // A verified JIT ceiling does not use private dyld-cache CoW fallback.
+    // Apply host protection before updating guest bookkeeping so a failure
+    // cannot leave reported rights or the alias tracker stale.
+    isa_compat::JitProtectChange change(addr, len, prot);
+    if (mprotect(reinterpret_cast<void*>(addr), len, prot) != 0) return 2;
+    memobj::on_protect(addr, len, prot);
+    lazy::after_protect(addr, len, prot);
+    memobj::bump_maps_gen(addr, addr + len);
+    change.succeeded = true;
+    return 0;
+  }
   const bool ro_hit = overlaps_ro_cache(addr, len);
   if (prot & PROT_WRITE) note_ro_cache_write(addr, len);
   const bool check_exec_ro = ro_hit && (prot & PROT_WRITE) && !(prot & PROT_EXEC) && len <= (4ull << 20);
   memobj::Region cur_reg{};
   const bool was_exec_ro = check_exec_ro && memobj::region(addr, &cur_reg) && cur_reg.lo <= addr &&
                            addr + len <= cur_reg.hi && !cur_reg.shared && (cur_reg.prot & PROT_EXEC);
+  isa_compat::JitProtectChange jit_change(addr, len, prot);
   memobj::on_protect(addr, len, prot);
   struct BumpOnExit {
     uint64_t addr, len;
@@ -607,7 +626,7 @@ int protect(uint64_t a, uint64_t size, int prot) {
       return 0;
     }
   }
-  if (mprotect(at, len, prot) == 0) return 0;
+  if (mprotect(at, len, prot) == 0) { jit_change.succeeded = true; return 0; }
   // Recover from Android SELinux EACCES (FILE__EXECMOD) when restoring PROT_EXEC on a dirtied
   // private file-backed mapping. Query /proc/self/maps lazily only on actual EACCES failure.
   if (errno == EACCES && (prot & PROT_EXEC) && len <= (16ull << 20) &&
@@ -633,8 +652,13 @@ int deallocate(uint64_t a, uint64_t size) {
 }
 
 bool write_code(uint64_t addr, const void* bytes, size_t n, bool cache_kept) {
+  if (!n || addr > UINT64_MAX - n || addr + n > UINT64_MAX - (kPage - 1)) return false;
   uint64_t page = round_down(addr), len = round_up(addr + n) - page;
+  // This is the pre-existing Mach-O code rewrite path; its caller may hold
+  // the ISA range lock. Never take that lock again here. The JIT patch path
+  // uses only verified shared aliases and does not invoke write_code().
   memobj::prepare_write(page, len);
+  memobj::g_plain.forget(page, page + len);
   if (!cache_kept) note_ro_cache_write(page, len);
   void* at = reinterpret_cast<void*>(page);
   if (mprotect(at, len, PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
@@ -828,6 +852,7 @@ bool share_at(uint64_t src, uint64_t len, uint64_t dst) {
   // An old size of 0 maps a shared mapping's pages again and leaves the mapping where it is.
   bool ok = mremap(reinterpret_cast<void*>(src), 0, len, MREMAP_MAYMOVE | MREMAP_FIXED,
                    reinterpret_cast<void*>(dst)) != MAP_FAILED;
+  if (ok) isa_compat::jit_mapping_replaced(dst, len);
   memobj::bump_maps_gen();
   return ok;
 }

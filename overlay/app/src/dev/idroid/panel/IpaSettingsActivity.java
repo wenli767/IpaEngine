@@ -94,11 +94,52 @@ public final class IpaSettingsActivity extends Activity {
                     Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
                     render();
                 }));
+        ui.switchRow(g, getString(R.string.settings_performance),
+                getString(R.string.settings_performance_detail), PerformanceOverlay.enabled(this),
+                (button, checked) -> PerformanceOverlay.setEnabled(this, checked));
+        boolean logging = RuntimeLogging.enabled(this);
+        ui.switchRow(g, getString(R.string.ipa_runtime_logging),
+                getString(R.string.ipa_runtime_logging_detail), logging, (button, checked) -> {
+                    RuntimeLogging.setEnabled(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                    render();
+                });
+        if (logging) ui.switchRow(g, getString(R.string.ipa_performance_logging),
+                getString(R.string.ipa_performance_logging_detail), PerformanceCapture.selected(this),
+                (button, checked) -> {
+                    PerformanceCapture.select(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
+        ui.switchRow(g, getString(R.string.ipa_gpu_trial), getString(R.string.ipa_gpu_trial_detail),
+                Gpu.trialEnabled(this), (button, checked) -> {
+                    Gpu.setTrialEnabled(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
+        ui.switchRow(g, getString(R.string.ipa_jit_pauth), getString(R.string.ipa_jit_pauth_detail),
+                JitPauth.enabled(this), (button, checked) -> {
+                    JitPauth.setEnabled(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
+        ui.switchRow(g, getString(R.string.ipa_convert), getString(R.string.ipa_convert_detail),
+                JitPauth.fastConvert(this), (button, checked) -> {
+                    JitPauth.setFastConvert(this, checked);
+                    Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                });
+        boolean preload = LazyStore.preload(this);
+        ui.row(g, getString(R.string.ipa_preload), getString(preload ? R.string.ipa_preload_on : R.string.ipa_preload_off),
+                v -> new AlertDialog.Builder(this).setTitle(R.string.ipa_preload)
+                        .setMessage(R.string.ipa_preload_details)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(preload ? R.string.ipa_preload_disable : R.string.ipa_preload_enable, (d, w) -> {
+                            LazyStore.setPreload(this, !preload);
+                            Toast.makeText(this, R.string.ipa_graphics_next, Toast.LENGTH_LONG).show();
+                            render();
+                        }).show());
         boolean battery = Setup.batteryUnrestricted(this);
         ui.row(g, getString(R.string.battery_item), getString(battery ? R.string.battery_off : R.string.battery_on),
                 v -> allowBackground());
         ui.row(g, getString(R.string.ipa_settings_stop), getString(R.string.ipa_settings_stop_detail), v -> confirmStop());
-        ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
+        if (logging) ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> confirmLogs());
 
         g = ui.card(body, getString(R.string.ipa_settings_about));
         versionRow(g);
@@ -191,6 +232,20 @@ public final class IpaSettingsActivity extends Activity {
                 .setMessage(R.string.ipa_settings_stop_confirm)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.running_stop, (d, w) -> StopRuntime.run(this))
+                .show();
+    }
+
+    /** Shares the logs; while an app is recorded (RecordLog) it first says what they can hold. */
+    private void confirmLogs() {
+        if (RecordLog.app(this) == null) {
+            shareLogs();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.record_title, RecordLog.name(this)))
+                .setMessage(R.string.record_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.record_send, (d, w) -> shareLogs())
                 .show();
     }
 

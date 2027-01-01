@@ -64,6 +64,8 @@ public final class HomeActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Row> rows = new ArrayList<>();
     private View engineDot, limit;
+    private LinearLayout recording;  // the card about a log that is recorded
+    private boolean collecting;      // its ZIP is being made
     private TextView engineTitle, engineDetail, memory, processor, processes, storage;
     private Button stop;
     private EngineUsage usage;
@@ -115,6 +117,9 @@ public final class HomeActivity extends Activity {
         page.setPadding(0, 0, 0, ui.dp(96));  // the last row scrolls clear of the button
         engine(page);
         limit = limit(page);
+        recording = ui.card(page, null);
+        recording.setPadding(ui.dp(18), ui.dp(2), ui.dp(18), ui.dp(12));
+        recording.setVisibility(View.GONE);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         page.addView(body);
@@ -259,6 +264,90 @@ public final class HomeActivity extends Activity {
         return card;
     }
 
+    // ---- a log of one app (RecordLog) ----
+
+    /** Shows the card while an app is recorded: what to do, Discard, and Stop and share. */
+    private void showRecording() {
+        String name = RecordLog.name(this);
+        recording.setVisibility(name == null ? View.GONE : View.VISIBLE);
+        if (name == null) return;
+        recording.removeAllViews();
+        ui.check(recording, getString(R.string.record_title, name), getString(R.string.record_text), ui.info);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.END);
+        if (collecting) {
+            limitButton(buttons, R.string.ipa_settings_collecting, ui.textSecondary, null);
+        } else {
+            limitButton(buttons, R.string.record_discard, ui.textSecondary, v -> stopRecording(false));
+            limitButton(buttons, R.string.record_share, ui.accent, v -> stopRecording(true));
+        }
+        recording.addView(buttons, ui.wrap(ui.dp(6)));
+    }
+
+    private void confirmRecord(IpaApps.App app) {
+        if (!RuntimeLogging.enabled(this)) {
+            Toast.makeText(this, R.string.ipa_runtime_logging_disabled, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.record_confirm, app.name))
+                .setMessage(R.string.record_detail)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.record_start, (d, w) -> record(app))
+                .show();
+    }
+
+    /** Stops iOS and opens `app` in a new one that records it. */
+    private void record(IpaApps.App app) {
+        stopThen(() -> new Thread(() -> {
+            boolean on = RecordLog.set(getApplicationContext(), app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showRecording();
+                if (on) IpaApps.open(this, app, false);
+                else Toast.makeText(this, R.string.record_failed, Toast.LENGTH_LONG).show();
+            });
+        }, "record-log").start());
+    }
+
+    /** Ends the recording and iOS with it; then offers to share the logs, or deletes the recorded one. */
+    private void stopRecording(boolean share) {
+        android.content.Context app = getApplicationContext();
+        if (!stopThen(() -> new Thread(() -> {
+            java.io.File zip = null;
+            String error = null;
+            if (share) {
+                try {
+                    zip = LogShare.collect(app);
+                } catch (java.io.IOException | RuntimeException e) {
+                    error = e.toString();
+                }
+            }
+            if (error == null) RecordLog.clear(app);  // a failed one can be tried again
+            java.io.File ready = zip;
+            String failed = error;
+            runOnUiThread(() -> {
+                collecting = false;
+                if (isFinishing() || isDestroyed()) return;
+                showRecording();
+                if (failed != null) Toast.makeText(this, failed, Toast.LENGTH_LONG).show();
+                if (ready != null) confirmShare(ready);
+            });
+        }, "stop-recording").start())) return;
+        collecting = share;
+        showRecording();
+    }
+
+    private void confirmShare(java.io.File zip) {
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.record_ready, Setup.bytes(zip.length())))
+                .setMessage(R.string.record_warning)
+                .setCancelable(false)
+                .setNegativeButton(R.string.record_discard, (d, w) -> zip.delete())
+                .setPositiveButton(R.string.record_send, (d, w) -> LogShare.share(this, zip))
+                .show();
+    }
+
     private void limitButton(LinearLayout line, int text, int color, View.OnClickListener click) {
         TextView t = ui.label(line, getText(text), 15, color);
         t.setTypeface(medium());
@@ -322,13 +411,20 @@ public final class HomeActivity extends Activity {
     }
 
     private void stopEngine() {
-        if (!StopRuntime.engine(this, () -> {
+        stopThen(() -> { });
+    }
+
+    /** Stops iOS, then runs `next` on the main thread. False, with nothing done, if iOS cannot stop now. */
+    private boolean stopThen(Runnable next) {
+        if (stopping || !StopRuntime.engine(this, () -> {
             stopping = false;
             if (measured != 0) measure();
-        })) return;
+            next.run();
+        })) return false;
         stopping = true;
         stop.setEnabled(false);
         stop.setText(R.string.engine_stopping);
+        return true;
     }
 
     private void closeApp(Row r) {
@@ -397,6 +493,7 @@ public final class HomeActivity extends Activity {
         }
         limited = Setup.phantom(this) == Setup.Phantom.ON;
         limit.setVisibility(limited && !limitHidden ? View.VISIBLE : View.GONE);
+        showRecording();
         render();  // an import may have finished meanwhile
         measure();
     }
@@ -548,17 +645,47 @@ public final class HomeActivity extends Activity {
     private void menu(View anchor, IpaApps.App app, Bitmap icon) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(0, 1, 0, R.string.home_pin);
-        menu.getMenu().add(0, 2, 1, R.string.home_uninstall);
+        boolean recorded = app.id.equals(RecordLog.app(this));
+        if (!collecting) menu.getMenu().add(0, 3, 1, recorded ? R.string.record_share : R.string.record_menu);
+        if (!collecting) menu.getMenu().add(0, 4, 2, "Keyboard options");
+        menu.getMenu().add(0, 2, 3, R.string.home_uninstall);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 if (!IpaApps.pin(this, app, icon))
                     Toast.makeText(this, R.string.home_pin_unsupported, Toast.LENGTH_LONG).show();
+            } else if (item.getItemId() == 3) {
+                if (recorded) stopRecording(true);
+                else confirmRecord(app);
+            } else if (item.getItemId() == 4) {
+                keyboardOptions(app);
             } else {
                 confirmUninstall(app);
             }
             return true;
         });
         menu.show();
+    }
+
+    private void keyboardOptions(IpaApps.App app) {
+        android.content.SharedPreferences prefs = NumberPad.prefs(this);
+        android.widget.CheckBox trace = new android.widget.CheckBox(this);
+        trace.setChecked(prefs.getBoolean("trace", false));
+        trace.setText("Log keyboard events without typed text");
+        trace.setPadding(ui.dp(8), ui.dp(8), ui.dp(12), ui.dp(8));
+        int[] selected = {NumberPad.mode(this)};
+        new AlertDialog.Builder(this)
+                .setTitle("Keyboard for all iOS apps")
+                .setSingleChoiceItems(new String[]{"Standard iOS keyboard", "Number pad  ·  tap 123 to show",
+                        "iOS keyboard + speech services"}, selected[0], (d, which) -> selected[0] = which)
+                .setView(trace)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Restart iOS and open", (d, which) -> stopThen(() -> {
+                    if (!prefs.edit().putInt("mode", selected[0]).putBoolean("trace", trace.isChecked()).commit()) {
+                        Toast.makeText(this, "Could not save keyboard options", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!isFinishing() && !isDestroyed()) IpaApps.open(this, app, false);
+                })).show();
     }
 
     private void confirmUninstall(IpaApps.App app) {
@@ -575,7 +702,9 @@ public final class HomeActivity extends Activity {
                         runOnUiThread(() -> {
                             MainActivity.finishVisible();
                             if (!ok) Toast.makeText(this, R.string.home_uninstall_failed, Toast.LENGTH_LONG).show();
-                            if (!isFinishing() && !isDestroyed()) render();
+                            if (isFinishing() || isDestroyed()) return;
+                            showRecording();  // it may have been this app's
+                            render();
                         });
                     }, "uninstall-ipa").start();
                 })

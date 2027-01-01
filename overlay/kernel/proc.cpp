@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
 #include "proc.h"
 
 #include "battery.h"
@@ -1338,6 +1339,8 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
     if (trap::entitlement(resolved, key, value, sizeof value) && strcmp(value, "temporary-sandbox")) profile = true;
   if (trap::entitlement(resolved, "com.apple.private.security.container-required", value, sizeof value)) profile = true;
   if (profile) set_sandboxed();
+  performance::exec(resolved);
+  ipc::diagnostic_exec_identity(performance::process, performance::image, performance::wait_role);
   sandbox::on_exec(resolved);
   probes_enable(only_matches(resolved));
   ThreadHost* th = current_thread();
@@ -1359,7 +1362,9 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
   // Publish the new thread port key after guest_signals_on_exec, which clears the old image's.
   __atomic_store_n(&th->thread_port_key, ipc::kobject_key(th->thread_port, mig::Kobj::kThread),
                    __ATOMIC_RELEASE);
-  threads::qos_nice_reset_self();
+  // libpthread learns this class at bsdthread_register and need never set it again.
+  // Initialize it only on exec so a later registration cannot replace an explicit policy.
+  threads::qos_nice_reset_self(qos_nice::main_class(spawned_as_app()));
 
   uint64_t lo, hi;
   auto stack = [&] { return loader::build_stack(exe, resolved, argc, argv, envp, &lo, &hi, th->thread_port); };
@@ -1441,6 +1446,8 @@ void note_tweak_culprit(const char* dylib_name, bool from_backtrace) {
 void on_exit(int status) {
   int none = 0;
   if (!g_ending.compare_exchange_strong(none, gettid(), std::memory_order_acq_rel)) stay_if_ending();
+  ipa_perf_writer_retire(performance::ring, performance::process, performance::image);
+  performance::mark(49, performance::image);
   if (g) {
     if (self().pid == 1 || log_on(Log::kLoad))
       logf("ikernel: pid %d (%s) exits, status %#x", self().pid, self().path, status);
@@ -2600,6 +2607,7 @@ trap::Sys posix_spawn(trap::Ctx& c, const uint64_t* a) {
 
   // Child (or exec in place).
   if (!setexec) {
+    performance::forked();
     g_self = pslot;
     claim_reservation_or_exit(pslot, pid);
     ipc::become_task(slot);
@@ -2788,6 +2796,7 @@ trap::Sys fork() {
     ILOG(kTrap, "  fork -> pid %d (host %d, task %d)", pid, host, slot);
     return trap::Sys::ok(static_cast<uint64_t>(pid), 0);
   }
+  performance::forked();
   g_self = pslot;
   claim_reservation_or_exit(pslot, pid);
   ipc::become_task(slot);

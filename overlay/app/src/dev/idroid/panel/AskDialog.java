@@ -19,20 +19,25 @@ import java.util.Map;
  * Asks what iOS asks: whether an app may use the camera, the photos or the location, and its
  * other alerts. ipa-board writes each as /private/var/idroid/ask-N, a property list of the
  * alert's texts. The button goes into answer-N, and a byte into the FIFO app-open says so. An
- * alert stays until it is answered or iOS takes it back. Main thread.
+ * alert stays until it is answered or iOS takes it back. Back presses the button of an alert with
+ * only one; from any other it leaves the app, and the alert is there again when the app is.
+ * Main thread.
  */
 final class AskDialog {
     private static final int SLOTS = 8;  // guest/board/ipa-board.c's kAsks
     private static final long LOOK_MS = 300;
 
     private final Activity activity;
+    private final Runnable leave;
     private final File dir;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AlertDialog[] dialogs = new AlertDialog[SLOTS];
     private final long[] shown = new long[SLOTS];  // the time of the file each shows
 
-    AskDialog(Activity a) {
+    /** `leave` leaves the iOS app for IpaEngine's home. */
+    AskDialog(Activity a, Runnable leave) {
         activity = a;
+        this.leave = leave;
         dir = dir(a);
     }
 
@@ -94,8 +99,7 @@ final class AskDialog {
         }
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
                 .setTitle(alert.get("AlertHeader"))
-                .setMessage(alert.get("AlertMessage"))
-                .setCancelable(false);
+                .setMessage(alert.get("AlertMessage"));
         String yes = alert.get("DefaultButtonTitle"), no = alert.get("AlternateButtonTitle");
         String other = alert.get("OtherButtonTitle");
         // iOS's permission questions have no default button: Allow is the other one.
@@ -104,7 +108,21 @@ final class AskDialog {
         if (no != null) b.setNegativeButton(no, (d, w) -> answer(i, 1));
         if (other != null && yes != null) b.setNeutralButton(other, (d, w) -> answer(i, 2));
         else if (other != null) b.setPositiveButton(other, (d, w) -> answer(i, 2));
-        dialogs[i] = b.show();
+        int only = yes != null && no == null && other == null ? 0
+                : no != null && yes == null && other == null ? 1
+                : other != null && yes == null && no == null ? 2 : -1;
+        b.setOnCancelListener(d -> {  // Back
+            if (only >= 0) {
+                answer(i, only);
+                return;
+            }
+            dialogs[i] = null;
+            leave.run();
+        });
+        AlertDialog dialog = b.create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+        dialogs[i] = dialog;
     }
 
     /** `button`: 0 default, 1 alternate, 2 other, 3 none. */

@@ -10,7 +10,8 @@
 // it takes back swipes; Flutter's popRoute; Compose's back gesture; ends a search; pops a
 // navigation controller; dismisses what is presented; any web view's last page.
 //
-// It also keeps Flutter's drawing in 8-bit colour (infoValue).
+// It also keeps Flutter's drawing in 8-bit colour (infoValue), and says in which orientations the
+// app's screen can be shown now (turnsChanged).
 //
 // No iOS SDK: libSystem alone, UIKit through the Objective-C runtime. All on the main queue but the
 // notification itself.
@@ -24,6 +25,8 @@ extern int gettimeofday(void *tv, void *tz);
 extern void *dlsym(void *handle, const char *symbol);
 extern unsigned notify_post(const char *name);
 extern unsigned notify_register_dispatch(const char *name, int *token, void *queue, void *handler);
+extern unsigned notify_register_check(const char *name, int *token);
+extern unsigned notify_set_state(int token, unsigned long state);
 extern unsigned long dispatch_time(unsigned long when, long delta);
 extern void dispatch_after_f(unsigned long when, void *queue, void *arg, void (*fn)(void *));
 extern void *dispatch_get_global_queue(long priority, unsigned long flags);
@@ -297,19 +300,73 @@ static void asked(void *arg) {
   if (answer) notify_post(answer);
 }
 
+extern char *getenv(const char *);
+static int traceKeyboard;
+static unsigned keyEvents;
+
 static void observe(const char *name, BOOL shows) {
   id center = M0(id, getClass("NSNotificationCenter"), "defaultCenter");
   id text = M1(id, getClass("NSString"), "stringWithUTF8String:", const char *, name);
   ((id(*)(id, SEL, id, id, id, id))msgSend)(center, selector("addObserverForName:object:queue:usingBlock:"), text, 0, 0,
-                                            (id)^(id note) { (void)note, g_keyboard = shows; });
+                                            (id)^(id note) {
+    (void)note;
+    if (shows < 2) g_keyboard = shows;
+    if (traceKeyboard && keyEvents < 64) {
+      ++keyEvents;
+      const char *const events[] = {"ipa.keyboard.hide", "ipa.keyboard.show", "ipa.keyboard.shown",
+                                    "ipa.keyboard.hidden", "ipa.keyboard.edit", "ipa.keyboard.end"};
+      notify_post(events[(int)shows]);
+    }
+  });
 }
 
 // On the main queue, once the app runs.
+// The state of kTurns: the mask of UIInterfaceOrientation's the app's front screen supports. UIKit
+// tells the system app only of an app whose picture the system turns; this one turns its own. arg: unused.
+static const char kTurns[] = "ma7moud3ly.ipaengine.turns";
+static void sayTurns(void *arg) {
+  (void)arg;
+  static int token;
+  static unsigned long said;
+  id app = M0(id, getClass("UIApplication"), "sharedApplication"), window = app ? keyWindow(app) : 0;
+  id scene = window ? M0(id, window, "windowScene") : 0;
+  if (!can(scene, "_currentlySupportedInterfaceOrientations")) return;
+  unsigned long mask = M0(unsigned long, scene, "_currentlySupportedInterfaceOrientations");
+  if (!mask || mask == said || (!said && notify_register_check(kTurns, &token))) return;
+  said = mask;
+  notify_set_state(token, mask);
+  notify_post(kTurns);
+}
+
+// -[UIWindow _updateOrientationPreferencesAnimated:], which UIKit calls when a screen comes or
+// goes or changes what it supports: at once, and when an animation has ended.
+static void (*g_updateTurns)(id, SEL, BOOL);
+static void turnsChanged(id self, SEL cmd, BOOL animated) {
+  g_updateTurns(self, cmd, animated);
+  dispatch_after_f(dispatch_time(0, 20 * 1000000L), _dispatch_main_q, 0, sayTurns);
+  dispatch_after_f(dispatch_time(0, 700 * 1000000L), _dispatch_main_q, 0, sayTurns);
+}
+
 static void start(void *arg) {
   (void)arg;
   if (!getClass("UIApplication") || !getClass("NSNotificationCenter")) return;
+  const char *flag = getenv("IPA_KEYBOARD_TRACE");
+  traceKeyboard = flag && flag[0] == '1' && !flag[1];
+  if (traceKeyboard) {
+    observe("UIKeyboardDidShowNotification", 2);
+    observe("UIKeyboardDidHideNotification", 3);
+    observe("UITextFieldTextDidBeginEditingNotification", 4);
+    observe("UITextFieldTextDidEndEditingNotification", 5);
+  }
   observe("UIKeyboardWillShowNotification", 1);
   observe("UIKeyboardWillHideNotification", 0);
+  id window = getClass("UIWindow");
+  id method = window ? instanceMethod(window, selector("_updateOrientationPreferencesAnimated:")) : 0;
+  if (method) {
+    g_updateTurns = (void (*)(id, SEL, BOOL))implementation(method);
+    setImplementation(method, turnsChanged);
+  }
+  dispatch_after_f(dispatch_time(0, 700 * 1000000L), _dispatch_main_q, 0, sayTurns);
   int token;
   notify_register_dispatch(kAsk, &token, dispatch_get_global_queue(0, 0), ^(int t) {
     (void)t, dispatch_after_f(dispatch_time(0, 0), _dispatch_main_q, (void *)nowMs(), asked);

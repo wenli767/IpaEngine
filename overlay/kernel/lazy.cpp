@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ipa_perf_guest.h"
 #include "lazy.h"
 
 #include <fcntl.h>
@@ -306,7 +307,9 @@ bool need(const char* host_path, uint64_t off, uint64_t len) {
   p = put(p, host_path);
   *p++ = '\n';
   char reply[64];
+  performance::Wait metric(45, 1);
   const long got = names::ask(g_sock, req, static_cast<size_t>(p - req), reply, sizeof reply);
+  metric.finish();
   if (got < 0) {
     logf("ikernel: no store at %s for %s: %s", g_sock, host_path, strerror(errno));
     return false;
