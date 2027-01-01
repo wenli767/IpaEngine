@@ -21,9 +21,22 @@ Guest means iOS application and service processes running through iDroid on Andr
 
 ## S20 ADB tests
 
-Standalone 0.3.17, December 31. Fixed-performance mode gave no meaningful benefit. Owner reported restoring default power with Auto refresh and preload, with no independent power readback. `taskset -p 0` returned `ff` for the temporary command. Target process access was denied. Generic `libikernel.so` / `launchd` thread names and old PIDs cannot identify the PCM writer. Avoid blind pinning or priority changes.
+Standalone 0.3.17, December 31. Fixed-performance mode gave no meaningful benefit. Owner reported restoring default power with Auto refresh and preload, with no independent power readback. `taskset -p 0` returned `ff` for the temporary command. Target process access was denied. The [thread listing](https://github.com/wenli767/IpaEngine/blob/66d4b29ba9c3776beef4e2d71cd8e8304e9ac9a4/docs/performance/IPAEngine_Chat_Discoveries_2026-12-31.md#8-audio-what-the-evidence-actually-says) had 11 `launchd` and six `libikernel.so` threads. Android `audioserver`, hardware audio services and generic process labels could not identify the exact guest PCM writer. Old PIDs cannot be reused. Avoid blind pinning or priority changes.
 
 `--no-qos-nice` disables guest-to-host nice changes while preserving guest policy. No trustworthy activation plus outcome pair was recovered. Check the same boot for `QoS niceness off` before considering any comparison. If already off, a repeat adds no information. Prefer existing scheduler evidence for exact runnable vs blocked times or logging overhead. [Settings and reversible controls](../s20-adb-performance-experiments.md#cpu-scheduling-follow-up-2026-12-31).
+
+## Log export by build
+
+Use one bounded opt-in capture when existing evidence cannot answer a specific question. Preserve the same boot, app/scene state and timestamps across PCM, frame, CPU and I/O evidence. Separate shell activity and previous boots. For each failing interval, identify the first delayed observable stage and which dependency remains unobserved. Opening and Playable are manual markers and require a valid pair.
+
+| Build | Available evidence |
+| --- | --- |
+| Standalone 0.3.17 `2930386` | [Settings and Share logs](../s20-adb-performance-experiments.md#standalone-v0317-settings-inventory-2026-12-31). The device supplied Share logs exports. |
+| Experimental 0.3.27 `70a5c09` | [Release workflow](https://github.com/wenli767/IpaEngine/blob/70a5c09e54566a84212ac207727f32d6ef847352/.github/workflows/v0.3.27-xr-partial-map-apk.yml) checks the Save Logs action and MediaStore. [Settings source](https://github.com/wenli767/IpaEngine/blob/70a5c09e54566a84212ac207727f32d6ef847352/overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) calls `saveToDownloads` for Android 10+, sharing on older supported versions. |
+| Recovery 0.3.30 `adb9b3ae` | [Settings source](https://github.com/wenli767/IpaEngine/blob/adb9b3ae1d758096f650b42b2a04191fbf9e2a41/overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) also uses the Downloads path. |
+| Performance Edition perf.5 | [Ported settings source](https://github.com/wenli767/IpaEngine/blob/86091fdc1bafdd9d24bbc6d5d368f78c8c4ee1cf/overlay/app/src/dev/idroid/panel/IpaSettingsActivity.java) exists. No installed perf.5 result established. |
+
+Source verifies wiring. Completion of an end-to-end Downloads save on every shipped APK remains unconfirmed. Preserve a generated ZIP privately if export fails. Do not substitute a separate recording UI or assume standalone exposes the controls of another package.
 
 ## Recorder limits
 

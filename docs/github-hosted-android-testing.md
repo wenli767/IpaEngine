@@ -2,6 +2,14 @@
 
 **Purpose:** Test IPAEngine on a disposable, native ARM64 Android environment in GitHub Actions without repeatedly downloading or reinstalling iOS. This is a CI test harness, **not** an always-running Android machine or a substitute for Galaxy S20 acceptance testing.
 
+## Automation coverage
+
+The [second account’s hosted testing history](https://github.com/wenli767/IpaEngine/blob/66d4b29ba9c3776beef4e2d71cd8e8304e9ac9a4/docs/performance/IPAEngine_Chat_Discoveries_2026-12-31.md#13-cloud--autonomous-android-testing-attempted-paths) gives a zero-cost target for automated installation, navigation, capture and retest. Distinguish these stages before claiming a working unattended run.
+
+- The x86 emulator with ARM translation reached setup UI. The early ARM64 Redroid 0.3.22 test used the launcher after an internal activity refused direct launch. Download iOS showed no visible progress for ~25 minutes in that capture. The summary estimates ~1.5 GiB transfer and ~3 GiB space for `fwprep net-install`, subject to firmware/profile. The 50 GiB figure is unsupported for the [streamed installer](lazy-store.md).
+- The later official 0.3.0 harness below reached an installed guest and cached Android/iOS state. That checkpoint supersedes the earlier setup-only limitation for its own baseline. It does not establish installed Frenzy or playable Tiny You in the hosted environment.
+- Unattended navigation through actual gameplay, synchronized incident evidence and a verified improvement loop remain open. A spare S9 and private wireless access were suggestions only. No personal-device access is implied. Device-specific graphics and thermal results require comparable physical hardware.
+
 ## Canonical implementation
 
 - **Branch:** [`work/free-arm64-game-staging`](https://github.com/wenli767/IpaEngine/tree/work/free-arm64-game-staging). Keep changes to the harness on this branch until deliberately integrated elsewhere.

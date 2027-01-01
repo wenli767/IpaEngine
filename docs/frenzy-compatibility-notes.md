@@ -68,6 +68,10 @@ The [official v0.3.0 release notes](https://github.com/Ma7moud3ly/IpaEngine/blob
 
 **Investigation lesson:** The v0.2.1 experimental-service shortlist (notifications, PluginKit, network helper, system events, accounts) [missed `mediaparserd`](v0.2.1-implementation-plan.md). The earlier Core ML, IOSurface, notifications and DNS warnings were plausible leads but did not establish the blocking dependency. For future compatibility/performance investigations, identify the **specific operation unable to progress**, trace its producer/consumer or daemon dependency chain, and compare actual enabled services/source with a working reference before proposing or testing fixes. Do not treat visible log errors alone as causal proof. This media-service finding does **not** explain later game lag, audio glitches or slow loading.
 
+## Later display issues
+
+See [Open Pack clipping and viewport tests](investigation/graphics.md#open-pack-clipping), [menu-triggered game reload](investigation/loading.md#menu-reload) and [0.14 Lab startup failures](investigation/compatibility.md#014-lab) for independent later symptoms. The media service finding addresses the earlier Continue transition.
+
 ## S20 standard keyboard
 
 **2026-12-30 · Working after iOS download (owner-reported).** With the original `com.apple.TextInput.kbd` job registered through ADB, the Standard keyboard initially stayed visible without accepting taps while iOS files were still downloading. Once those downloads finished, the owner reports the keyboard worked perfectly. Both earlier captures below predate the registration; neither includes the working session. This establishes usable typing in that configuration, **not** a controlled attribution between the restored job and download completion, nor persistence across an iOS restart.
