@@ -1,15 +1,12 @@
-name: Verify diagnostic exports
+name: Check recovery source
 on:
   push:
     branches: [work/v0.3.30-graphics-recovery]
-    paths: ['tools/performance/**', 'overlay/**', '.github/workflows/check-exports.yml']
+    paths-ignore: ['**/*.md', 'docs/**']
 permissions:
   contents: read
 jobs:
-  reports:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - run: python3 -m unittest report_test assessment_test test_ipa_capture
-        working-directory: tools/performance
+  verify:
+    uses: wenli767/IpaEngine/.github/workflows/build.yml@2251513d280bd259447d4ef2a6d51d3308e14c16
+    with:
+      profile: recovery
