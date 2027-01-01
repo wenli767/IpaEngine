@@ -1,38 +1,33 @@
-# Builds IpaEngine's APK as docs/building.md does by hand.
-#
-#   a pull request to main   tests and builds; the APK is the run's artifact, signed with a key
-#                            made for the run
-#   a tag v*                 tests, builds, signs with the project's key and publishes the
-#                            release. A tag with a "-" (v0.1.0-rc1) makes a pre-release, which
-#                            the app's update check does not offer
-#   by hand                  as a pull request
-#
-# A release needs the repository's secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD and, where they
-# differ from the keystore's only key and its password, KEY_ALIAS and KEY_PASSWORD
-# (docs/overlay.md, "Publishing a release").
-name: Build
-
+name: Standalone verification
 on:
+  push:
+    branches: [main, 'work/**']
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     branches: [main]
     paths-ignore: ['**/*.md', 'docs/**']
-  push:
-    tags: ['v*']
+  workflow_call:
+    inputs:
+      compile:
+        type: boolean
+        default: false
   workflow_dispatch:
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    inputs:
+      signed:
+        type: boolean
+        description: 'Build a signed standalone test artifact from main'
+        default: false
 
 permissions:
   contents: read
-
 env:
-  # The iDroid release upstream/idroid pins, and its APK's checksum (tools/overlay/prebuilt.sh).
+  VERSION_CODE: '103244'
+  SIGNED_BUILD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed && github.repository == 'wenli767/IpaEngine' }}
   IDROID_TAG: v0.11.0
   IDROID_SHA256: 27369108944b10dbbcd2ed744eb497fe0f6a691b36a92b3a4f38b01d12616e7c
-  # The project's signing certificate. Android updates the app only with the same one.
-  CERT_SHA256: e632303f5c22a8aec2165f8ca75cf11d1376eb456bba92dc621e4464c6818489
+  APP_ID: dev.wenli767.ipaengine.standalone019
+  APP_NAME: IPAEngine 0.3.17.2
+  MILESTONE: 0.3.17.2
 
 jobs:
   test:
@@ -49,6 +44,30 @@ jobs:
           cache: false
       - name: Stage (iDroid with the overlay)
         run: sh tools/overlay/stage.sh
+      - name: GPU block release safety and synchronous control
+        run: python3 out/tree/tests/host/test_gpu_block_return.py
+      - name: Check bounded performance ring and report attribution
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel \
+            tools/performance/ring-test.cpp -o "$RUNNER_TEMP/performance-ring"
+          "$RUNNER_TEMP/performance-ring"
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel \
+            tools/performance/diagnostic-test.cpp -o "$RUNNER_TEMP/diagnostic-test"
+          "$RUNNER_TEMP/diagnostic-test"
+          (cd tools/performance && python3 -m unittest report_test assessment_test standalone_test test_ipa_capture)
+          python3 tools/ci/verify-standalone.py
+      - name: Verify JIT alias provenance and atomic branch replacement
+        run: |
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
+            tools/performance/jit-pauth-test.cpp -o "$RUNNER_TEMP/jit-pauth"
+          "$RUNNER_TEMP/jit-pauth"
+      - name: Verify guest-app and compositor requested scheduling policies
+        run: |
+          g++ -O2 -std=c++20 -Wall -Wextra -Werror out/tree/tests/host/qosnicetest.cpp -o "$RUNNER_TEMP/qos-nice"
+          "$RUNNER_TEMP/qos-nice"
+      - name: Check preload ranges against the firmware index
+        run: python3 tools/overlay/check-preload.py out/tree/app/ios
       - name: fwprep's tests
         working-directory: out/tree/tools/fwprep
         run: |
@@ -57,8 +76,21 @@ jobs:
       - name: slim's tests
         working-directory: tools/slim
         run: go test ./...
+      - name: Check number pad packets, trace bounds and updater
+        run: |
+          set -euo pipefail
+          P=out/tree/app/src/dev/idroid/panel
+          grep -Fq 'REPO = "wenli767/IpaEngine"' "$P/UpdateSite.java"
+          javac --release 8 -d "$RUNNER_TEMP" "$P/PadKeys.java" tools/keyboard/PadKeysTest.java
+          java -cp "$RUNNER_TEMP" dev.idroid.panel.PadKeysTest
+          javac --release 8 -d "$RUNNER_TEMP" "$P/UpdateSite.java" "$P/StandaloneUpdate.java" "$P/WriterIdentity.java" tools/keyboard/StandaloneTest.java
+          java -ea -cp "$RUNNER_TEMP" dev.idroid.panel.StandaloneTest channels/standalone019.properties
+          g++ -std=c++20 -Ioverlay/kernel overlay/kernel/timeline.cpp tools/keyboard/trace-test.cpp -o "$RUNNER_TEMP/trace-test"
+          "$RUNNER_TEMP/trace-test"
 
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.compile || github.ref == 'refs/heads/work/standalone-stabilization'
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -67,19 +99,15 @@ jobs:
           submodules: true
           fetch-depth: 0
 
-      # Said first, not after the whole build.
-      - name: Check the release's key and tag
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Require the one-time signing secret
+        if: env.SIGNED_BUILD == 'true'
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
-            { echo "::error::$GITHUB_REF_NAME is no version tag, such as v0.1.0"; exit 1; }
-          [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] ||
-            { echo "::error::A release needs the secrets KEYSTORE_BASE64 and KEYSTORE_PASSWORD"; exit 1; }
-          git merge-base --is-ancestor HEAD origin/main ||
-            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          if [ -z "$TEST_SIGNING_BUNDLE" ]; then
+            echo "::error::Add TEST_SIGNING_BUNDLE under repository Actions secrets using the one-time key file."
+            exit 1
+          fi
 
       - name: iDroid's prebuilt parts
         run: |
@@ -94,104 +122,112 @@ jobs:
       - name: Build image
         run: docker build -q -t ipa-apk-builder tools/apk-builder
 
-      - name: Build
+      - name: Build experimental APK
         env:
-          # Empty but for a tag. A pull request from a fork gets no secrets at all.
-          KEYSTORE_BASE64: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_BASE64 || '' }}
-          SIGN_KS_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEYSTORE_PASSWORD || '' }}
-          SIGN_ALIAS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_ALIAS || '' }}
-          SIGN_KEY_PASS: ${{ startsWith(github.ref, 'refs/tags/') && secrets.KEY_PASSWORD || '' }}
+          # Signing is opt-in on the main branch only.
+          TEST_SIGNING_BUNDLE: ${{ env.SIGNED_BUILD == 'true' && secrets.TEST_SIGNING_BUNDLE || '' }}
         run: |
-          set -o pipefail
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            export SIGN_KS=$RUNNER_TEMP/release.jks
+          set -euo pipefail
+          if [ "$SIGNED_BUILD" = true ]; then
+            [[ "$TEST_SIGNING_BUNDLE" == *:* ]] || {
+              echo "::error::Invalid TEST_SIGNING_BUNDLE format"; exit 1;
+            }
+            export SIGN_KS_PASS="${TEST_SIGNING_BUNDLE%%:*}"
+            export SIGN_KEY_PASS="$SIGN_KS_PASS"
+            export SIGN_ALIAS=ipaexperimental
+            SIGNING_KEY_B64="${TEST_SIGNING_BUNDLE#*:}"
+            export SIGN_KS="$RUNNER_TEMP/test-signing.p12"
             trap 'rm -f "$SIGN_KS"' EXIT
-            (umask 077 && printf %s "$KEYSTORE_BASE64" | base64 -d > "$SIGN_KS")
+            (umask 077 && printf '%s' "$SIGNING_KEY_B64" | base64 -d > "$SIGN_KS")
+            [ -s "$SIGN_KS" ] || { echo "::error::Invalid signing keystore"; exit 1; }
+            keytool -list -keystore "$SIGN_KS" -storetype PKCS12 -storepass "$SIGN_KS_PASS" >/dev/null
+            echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
+          else
+            echo "SIGNING_MODE=ci-only-disposable" >> "$GITHUB_ENV"
+            echo "::notice::Verification APK is compiled for CI only and will not be uploaded."
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION_NAME=${GITHUB_REF_NAME#v}; fi
+          export VERSION_NAME="$MILESTONE"
+          if [ "$VERSION_CODE" -le 103243 ]; then
+            echo "::error::Version code must exceed the existing standalone keyboard candidate"
+            exit 1
+          fi
           sh tools/overlay/build.sh | tee "$RUNNER_TEMP/build.log"
-          # A part that is missing leaves the APK without a feature: build-apk.sh only says so.
           if grep '^build-apk.sh: no' "$RUNNER_TEMP/build.log"; then exit 1; fi
 
-      - name: Check the release APK
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Verify every APK
+        env:
+          EXPECTED_SIGNER_SHA256: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb
         run: |
+          set -euo pipefail
           docker run --rm --network none -v "$PWD/out:/o:ro" ipa-apk-builder sh -c '
             BT=$(ls -d /opt/android-sdk/build-tools/* | sort -V | tail -1)
             $BT/apksigner verify --print-certs /o/ipa-engine.apk
             $BT/aapt2 dump badging /o/ipa-engine.apk | head -1' > "$RUNNER_TEMP/apk.txt"
+          unzip -p out/ipa-engine.apk assets/ios/interaction.profile | cmp - overlay/app/ios/interaction.profile
+          # Check the rebuilt host actually made it into the APK. The builder
+          # repacks/strips the original library; compare it to the same stripped
+          # pinned binary, never to a 0.12 artifact.
+          docker run --rm --network none -v "$PWD/artifacts:/a:ro" -v "$PWD/out:/o:ro" ipa-apk-builder sh -eu -c '
+            N=/opt/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libgpuhost.so > /tmp/packed-host
+            "$N/llvm-strings" /tmp/packed-host | grep -F "ipa-gpu-trial v0.3.4"
+            "$N/llvm-strip" -o /tmp/host /o/tree/build/gpu/host/bin/gpu-host
+            cmp /tmp/packed-host /tmp/host
+            "$N/llvm-strings" /tmp/packed-host > /tmp/host-strings
+            grep -Fxq "IPA_PERF_FILE" /tmp/host-strings
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroidpanel.so > /tmp/panel
+            "$N/llvm-nm" -D /tmp/panel > /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_bind /tmp/panel-symbols
+            grep -Fq Java_dev_idroid_panel_PerformanceCapture_sampleSurfacePool /tmp/panel-symbols
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libidroid_vulkan.so > /tmp/packed-shim
+            "$N/llvm-nm" -D /tmp/packed-shim > /tmp/shim-symbols
+            grep -Fq ipa_vk_memory_sample /tmp/shim-symbols
+            "$N/llvm-strip" -o /tmp/lib /a/gpu/host/lib/libreims_vgpu.so
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu.so | cmp - /tmp/lib
+            "$N/llvm-strip" -o /tmp/compile /a/gpu/host/bin/reims-vgpu-compile
+            unzip -p /o/ipa-engine.apk lib/arm64-v8a/libreims_vgpu_compile.so | cmp - /tmp/compile
+          '
           cat "$RUNNER_TEMP/apk.txt"
-          grep -q "certificate SHA-256 digest: $CERT_SHA256\$" "$RUNNER_TEMP/apk.txt" ||
-            { echo "::error::Signed with another key: phones could not update to this release"; exit 1; }
-          grep -q "versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/apk.txt" ||
-            { echo "::error::The APK's version is not the tag's"; exit 1; }
+          unzip -p out/ipa-engine.apk classes.dex > "$RUNNER_TEMP/checked.dex"
+          grep -aFq 'Ldev/idroid/panel/StandaloneUpdate;' "$RUNNER_TEMP/checked.dex"
+          grep -aFq 'Ldev/idroid/panel/WriterIdentity;' "$RUNNER_TEMP/checked.dex"
+          grep -aFq '/main/channels/standalone019.properties' "$RUNNER_TEMP/checked.dex"
+          grep -Fq "package: name='$APP_ID'" "$RUNNER_TEMP/apk.txt" || { echo "::error::Wrong Android package ID"; exit 1; }
+          grep -q 'Signer: certificate SHA-256 digest:' "$RUNNER_TEMP/apk.txt" || { echo "::error::APK has no verified signing certificate"; exit 1; }
+          grep -q 'versionCode=' "$RUNNER_TEMP/apk.txt" || { echo "::error::Missing APK version"; exit 1; }
+          if [ "$SIGNED_BUILD" = true ]; then
+            ACTUAL=$(sed -nE 's/.*Signer: certificate SHA-256 digest: ([A-Fa-f0-9]+).*/\1/p' "$RUNNER_TEMP/apk.txt" | head -1)
+            [ "${ACTUAL,,}" = "${EXPECTED_SIGNER_SHA256,,}" ] || {
+              echo "::error::Signing fingerprint mismatch. Refusing to publish APK that cannot upgrade established test installs."
+              exit 1
+            }
+          fi
+          grep -Fq "versionName='$MILESTONE'" "$RUNNER_TEMP/apk.txt"
+          grep -Fq "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk.txt"
 
-      - name: Name the APK and write the release's notes
+      - name: Package verified test build
+        if: env.SIGNED_BUILD == 'true'
         run: |
-          # The app's update check looks for IpaEngine-TAG.apk (UpdateSite.asset).
-          NAME=IpaEngine-$(git rev-parse --short HEAD)
-          [ "$GITHUB_REF_TYPE" != tag ] || NAME=IpaEngine-$GITHUB_REF_NAME
+          set -euo pipefail
+          NAME="IPAEngine-$MILESTONE-Standalone"
+          grep -Fq "android:label=\"$APP_NAME\"" out/tree/app/AndroidManifest.xml
+          P=out/tree/app/src/dev/idroid/panel
+          grep -Fq 'getApplicationInfo().loadLabel(getPackageManager())' "$P/HomeActivity.java"
+          grep -Fq 'NumberPad.mode(this) == NumberPad.PAD' "$P/MainActivity.java"
+          grep -Fq 'iOS keyboard + speech services' "$P/HomeActivity.java"
+          unzip -p out/ipa-engine.apk classes.dex > "$RUNNER_TEMP/classes.dex"
+          grep -aFq 'Ldev/idroid/panel/NumberPad;' "$RUNNER_TEMP/classes.dex"
+          grep -aFq 'Ldev/idroid/panel/PadKeys;' "$RUNNER_TEMP/classes.dex"
           mkdir -p dist
           cp out/ipa-engine.apk "dist/$NAME.apk"
-          # docs/releases/v0.1.0.md has the notes of v0.1.0 and of its pre-releases (v0.1.0-rc1).
-          NOTES=docs/releases/${GITHUB_REF_NAME%%-*}.md
-          PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD^ 2>/dev/null || true)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ -f "$NOTES" ]; then
-            cp "$NOTES" dist/notes.md
-          elif [ -n "$PREVIOUS" ]; then
-            [ "$GITHUB_REF_TYPE" != tag ] || echo "::warning::No $NOTES: the notes are the commits"
-            git log --no-merges --format='- %s' "$PREVIOUS..HEAD" > dist/notes.md
-          else
-            echo "The first release of IpaEngine." > dist/notes.md
-          fi
+          (cd dist && sha256sum "$NAME.apk" | tee apk.sha256)
+          cp "$RUNNER_TEMP/apk.txt" dist/apk-metadata.txt
+          printf 'commit=%s\npackage=%s\nsigning=%s\n' "$GITHUB_SHA" "$APP_ID" "$SIGNING_MODE" > dist/build-info.txt
           echo "NAME=$NAME" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
+        if: env.SIGNED_BUILD == 'true'
         with:
           name: ${{ env.NAME }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [test, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          TAG=$GITHUB_REF_NAME
-          KIND=--latest
-          [[ "$TAG" != *-* ]] || KIND=--prerelease
-          # Run again for a release that is there: only the APK is replaced.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/IpaEngine-$TAG.apk" --clobber
-          else
-            gh release create "$TAG" "dist/IpaEngine-$TAG.apk" --verify-tag $KIND \
-              --title "IpaEngine ${TAG#v}" --notes-file dist/notes.md
-          fi
-      # What the app asks at a start (UpdateCheck, UpdateSite): where the latest release's page
-      # redirects, and whether its APK is there by the name the app expects.
-      - name: Check that the app finds the release
-        if: ${{ !contains(github.ref_name, '-') }}
-        run: |
-          SITE=https://github.com/$GITHUB_REPOSITORY/releases
-          for i in 1 2 3 4 5 6; do
-            LATEST=$(curl -sI -o /dev/null -w '%{redirect_url}' "$SITE/latest")
-            if [ "$LATEST" = "$SITE/tag/$GITHUB_REF_NAME" ] &&
-              curl -sfIL -o /dev/null "$SITE/download/$GITHUB_REF_NAME/IpaEngine-$GITHUB_REF_NAME.apk"; then
-              echo "The app offers $GITHUB_REF_NAME"; exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::The latest release is $LATEST, or its APK is missing: the app does not offer it"
-          exit 1

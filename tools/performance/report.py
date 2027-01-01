@@ -28,6 +28,31 @@ HOST_WAITS = {1: "GPU block release", 2: "pipeline create request", 3: "surface 
 FAILURE = "The first recurring delay remains unresolved."
 
 
+# Match PerformanceCapture.validEvent for schema 3. Earlier schemas retain their
+# original bounds for backwards compatibility with archived Share logs.
+def valid_event(schema, partition, event):
+    if schema != 3:
+        return 1 <= event <= {1: 99, 2: 121}[schema]
+    if partition == 0:
+        return 1 <= event <= 13
+    if partition == 1:
+        return 20 <= event <= 31 or event in (97, 109, 110, 115, 116, 120, 122, 125)
+    if partition == 2:
+        return (40 <= event <= 53 or 100 <= event <= 107 or 112 <= event <= 114
+                or event in (92, 94, 95, 96, 98, 99, 117, 118, 119, 121, 123, 124, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139))
+    if partition == 3:
+        return 60 <= event <= 77
+    if partition == 4:
+        return 80 <= event <= 86
+    if partition == 5:
+        return event in (27, 42, 44, 46, 51, 53, 64, 68)
+    if partition == 6:
+        return event in (40, 41, 49, 60, 61, 62, 70, 85, 108, 111)
+    if partition == 7:
+        return 32 <= event <= 39 or 87 <= event <= 91 or event == 93
+    return False
+
+
 def read_session(stream):
     header = json.loads(stream.readline(8192))
     schema = header.get("schema")
@@ -47,7 +72,7 @@ def read_session(stream):
             if not isinstance(row, list) or len(row) != 9 or any(type(v) is not int for v in row):
                 raise ValueError("invalid record")
             partition, seq, event, start, end, *_ = row
-            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not (1 <= event <= {1: 99, 2: 121, 3: 124}[schema]):
+            if partition not in range(partitions) or seq < 1 or not 0 < start <= end or not valid_event(schema, partition, event):
                 raise ValueError("invalid record bounds")
             if (partition, seq) in seen:
                 raise ValueError("duplicate partition sequence")
@@ -214,12 +239,15 @@ def candidates(by_event, renderers, coverage, origin, frame_matches):
 
 def capture_phases(records):
     markers = defaultdict(dict)
+    ambiguous = set()
     ready = [r[3] for r in records if r[2] == 10]
     for row in records:
         if row[2] == 12 and row[6] in (1, 2):
+            if row[6] in markers[row[7]]:
+                ambiguous.add(row[7])
             markers[row[7]].setdefault(row[6], row[3])
     for attempt, stages in sorted(markers.items()):
-        if 1 not in stages or (2 in stages and stages[2] < stages[1]):
+        if attempt in ambiguous or 1 not in stages or (2 in stages and stages[2] <= stages[1]):
             yield attempt, None, None, None, None
             continue
         start = stages[1]
@@ -460,6 +488,17 @@ def root_cause_coverage(by_event):
             else:
                 out.append(f"Audio writer #{generation} alias #{r[7]}: {len(good)} successful direct polls; "
                            "interval/deadline and handoff completeness still require verification.")
+            # Host-observed scheduling is diagnostic; the removed PCM QoS
+            # repair and event 126 must never be expected or credited.
+            effective = [q for q in by_event[125] if q[5] in ids and q[3] >= r[3]]
+            if effective:
+                host = effective[-1]
+                nice = host[6] - (1 << 64) if host[6] >= (1 << 63) else host[6]
+                out.append(f"Audio writer #{generation}: observed Linux nice={nice}, "
+                           f"policy={host[7]}; not proof of continued PCM availability.")
+            else:
+                out.append(f"Audio writer #{generation}: effective host scheduler state unavailable.")
+
     compilers = {r[5] for r in by_event[41] if r[7] == 7}
     for owner in sorted(compilers):
         edges = [r for r in by_event[107] if r[5] == owner]
@@ -661,6 +700,91 @@ def main_thread_findings(by_event, all_records, ticks):
     return out
 
 
+
+def causal_chain_findings(by_event):
+    """Only process identity-matched diagnostic edges; never invent a missing producer."""
+    out = []
+    relays = defaultdict(dict)
+    for kind in (128, 129):
+        for r in by_event[kind]:
+            relays[r[5]][kind] = r  # cumulative counters, last retained
+    owners = {r[6]: r[7] for r in by_event[118] if r[6] and r[7]}
+    owners.update({r[6]: r[5] for r in by_event[130] if r[6]})
+    if relays:
+        total_received = total_sent = total_lost = 0
+        for token, counters in sorted(relays.items()):
+            rx, loss = counters.get(128), counters.get(129)
+            if not rx or not loss:
+                out.append(f"Audio relay #{token}: incomplete retained byte/loss counter pair.")
+                continue
+            received, sent, pending = rx[6:9]
+            without, backlog, disconnected = loss[6:9]
+            missing = without + backlog + disconnected
+            total_received += received
+            total_sent += sent
+            total_lost += missing
+            # A partial snapshot can be between the two counter writes.
+            out.append(f"Audio relay #{token} (owner #{owners.get(token, 0)}): "
+                       f"{received} bytes received, {sent} forwarded, {pending} queued; "
+                       f"{without} no-client, {backlog} over-backlog, {disconnected} "
+                       f"disconnected-pending bytes. Totals may be sampled at different instants.")
+        out.append(f"Audio relay observed totals: received={total_received}, forwarded={total_sent}, "
+                   f"discarded={total_lost} bytes (distinct lifetimes; incomplete pairs excluded). "
+                   "Pre-write CoreAudio callback timing remains unobservable.")
+    else:
+        out.append("Audio relay forwarding/discard join unavailable; cannot exclude kernel relay losses.")
+
+    swaps = defaultdict(list)
+    for r in by_event[131]:
+        swaps[r[6]].append((r[7] >> 32, r[3], r[8]))
+    spans = defaultdict(list)
+    for r in by_event[132]:
+        spans[r[6]].append((r[7] >> 32, max(0, r[4] - r[3])))
+    if swaps:
+        counts = Counter(stage for stages in swaps.values() for stage, _, _ in stages)
+        seen = {token: {stage for stage, _, _ in rows} for token, rows in swaps.items()}
+        accepted = sum(1 for stages in seen.values() if 1 in stages and 3 in stages and 4 in stages and 6 in stages)
+        incomplete = sum(1 for stages in seen.values() if 1 in stages and 6 not in stages
+                         and 8 not in stages and 9 not in stages)
+        slow = sorted(((duration, token, stage) for token, rows in spans.items()
+                       for stage, duration in rows), reverse=True)[:3]
+        out.append(f"Framebuffer sampled swap chains: {len(swaps)} keys, "
+                   f"{accepted} reached enqueue/dequeue/worker-end, "
+                   f"{incomplete} incomplete (record loss or outstanding work possible); "
+                   f"stages={dict(sorted(counts.items()))}.")
+        for duration, token, stage in slow:
+            out.append(f"Framebuffer swap #{token} stage {stage}: {duration/MS:.2f} ms "
+                       "measured span (stage 5 worker, stage 7 explicit GPU event wait).")
+        out.append("Unsampled swaps, coalescing, repeated scene content and pre-SwapEnd guest work "
+                   "are not proven by these records.")
+    else:
+        out.append("Framebuffer SwapEnd-to-worker causal chain unavailable in retained records.")
+
+    reply = defaultdict(dict)
+    for r in by_event[133]:
+        stage = r[8] >> 32
+        key = r[6]
+        if stage in (1, 2, 3):
+            reply[key].setdefault(stage, []).append(r)
+    delays = sorted(((r[4] - r[3], r[6], r[7]) for r in by_event[134]), reverse=True)
+    if reply:
+        complete = sum(bool(row.get(1) and row.get(2) and row.get(3))
+                       for row in reply.values())
+        out.append(f"Loading candidate IPC reply-port generations: {len(reply)} observed, "
+                   f"{complete} have request, service reply enqueue and selected-client receive. "
+                   "Incomplete pairs and non-critical background requests are not loading causes.")
+    else:
+        out.append("Loading request→service reply→client receive correlation unavailable.")
+    if delays:
+        longest, port, thread = delays[0]
+        out.append(f"Selected app/WebKit IPC: {len(delays)} long wait spans, longest "
+                   f"{longest/MS:.2f} ms on port-generation {port}, thread #{thread}. "
+                   "A wait overlap alone does not establish a playable-readiness dependency.")
+    else:
+        out.append("Selected app/WebKit long reply waits not observed; game-internal readiness "
+                   "cannot be inferred.")
+    return out
+
 def describe(session, window=None):
     header, records, coverage, invalid = session
     origin = header["origin"]
@@ -838,6 +962,9 @@ def describe(session, window=None):
     out.extend(audio_findings(by_event, origin))
     out.extend(diagnostic_findings(by_event, coverage, invalid, origin))
     out.extend(root_cause_coverage(by_event))
+    out.extend(causal_chain_findings(by_event))
+    if by_event[127]:
+        out.append(f"Native FJCVTZS: {len(by_event[127])} successful site-publication milestones.")
     if by_event[98]:
         out.append(f"Fast conversion dispatch: {len(by_event[98])} sampled FJCVTZS entries.")
     out.extend(phase_findings(all_records, origin))
@@ -853,7 +980,7 @@ def describe(session, window=None):
         elif r[6] > 0:
             patches[r[5]] = max(patches[r[5]], r[6])
     for actor in sorted(set(patches) | set(aliases)):
-        out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); " 
+        out.append(f"JIT PAuth #{actor}: at least {patches[actor]} branch/return patches (cumulative milestone); "
                    f"{aliases[actor]} retained verified alias enrollments.")
     lifecycle = defaultdict(Counter)
     for r in by_event[95]:

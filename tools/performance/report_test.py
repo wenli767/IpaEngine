@@ -3,7 +3,7 @@ import io
 import json
 import unittest
 
-from report import MS, describe, read_session
+from report import MS, describe, read_session, valid_event
 
 
 class ReportTest(unittest.TestCase):
@@ -14,6 +14,91 @@ class ReportTest(unittest.TestCase):
                      for seq, (part, event, begin, end, source, a, b, c) in enumerate(rows, 1))
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
+
+    def test_schema_three_recent_events_are_not_discarded(self):
+        # Legacy exports use these exact partitions/IDs. Retired PCM priority event 126 is rejected. Earlier reporter
+        # silently discarded all three (and falsely declared their evidence missing).
+        header = {"schema": 3, "clock": "monotonic_ns", "boot": 1,
+                  "origin": 1000000, "cpu_ticks_per_second": 100}
+        rows = [
+            [6, 1, 111, 1900000, 1900000, 1, 12567, 375, 1],
+            [2, 1, 112, 1900000, 1900000, 643, 1, 12567, 1],
+            [1, 1, 125, 2000000, 2000000, 375, -6, 0, 0],
+            [1, 2, 116, 2010000, 2010000, 375, 100, 20, 1],
+            [1, 3, 122, 2020000, 2020000, 643, 12567, 375, 0],
+            [2, 2, 126, 2100000, 2100000, 643, 12567, 8208, 1],
+            [2, 3, 127, 2200000, 2200000, 269, 6889361012, 511574024, 32],
+             # A future unknown event must still be flagged, not silently accepted.
+            [2, 4, 140, 2300000, 2300000, 269, 0, 0, 0],
+        ]
+        rows.extend({"partition": p, "missing": 0, "dropped": 0} for p in range(8))
+        wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
+        _, retained, coverage, invalid = read_session(io.BytesIO(wire))
+        self.assertEqual([row[2] for row in retained if row[2] in (125, 126, 127)],
+                         [125, 127])
+        self.assertEqual(len(coverage), 8)
+        self.assertEqual(invalid, 2)
+        report = describe(read_session(io.BytesIO(wire)))
+        self.assertIn("Audio writer #643", report)
+        self.assertIn("Native FJCVTZS: 1 successful site-publication milestones", report)
+
+    def test_schema_three_event_partition_contract(self):
+        for partition, event in ((1, 125), (2, 127), (2, 137), (2, 138), (2, 139), (3, 77), (6, 111), (7, 93)):
+            self.assertTrue(valid_event(3, partition, event))
+        for partition, event in ((2, 125), (1, 126), (1, 127), (2, 126), (3, 126),
+                                 (0, 127), (7, 125), (2, 140), (3, 78)):
+            self.assertFalse(valid_event(3, partition, event))
+
+    def test_v0322_guest_gpu_methods_are_distinct_from_board_events(self):
+        self.assertTrue(valid_event(3, 2, 138))
+        self.assertTrue(valid_event(3, 2, 139))
+        self.assertFalse(valid_event(3, 3, 138))
+        self.assertFalse(valid_event(3, 2, 140))
+        self.assertFalse(valid_event(2, 2, 138))
+
+    def test_schema_three_causal_chain_events(self):
+        for kind in range(128, 137):
+            self.assertTrue(valid_event(3, 2, kind))
+            self.assertFalse(valid_event(3, 1, kind))
+        report = self.summarize([
+            (2, 130, 1, 1, 33, 201, (1 << 32), 0),
+            (2, 128, 2, 2, 201, 800, 500, 100),
+            (2, 129, 2, 2, 201, 50, 100, 50),
+            (2, 131, 3, 3, 33, 77, (1 << 32) | 14, 0),
+            (2, 131, 4, 4, 33, 77, (3 << 32) | 14, 0),
+            (2, 131, 5, 5, 33, 77, (4 << 32) | 14, 0),
+            (2, 131, 6, 6, 33, 77, (6 << 32) | 14, 1),
+            (2, 132, 5, 6, 33, 77, (5 << 32) | 14, 1),
+            (2, 133, 7, 7, 10, (8 << 32) | 9, 2, (1 << 32) | 31),
+            (2, 133, 8, 8, 21, (8 << 32) | 9, 10, (2 << 32) | 32),
+            (2, 133, 9, 9, 10, (8 << 32) | 9, 51, (3 << 32) | 32),
+            (2, 134, 7, 9, 10, (8 << 32) | 9, 51, 1),
+        ], schema=3)
+        self.assertIn("Audio relay #201", report)
+        self.assertIn("received=800, forwarded=500, discarded=200 bytes", report)
+        self.assertIn("1 reached enqueue/dequeue/worker-end", report)
+        self.assertIn("1 have request, service reply enqueue and selected-client receive", report)
+        self.assertIn("2.00 ms on port-generation", report)
+
+    def test_gpu_swap_to_android_mapping_schema(self):
+        self.assertTrue(valid_event(3, 3, 75))
+        self.assertTrue(valid_event(3, 3, 76))
+        self.assertTrue(valid_event(3, 3, 77))
+        self.assertFalse(valid_event(3, 3, 78))
+        self.assertTrue(valid_event(3, 2, 135))
+        self.assertTrue(valid_event(3, 2, 136))
+
+    def test_old_schemas_still_reject_new_events(self):
+        for schema, allowed in ((1, 99), (2, 121)):
+            header = {"schema": schema, "clock": "monotonic_ns", "boot": 1, "origin": 1}
+            rows = [[2, 1, allowed, 2, 2, 1, 0, 0, 0],
+                    [2, 2, 127, 3, 3, 1, 0, 0, 0]]
+            rows.extend({"partition": p, "missing": 0, "dropped": 0}
+                        for p in range(6 if schema == 1 else 8))
+            wire = "\n".join(map(json.dumps, [header, *rows])).encode() + b"\n"
+            _, retained, _, invalid = read_session(io.BytesIO(wire))
+            self.assertEqual(len(retained), 1)
+            self.assertEqual(invalid, 1)
 
     def test_root_cause_evidence_and_missing_edges(self):
         rows = [
@@ -335,4 +420,3 @@ class ReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
