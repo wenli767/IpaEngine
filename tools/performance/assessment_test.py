@@ -168,11 +168,12 @@ class AssessmentTest(unittest.TestCase):
             session, v22.replace("App version: 0.3.22", "App version: 0.3.21")
         )["recorder"]["source"]["boot_join_verified"])
 
-    def test_v0323_v0324_strict_provenance_and_legacy_compatibility(self):
+    def test_v0322_through_v0330_strict_provenance_and_legacy_compatibility(self):
         wire, v20 = self.fixture()
         session = read_session(io.BytesIO(wire))
         self.assertTrue(assess_session(session, v20)["recorder"]["source"]["boot_join_verified"])
-        for version in ("0.3.23", "0.3.24"):
+        for patch in range(22, 31):
+            version = f"0.3.{patch}"
             good = (v20.replace("- iDroid: 0.3.20", "- iDroid: " + version)
                        .replace("Build: 0.3.20;", "Build: " + version + ";")
                        .replace("Source revision:", "App version: " + version + "\nSource revision:"))
@@ -183,6 +184,7 @@ class AssessmentTest(unittest.TestCase):
             self.assertEqual(result["domains"]["gameplay"]["fully_joined_swap_count"], 1)
             self.assertIn("verified", human_assessment(result))
             for bad in (
+                good.replace(version, "0.3.31"),
                 good.replace("App version: " + version + "\n", ""),
                 good.replace("App version: " + version, "App version: 0.3.21"),
                 good.replace("Source revision: " + "a"*40, "Source revision: bogus"),

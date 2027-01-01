@@ -1,0 +1,15 @@
+name: Verify diagnostic exports
+on:
+  push:
+    branches: [work/v0.3.30-graphics-recovery]
+    paths: ['tools/performance/**', 'overlay/**', '.github/workflows/check-exports.yml']
+permissions:
+  contents: read
+jobs:
+  reports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest report_test assessment_test test_ipa_capture
+        working-directory: tools/performance

@@ -96,8 +96,10 @@ def _status_metadata(contents, recorder_boot):
                 duplicates.add(key)
             seen.add(key)
             result[key] = value
-    supported = ("0.3.20", "0.3.21", "0.3.22", "0.3.23", "0.3.24")
-    requires_app_version = result["build"] in ("0.3.22", "0.3.23", "0.3.24")
+    # These schema-3 builds use the same boot identity fields. Future versions
+    # must opt in with a real export contract. Only 20 and 21 omit App version.
+    supported = {f"0.3.{minor}" for minor in range(20, 31)}
+    requires_app_version = result["build"] not in ("0.3.20", "0.3.21")
     result["boot_join_verified"] = bool(
         not duplicates and result["source_revision"] and
         result["build"] in supported and
