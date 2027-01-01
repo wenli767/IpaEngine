@@ -286,6 +286,51 @@ def wait_overlaps(by_event, origin):
     return out
 
 
+WRITER_STATUS = {
+    0: "success", 1: "target unavailable", 2: "missing keys", 3: "legacy identity/read failure",
+    4: "schedstat unavailable", 5: "stale producer", 6: "process start mismatch",
+    7: "thread start mismatch", 8: "process changed", 9: "thread changed",
+    10: "target recheck unavailable", 11: "writer changed", 12: "initial process stat",
+    13: "initial thread stat", 14: "invalid schedstat", 15: "final thread stat",
+    16: "final process stat", 17: "sample emission",
+}
+
+
+def cadence_evidence(by, origin):
+    """Same-boot observations only. Android applies cannot identify unique scene frames."""
+    lines = []
+    polls = Counter(r[8] for r in by[122])
+    if polls:
+        lines.append("Writer polls by status: " + ", ".join(
+            f"{code} {WRITER_STATUS.get(code, 'unknown')}={count}" for code, count in sorted(polls.items())))
+    applies = defaultdict(list)
+    for r in by[81]:
+        applies[r[5]].append(r[3])
+    if not applies:
+        return lines
+    lines.append("Android apply timestamps cannot identify physical scanout, repeated content or unique guest frames.")
+    intervals = []
+    for generation, times in applies.items():
+        times.sort()
+        intervals.extend((b - a, a, b, generation) for a, b in zip(times, times[1:]) if b - a > 100 * MS)
+    # The counter is observed at poll time. A positive delta cannot date the audible interruption.
+    for duration, a, b, generation in sorted(intervals, reverse=True)[:12]:
+        submits = sum(a < r[3] <= b for kind in (63, 71) for r in by[kind])
+        completed = sum(a < r[4] <= b for r in by[64])
+        relay = sum(a < r[3] <= b and r[7] == 1 for r in by[69])
+        receipts = sum(a < r[3] <= b and r[5] == generation for r in by[80])
+        changes = sum(r[7] for r in by[97] if r[6] == 5 and a < r[3] <= b)
+        polls = sum(a < r[3] <= b and r[6] == 14 for r in by[97])
+        lines.append(f"Apply gap #{generation} {(a-origin)/SECONDS:.3f}–{(b-origin)/SECONDS:.3f}s "
+                     f"({duration/MS:.1f} ms), all queues submit/completion observations {submits}/{completed}, "
+                     f"host sends {relay}, matching generation receipts {receipts}, "
+                     f"audio counter samples {polls}, observed underrun delta events total {changes}.")
+    if intervals:
+        lines.append("Counts reflect retained events. Audio observations can lag interruption onset. "
+                     "Zero observations cannot establish uninterrupted playback or a common cause.")
+    return lines
+
+
 def audio_findings(by_event, origin):
     labels = {
         96: {1: "packets/bytes", 2: "discarded bytes/peak pending", 3: "EAGAIN/suppressed",
@@ -474,8 +519,14 @@ def root_cause_coverage(by_event):
             before = [r for r in rows if r[3] <= first]
             if before:
                 rows = [r for r in rows if r[3] >= before[-1][3]]
+        # Reenrollment on a writer handoff can repeat the same identity many times.
+        seen = set()
         for r in rows:
-            ids = aliases[(r[6], r[7], r[8])]
+            identity = tuple(r[6:9])
+            if identity in seen:
+                continue
+            seen.add(identity)
+            ids = aliases[identity]
             samples = [q for ident in ids for q in scheduler[ident] if q[3] >= r[3]]
             checks = [q for q in by_event[122] if q[5] == generation and q[6] == r[7]]
             good = [q for q in checks if q[8] == 0 and q[7] in ids]
@@ -811,6 +862,7 @@ def describe(session, window=None):
             for p, row in coverage.items()}
     if any(any(values) for values in loss.values()):
         out.append(f"Retention/loss (overwritten, missing, dropped) by partition: {loss}")
+    out.extend(cadence_evidence(by_event, origin))
     anchors = by_event[20]
     if len(anchors) > 1:
         values = [r[7] - r[3] for r in anchors]

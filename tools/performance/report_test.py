@@ -15,6 +15,16 @@ class ReportTest(unittest.TestCase):
         lines.extend({"partition": part, "missing": 0, "dropped": 0} for part in range(6 if schema == 1 else 8))
         return describe(read_session(io.BytesIO("\n".join(map(json.dumps, lines)).encode())))
 
+    def test_writer_reasons_and_audio_counters_follow_apply_generation(self):
+        rows = [(4, 81, 1, 1, 1, 99, 0, 0), (4, 81, 150, 150, 2, 70, 0, 0),
+                (4, 81, 210, 210, 1, 100, 0, 0), (1, 122, 30, 30, 1, 2, 3, 12),
+                (1, 97, 149, 149, 3, 5, 4, 0), (1, 97, 255, 255, 3, 5, 7, 0),
+                (1, 97, 190, 190, 3, 14, 2, 4), (4, 80, 198, 198, 2, 2, 3, 0)]
+        report = self.summarize(rows, schema=3)
+        self.assertIn("12 initial process stat=1", report)
+        self.assertEqual(report.count("Apply gap #"), 1)
+        self.assertIn("matching generation receipts 0, audio counter samples 1, observed underrun delta events total 4", report)
+
     def test_schema_three_recent_events_are_not_discarded(self):
         # Legacy exports use these exact partitions/IDs. Retired PCM priority event 126 is rejected. Earlier reporter
         # silently discarded all three (and falsely declared their evidence missing).

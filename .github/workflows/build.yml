@@ -89,7 +89,7 @@ jobs:
           "$RUNNER_TEMP/trace-test"
 
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.compile || github.ref == 'refs/heads/work/standalone-stabilization'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.compile
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -99,7 +99,7 @@ jobs:
           submodules: true
           fetch-depth: 0
 
-      - name: Require the one-time signing secret
+      - name: Require persistent signing credentials
         if: env.SIGNED_BUILD == 'true'
         env:
           TEST_SIGNING_BUNDLE: ${{ secrets.TEST_SIGNING_BUNDLE }}
@@ -122,7 +122,7 @@ jobs:
       - name: Build image
         run: docker build -q -t ipa-apk-builder tools/apk-builder
 
-      - name: Build experimental APK
+      - name: Build standalone APK
         env:
           # Signing is opt-in on the main branch only.
           TEST_SIGNING_BUNDLE: ${{ env.SIGNED_BUILD == 'true' && secrets.TEST_SIGNING_BUNDLE || '' }}
