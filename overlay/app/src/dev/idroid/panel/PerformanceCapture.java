@@ -339,8 +339,7 @@ final class PerformanceCapture {
 
     // Exact active writer, independent of directory order and helper budget.
     // 122: source speaker generation, alias, sampler identity, status
-    // (0 success, 1 not enrolled, 2 missing identity, 3 stale/reused/changed,
-    // 4 unavailable schedstat, 5 stale producer heartbeat). Private pid/start keys never enter exports.
+    // See WriterIdentity and tools/performance/report.py for status codes.
     private static void sampleWriter(long token) {
         long[] t = writerTarget(token);
         if (t == null || t.length != 8) {
@@ -352,24 +351,29 @@ final class PerformanceCapture {
             int pid = (int)(t[6] >>> 32), tid = (int)(t[7] >>> 32);
             String dir = "/proc/" + pid, task = dir + "/task/" + tid;
             try {
-                status = 3;
-                ProcStat proc = new ProcStat(dir), first = new ProcStat(task);
-                if ((proc.start & 0xffffffffL) == (t[6] & 0xffffffffL) &&
-                        (first.start & 0xffffffffL) == (t[7] & 0xffffffffL)) {
+                status = 12;
+                ProcStat proc = new ProcStat(dir);
+                status = 13;
+                ProcStat first = new ProcStat(task);
+                status = WriterIdentity.initial(t, proc.start, first.start);
+                if (status == 0) {
                     status = 4;
                     String[] sched = procLine(task + "/schedstat").trim().split("\\s+");
+                    status = 14;
                     long run = Long.parseLong(sched[0]), queued = Long.parseLong(sched[1]),
                             slices = Long.parseLong(sched[2]);
-                    ProcStat last = new ProcStat(task), procLast = new ProcStat(dir);
+                    status = 15;
+                    ProcStat last = new ProcStat(task);
+                    status = 16;
+                    ProcStat procLast = new ProcStat(dir);
+                    status = 10;
                     long[] current = writerTarget(token);
-                    status = 3;
-                    if (last.start == first.start && procLast.start == proc.start &&
-                            current != null && current.length == 8 &&
-                            current[0] == t[0] && current[1] == t[1] && current[2] == t[2] &&
-                            current[3] == t[3] && current[4] == t[4] &&
-                            current[6] == t[6] && current[7] == t[7]) {
-                        status = 4;
+                    status = WriterIdentity.recheck(t, current, procLast.start == proc.start,
+                            last.start == first.start);
+                    if (status == 0) {
+                        status = 14;
                         if (run >= 0 && queued >= 0 && slices > 0) {
+                            status = 17;
                             sampled(token, 115, t[4], last.userTicks, last.systemTicks, last.state);
                             sampled(token, 116, t[4], run, queued, slices);
                             status = System.nanoTime() - current[5] > 3000000000L ? 5 : 0;
@@ -377,7 +381,7 @@ final class PerformanceCapture {
                     }
                 }
             } catch (IOException | RuntimeException ignored) {
-                // Explicit coverage failure instead of silently sampling another task.
+                // Preserve the failed stage without exporting paths or process IDs.
             }
         }
         sampled(token, 122, t[0], t[3], t[4], status);

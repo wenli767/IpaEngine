@@ -85,18 +85,24 @@ void qos_nice_reset_worker(uint32_t qos) {
 void qos_nice_init() {
   errno = 0;
   const int base = getpriority(PRIO_PROCESS, 0);
-  if (base == -1 && errno) return;
+  if (base == -1 && errno) {
+    logf("ikernel: QoS niceness off: requested=%d usable=0 getpriority errno=%d", g_qos_nice, errno);
+    return;
+  }
   // Going back up to the base takes RLIMIT_NICE (Android's init gives every process 40).
   struct rlimit rl = {};
-  if (getrlimit(RLIMIT_NICE, &rl) != 0) return;
+  if (getrlimit(RLIMIT_NICE, &rl) != 0) {
+    logf("ikernel: QoS niceness off: requested=%d usable=0 getrlimit errno=%d", g_qos_nice, errno);
+    return;
+  }
   const int min_nice = (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur >= 40) ? -20
                        : rl.rlim_cur > 0 ? 20 - static_cast<int>(rl.rlim_cur) : 20;
   g_base_nice = base;
   g_min_nice = min_nice;
   g_nice_usable = g_qos_nice && min_nice <= base;
-  if (g_qos_nice && min_nice > base)
-    logf("ikernel: QoS niceness off: RLIMIT_NICE %ld would not let a thread back to nice %d",
-         static_cast<long>(rl.rlim_cur), base);
+  logf("ikernel: QoS niceness %s: requested=%d usable=%d base=%d floor=%d reason=%s",
+       g_nice_usable ? "on" : "off", g_qos_nice, g_nice_usable, base, min_nice,
+       !g_qos_nice ? "boot-override" : g_nice_usable ? "eligible" : "RLIMIT_NICE");
 }
 
 void qos_nice_reset_self(uint32_t initial_qos) {
