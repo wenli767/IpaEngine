@@ -1,0 +1,45 @@
+name: Preserve standalone 103242
+on:
+  push:
+    branches: [work/preserve-standalone-103242]
+    paths: ['.github/workflows/preserve-103242.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preserve:
+    if: github.repository == 'wenli767/IpaEngine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: wenli767/IpaEngine
+      SOURCE: 293038654fb079bf8d907b57b849f82cea30119a
+      TAG: standalone-v0.3.17-103242
+      APK: IPAEngine-0.3.17-Standalone.apk
+      SHA: 380b872ceb8d7bc9457563cefd01917913f235011988dc9dd5ccd7a7ca87c274
+    steps:
+      - name: Verify original artifact and signed APK without rebuilding
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/18297944763/zip" > original.zip
+          echo "bd3ae18d74a028725d9a22d4abff910c7a08550237c28b73f495a6f67bd20d26  original.zip" | sha256sum -c -
+          unzip -q original.zip
+          echo "$SHA  $APK" | sha256sum -c -
+          grep -Fx "commit=$SOURCE" build-info.txt
+          grep -Fx 'package=dev.wenli767.ipaengine.standalone019' build-info.txt
+          grep -Fx 'signing=persistent' build-info.txt
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" > cert.txt
+          grep -Fi 'certificate SHA-256 digest: ee08a76c337dda00a60e3cb589a960719f0746dc792d13fcde7ff77f8a585bdb' cert.txt
+          "$BT/aapt2" dump badging "$APK" > badging.txt
+          grep -F "package: name='dev.wenli767.ipaengine.standalone019' versionCode='103242' versionName='0.3.17'" badging.txt
+          sha256sum -c apk.sha256
+      - name: Publish exact control as a testing prerelease and download it again
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "$APK" apk.sha256 build-info.txt --target "$SOURCE" --prerelease --latest=false \
+            --title 'IPAEngine standalone 0.3.17 (103242) · S20 control' \
+            --notes "Original signed standalone test build from $SOURCE. Package dev.wenli767.ipaengine.standalone019, versionCode 103242. SHA-256 $SHA. Keep existing app data. If this is already installed, leave it in place. The legacy in-app updater can offer an unrelated experimental package. Ignore that prompt. Standard typing was observed after manual keyboard registration and completed downloads. This archive does not include that device-side change."
+          gh release download "$TAG" --pattern "$APK" -D check
+          cmp "$APK" "check/$APK"
