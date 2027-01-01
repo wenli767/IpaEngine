@@ -1,0 +1,70 @@
+name: Retire superseded branches with verified archive tags
+on:
+  push:
+    branches: [work/preserve-standalone-103242]
+    paths: ['.github/workflows/retire-history.yml']
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'wenli767/IpaEngine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Require exact tag and tip for every retired branch
+        run: |
+          set -euo pipefail
+          deletes=()
+          leases=()
+          while read -r sha branch; do
+            test "$(git rev-parse "refs/tags/archive/$branch")" = "$sha"
+            test "$(git rev-parse "refs/remotes/origin/$branch")" = "$sha"
+            leases+=("--force-with-lease=refs/heads/$branch:$sha")
+            deletes+=(":refs/heads/$branch")
+          done <<'TIPS'
+          f7918dead8a9bc70da4f691d7da88654b60b639a fix/fcntl-f-preallocate
+          3a17f60ff9d0897a2c1c0eaed3653a91de325e78 work/v0.2.1-experimental-apk
+          c2a6579ded86640349d68e8149c9e5e0f43cd0aa work/v0.2.2-transition
+          a5cf4f688e43cd1344b826007bb0626a9ee2c69c work/v0.2.3-posttap
+          efa6a38b6cd9304cf4b86935632de18aa44b5195 work/v0.2.4-service-manager
+          00c2ab8cf1a2d8516dead33f611ed211a9972a00 work/v0.3.1-keyboard
+          9b655cdb3ad0fe144441f2f93e527f6320a9e8a3 work/v0.3.2-preload
+          d287c20e088e148887ae97e6ce8fbbb2d3356d20 work/v0.3.3-performance
+          191c4ef0fc7bb8adbd8a4fa304b0c02c3dbd91f7 work/v0.3.4-gpu-release
+          690f3e4f6b459b442fcce7485afab94958233a71 work/v0.3.5-performance
+          6db7c7590bce5401616c3e267edc4b3ddaec1e5d work/v0.3.6-logging
+          1761a06f891cec4debef8c2292ec1e0ab139579b work/v0.3.7-diagnostics
+          e87ba4ca5272cc720f4710fa1fe2735a0c18f83e work/v0.3.8-gpu-memory
+          53d54502230f1ddfe28837fc8a4382101932e697 work/v0.3.9-upstream-performance
+          6cd109c5d767c4f268e80476de9d53c5a1b87a9a work/v0.3.10-isa-diagnostics
+          28ff1b16113ccd80c26d657e6586e4fd96ee40eb work/v0.3.11-jit-pauth
+          8a86b5eb591bda5d0dcde3c8e791b6030edf7c6f work/v0.3.12-jit-lifecycle
+          b0f70ae1e260917e0096fc81a7cf072a5be4b53c work/v0.3.14-gameplay-performance
+          134b531ca5058b24b40304397cce249918c49d0f work/v0.3.15-gameplay-performance
+          c9135932527e57827646eefddbeca2b7e01f101e work/v0.3.16-gameplay-performance
+          7659f7814ccd7861984f4ae0b324bfae3aa395b0 work/v0.3.17-root-cause-closure
+          bd70aceaff4d5bb2f177d63e6dbdef455a6226eb work/v0.3.18-clean
+          fc77826a4fd132d001f4e7b6dcc5e034c91f36ca work/v0.3.18-performance-fixes
+          1fe0ff0e33f4ac4304cc51a73037e29a6267d866 work/v0.3.18-version-controls
+          28fe8878b04902dbdac49d8bf34a83e0871eaf4c work/v0.3.19-clean-diagnostics-prebuild
+          166e25cba5af4b45f50a5f37319d9276b3ab4ede work/v0.3.19-single-run-evidence
+          59a9903bdddc890dd41aac6876557e106e92813d work/v0.3.19-standalone
+          470e2580983de62743c09e0081a01d90627dbbda work/v0.3.20-clean-diagnostics-prebuild
+          efee83741e8d92c18cfe47c8516c9e464dfd3921 work/v0.3.20-plan-closure
+          939556a0bfb115f8c62a4ded2233f6824eacb439 work/v0.3.21-auto-build
+          f296347e03ea45acee70c20faf0fdf20c957a442 work/v0.3.21-root-cause-plan
+          1fcaedd0aff977249bfa024f296542650d30be92 work/v0.3.22-webkit-producer
+          e02d64bdd6d6efa0e317f3dbc5defc24b33f0a8e work/v0.3.23-implementation
+          04dc714b9ddcc6f0901a7a162cfd90596f4195af work/v0.3.23-webkit-crash-plan
+          f23d9afce7ef9b641036f860370e6d4284018fb3 work/v0.3.24-evidence-closure-plan
+          b3924eadc2dd7a47d84b49533018fafdd1747a39 work/v0.3.25-system-vulkan-adapter
+          3ddaee6e9690c12f44216fabd291a48308d9abcc work/v0.3.26-xr-blend-gpu
+          8666779c46d7271e102c55b29e93876e9bdab50d work/v0.3.27-gpu-investigation-downloads
+          87c8add3cf45a19f6912eec6115e86c46300d189 work/v0.3.27-gpu-revert-save-downloads
+          c39cff64dcdccc64fc870dde95edb8a11f040d86 work/v0.3.28-lazy-store-restoration
+          f6fe551f4d7d4bd9a63d1f6bc541dfc3e2a5c74b work/v0.3.29-matched-metal-guest
+          TIPS
+          git push --atomic "${leases[@]}" origin "${deletes[@]}"
