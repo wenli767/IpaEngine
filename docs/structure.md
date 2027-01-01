@@ -139,6 +139,8 @@ The recipes in `slim/recipes/`:
 | File | What it covers |
 |---|---|
 | `structure.md` | This page |
+| [investigation/INDEX.md](investigation/INDEX.md) | Fork investigations by symptom, with evidence and build-specific conclusions |
+| [S8 wireless ADB](s8-wireless-adb.md) and [S20 controls](s20-adb-performance-experiments.md) | Connection, build-specific settings and rollback |
 | `optimizations.md` | What is smaller and faster than iDroid, how, and by how much |
 | `building.md` | Building the APK, app mode, `fwprep ranges` |
 | `slim-ios.md` | Making a slim iOS on the computer and putting it on the phone |

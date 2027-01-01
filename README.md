@@ -211,6 +211,7 @@ it and tap **Download iOS**.
 
 | Document | What it covers |
 | --- | --- |
+| [Fork investigation index](docs/investigation/INDEX.md) | S20 findings, experiment results, build identity and diagnostics by symptom |
 | [docs/structure.md](docs/structure.md) | every folder and file, and where to change what |
 | [docs/optimizations.md](docs/optimizations.md) | what is smaller and faster than iDroid, how, and by how much |
 | [docs/lse.md](docs/lse.md) | older processors (Armv8.0): how their missing instructions run, tests and speed |

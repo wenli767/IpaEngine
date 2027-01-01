@@ -1,6 +1,6 @@
 # Frenzy compatibility investigation (IpaEngine and iDroid)
 
-**Updated 2026-12-30.** The upstream v0.3.0 media fix addressed Continue. Standard keyboard sign-in succeeded once on v0.3.1. [S20 keyboard input remains blocked on standalone v0.3.17](#s20-standard-keyboard).
+**Updated 2026-12-31.** The upstream v0.3.0 media change addressed Continue. The owner reported [working Standard input on standalone v0.3.17](#s20-standard-keyboard) after ADB registration and completed downloads. Restart persistence remains open. [Current compatibility findings](investigation/compatibility.md).
 
 This is a troubleshooting record from hands-on tests, not a claim that the listed problems have been fixed in this repository. Separate **observations**, **upstream fixes**, and **possible causes** below.
 
@@ -97,7 +97,7 @@ The same address in both captures mapped on-device to `libcorecrypto.dylib + 0x2
 
 [S8 setup and recovery](s8-wireless-adb.md) covers pairing, stale connections, package access, capture settings and the exact Termux helper.
 
-**Local follow-up:** An isolated [v0.3.17.1 source branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) retains `kbd` on demand through normal app-mode job pruning and re-prunes existing roots, but is not device-verified. Verify the signed build and in-place update, then after iOS downloads finish test Standard typing **without** the ADB helper and again after a normal iOS restart. **Upstream outreach deferred:** the owner intends to inform IPAEngine's upstream maintainer later, possibly in [upstream keyboard issue #10](https://github.com/Ma7moud3ly/IpaEngine/issues/10); the similarity to Instagram has not been established. An attempted informational comment received GitHub 403, so no upstream comment was made. Do not contact upstream unless the owner authorizes it.
+**Separate follow-up when resumed:** An isolated [v0.3.17.1 source branch](https://github.com/wenli767/IpaEngine/tree/work/v0.3.17-kbd-auto) retains `kbd` on demand through normal app-mode job pruning and re-prunes existing roots, but is not device-verified. Verify the signed build and in-place update, then after iOS downloads finish test Standard typing **without** the ADB helper and again after a normal iOS restart. **Upstream outreach deferred:** the owner intends to inform IPAEngine's upstream maintainer later, possibly in [upstream keyboard issue #10](https://github.com/Ma7moud3ly/IpaEngine/issues/10); the similarity to Instagram has not been established. An attempted informational comment received GitHub 403, so no upstream comment was made. Do not contact upstream unless the owner authorizes it.
 
 **Earlier-build diagnostics only (versionCode 103242).** If repeating the old ADB experiment, these commands read its registration and process state:
 
@@ -135,8 +135,8 @@ printf '%s\n' '--log' 'trap' '--only' 'AppProduction,YapExperience' '--guest-env
 
 ## Open questions / next checks
 
-1. **Frenzy under IpaEngine.** Standard keyboard typing now works in the owner's ADB-registered, post-download session. The remaining keyboard check is automatic `kbd` retention without ADB, including after an iOS restart. The earlier Continue blocker and Tiny You rendering, reload and performance issues remain separate investigations.
-2. **Frenzy under iDroid:** Check Android Messages' **Spam & blocked** for the verification SMS, then retry within reasonable rate limits. Merely reaching the code-entry screen (or tapping Resend Code) does not establish that the verification request was accepted by Frenzy's server. iDroid need not receive SMS itself; the number's actual Android phone can receive the code.
+1. **Frenzy under IpaEngine.** Standard keyboard typing now works in the owner's ADB-registered, post-download session. The remaining keyboard check is automatic `kbd` retention without ADB, including after an iOS restart. Upstream addressed Continue. [Tiny You rendering](investigation/graphics.md) and [menu reloads](investigation/loading.md#menu-reload) have separate evidence.
+2. **Historical full-iDroid comparison.** Reaching SMS entry did not establish backend verification. The later fork sign-in on v0.3.1 succeeded. No outstanding SMS retry is required for this comparison.
 3. **Evidence for upstream:** The original Continue failure is reported fixed upstream in v0.3.0. Report only a **reproduced residual issue**, with the exact build and redacted evidence, rather than opening another issue for the already addressed blocker.
 4. **Source synchronization:** The recorded merge of upstream **v0.2.0** into this fork is historical; the v0.3.0 fix above was verified in **upstream source**, not by this document's S20 runtime tests or by assuming the fork's current branch contains it.
 

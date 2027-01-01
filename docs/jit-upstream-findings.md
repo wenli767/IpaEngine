@@ -2,6 +2,8 @@
 
 **Technical findings — December 28, 2026.** An experimental improvement from an [IPAEngine fork](https://github.com/wenli767/IpaEngine) based on iDroid. This is a report of one device investigation, **not** an official iDroid release or a proven performance fix for other devices.
 
+For later S20 captures, including the two v0.3.17 packages and the limits of the short standalone samples, see [JIT evidence by build](investigation/cpu-jit.md). This source analysis retains its original revision scope.
+
 ## Overview: what we found and why it matters
 
 We have been trying to make iOS apps run more smoothly on a **Samsung Galaxy S20 (Snapdragon 865, Android 13)** using IPAEngine, which builds on iDroid. One possible performance cost on processors without hardware **pointer authentication (PAuth)** support is that certain iOS instructions have to be handled in software, repeatedly. iDroid already reduces that overhead in much of the normal application code, but code generated at runtime by **WebKit's JavaScript engine (JIT)** needs different handling.

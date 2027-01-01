@@ -27,6 +27,8 @@ adb devices
 adb shell getprop ro.product.model
 ```
 
+If `adb` reports more than one device/emulator, use `adb -s PHONE_IP:CONNECT_PORT shell getprop ro.product.model` with the exact live transport from `adb devices`. Apply the same `-s` selection to each manual command. The helper below expects a single connected target. Wireless debugging sometimes switched off during these sessions. Verify it is enabled on the S20 and check its current port before reconnecting. [S20 settings and rollback](s20-adb-performance-experiments.md).
+
 Proceed with one target listed as `device`, model `SM-G981U1`. The S20 can still list the tablet as paired when Termux has no live connection. Keep IPs, ports, codes and device IDs private.
 
 ## Reconnect without pairing again
@@ -48,10 +50,10 @@ The S20 returned the app's UID. Both the active `launchd.plist` and firmware cop
 
 ## Existing keyboard test
 
-**Start here if already paired.** With the keyboard still open, use the [read-only registration and process check](frenzy-compatibility-notes.md#on-device-change-and-recovery). Do not repeat `enable` to check status. ADB offline errors can interrupt a command. Reconnect and check state before assuming a change succeeded.
+**Start here if already paired.** For a registration check, use the [read-only registration and process check](frenzy-compatibility-notes.md#on-device-change-and-recovery). Do not repeat `enable` to check status. ADB offline errors can interrupt a command. Reconnect and check state before assuming a change succeeded.
 
 - `python ~/ipa-kbd-s20.py status` reads the active service table. It does not establish process health.
-- `python ~/ipa-kbd-s20.py enable` was used once on standalone versionCode `103242`. It force-stops IPAEngine, creates the backup in the S20 app's private files and registers the on-demand job. This experiment has **not** restored responsive typing.
+- `python ~/ipa-kbd-s20.py enable` was used once on standalone versionCode `103242`. It force-stops IPAEngine, creates the backup in the S20 app's private files and registers the on-demand job. Typing initially failed. The owner later reported working Standard input after downloads finished. See [result and attribution limits](investigation/compatibility.md#continue-login-and-standard-keyboard).
 - `python ~/ipa-kbd-s20.py undo` restores the backup if the active configuration still matches the experiment. Save work before either write. Leave the firmware original untouched. If the table differs, stop and preserve the existing data.
 
 ### How the two earlier captures were collected
