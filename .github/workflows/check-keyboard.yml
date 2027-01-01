@@ -1,0 +1,12 @@
+name: Check keyboard source
+on:
+  push:
+    branches: [work/v0.3.17-kbd-auto]
+    paths-ignore: ['**/*.md', 'docs/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: wenli767/IpaEngine/.github/workflows/build.yml@2251513d280bd259447d4ef2a6d51d3308e14c16
+    with:
+      profile: keyboard
