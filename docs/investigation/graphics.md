@@ -10,6 +10,8 @@ Standalone 0.3.17 `2930386`, December 31. Owner reports no improvement with `--r
 
 ## Standalone and hardware acceleration
 
+January 1 replay of [two short standalone boots](audio.md#standalone-short-boots) found 748 and 566 Android applies respectively. Longest same-generation apply gaps were 3.901 s and 2.708 s. Each contained one successful host send and one matching-generation receipt, with no retained audio counter sample inside either interval. These are boot-inclusive events. An Android apply does not identify physical scanout, repeated pixels or guest scene progress. Neither run tests the December 31 refresh request.
+
 December 30 short captures show `Turnip, YES` and `libvulkan_freedreno.so` on the physical Adreno 650, 1170×2352 @3. The first system-driver attempt failed. RenderBox defaults to CPU on Turnip while other GPU paths remain available. Guest translation and drawing can still use CPU. [Host and guest measurements](scheduling-ipc.md#guest-and-host-cpu).
 
 The 22:11 boot delivered ~14–30 to ~60 FPS in visible windows. Active gaps of 2.359, 3.119 and 1.116 s occurred at 22:23:30, 22:24:43 and 22:26:08. The ~460.8 s gap after 22:27:33 was a hidden SurfaceView. Android receive-to-apply p95 0.033 ms, board command p95/max 18.6/29.6 ms. See [specific page waits](loading.md#lazystore-and-preload) and [prior handoff](https://github.com/wenli767/IpaEngine/blob/6159406f09f2972d6c707d0d1a1d42a960c5451a/PENDING.md).

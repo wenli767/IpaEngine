@@ -17,6 +17,8 @@ Start with the [current handoff](../../PENDING.md) if it is not already loaded. 
 | Download ZIP, Share Logs, Save Logs, MediaStore | [Log export by build](scheduling-ipc.md#log-export-by-build) | [Standalone settings](../s20-adb-performance-experiments.md) |
 | Hosted testing, Redroid, emulator, automation, CI | [Hosted evidence](../github-hosted-android-testing.md#automation-coverage) | [Hosted UI](../hosted-android-ui-catalog.md) |
 | Logging, missing records, reporter | [Recorder limits](scheduling-ipc.md#recorder-limits) | [Hosted Android](../github-hosted-android-testing.md) |
+| APK update, channel, signing, archive, standalone 103242/103243/103244 | [Build identity](compatibility.md#build-identity) | [Publishing](../overlay.md#publishing-a-release) |
+| Writer status 3, 525 failures, saved boots | [Standalone short boots](audio.md#standalone-short-boots) | [Offline analysis](scheduling-ipc.md#log-export-by-build) |
 
 ## Evidence rules
 

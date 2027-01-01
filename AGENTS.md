@@ -5,12 +5,14 @@ The owner's latest request takes precedence. This is the owner's [IPAEngine fork
 ## Start here
 
 1. **Start with Hedwig.** On `wenli767/Hedwigs-Library` current `main`, read root `AGENTS.md`, then `general/memory.md` and applicable `coding/memory.md` and task-specific references. Current owner instructions override stored guidance. Reuse unchanged reads during the task; report missing, empty or inaccessible sources honestly. If Hedwig is unavailable, continue with available repository instructions and disclose the limitation.
-2. Read this fork's [CHARTER.md](CHARTER.md) for its purpose and constraints, then [PENDING.md](PENDING.md) for **current verified state and one next action**. Follow that handoff unless the owner's current request supersedes it.
+2. Always use current `main` for this fork’s [CHARTER.md](CHARTER.md) for its purpose and constraints, then [PENDING.md](PENDING.md) for **current verified state and one next action**. Follow that handoff unless the owner's current request supersedes it.
 3. For debugging, performance, compatibility or build history, open [docs/investigation/INDEX.md](docs/investigation/INDEX.md) directly on current `main`, including when working from an older branch. Read the relevant subsystem and its linked evidence before proposing a test. An empty search result does not establish absence. Check package, source, effective settings and boot. Explain what a repeat would resolve.
 4. Read the linked active implementation plan, review findings, and relevant evidence **on demand**. Find the current milestone/version in `PENDING.md`, the actual source, tags and releases; do not rely on historical version labels in this file.
 5. Consult the real code, [structure](docs/structure.md), [overlay/build rules](docs/overlay.md) and [Frenzy observations](docs/frenzy-compatibility-notes.md) as relevant. Work through the fork's `overlay/` and `overlay.lock` system; do not edit the pinned `upstream/idroid/` submodule directly.
 
 ## Development and verification
+
+- Start new changes from `main` on `work/<topic>`. Keep independent migrations on `lab/<topic>` and upstream reference snapshots on `upstream/<version>`. Older branch handoffs are historical. Recover retired tips from `archive/<old-branch>` tags. See [release verification](docs/overlay.md#publishing-a-release) before changing the promoted standalone channel.
 
 - Check current `main` and recent changes before editing. Reconcile concurrent work, preserve existing data and use a development branch or reviewable PR when practical. Make only owner-authorized changes to this fork; verify each GitHub write by reading it back.
 - **Evidence-first debugging.** Follow the [development loop](docs/github-hosted-android-testing.md#evidence-driven-development-loop): inspect existing iOS/Android logs and screenshots, trace the actual blocked dependency in source and upstream references, make only a justified targeted change, then compare observed behavior before and after. No speculative fixes or redundant builds; a green CI run does not establish gameplay success.

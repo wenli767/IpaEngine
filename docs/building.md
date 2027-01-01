@@ -1,10 +1,12 @@
 # Building and development
 
-How IpaEngine is built, where its iOS comes from, app mode and `fwprep ranges`. The app is `ma7moud3ly.ipaengine`, built as `out/ipa-engine.apk`.
+How IpaEngine is built, where its iOS comes from, app mode and `fwprep ranges`. The example builds `dev.wenli767.ipaengine.local` as `out/ipa-engine.apk`.
 
 ## Runtime APK
 
-The app is iDroid, untouched, as a submodule (`upstream/idroid`), with our files over it (`overlay/`). Package `ma7moud3ly.ipaengine`, named "IpaEngine". It is an app of its own: it runs without iDroid on the phone.
+Use `dev.wenli767.ipaengine.standalone019` for the S20 control. The local example uses an isolated package. Never uninstall a working package to resolve a signing error.
+
+The app is iDroid, untouched, as a submodule (`upstream/idroid`), with our files over it (`overlay/`). Package `dev.wenli767.ipaengine.local`, named "IPAEngine Local". It is an app of its own: it runs without iDroid on the phone.
 
 ### Building the APK (Windows, Docker)
 
@@ -12,18 +14,18 @@ You need Git, Docker Desktop and iDroid's v0.11.0 APK, from its GitHub releases 
 Bash:
 
 ```
-git clone https://github.com/Ma7moud3ly/IpaEngine.git
+git clone https://github.com/wenli767/IpaEngine.git
 cd IpaEngine
 git submodule update --init
 docker build -t ipa-apk-builder tools/apk-builder
 sh tools/overlay/prebuilt.sh path/to/iDroid-v0.11.0.apk
-sh tools/overlay/build.sh
+APP_ID=dev.wenli767.ipaengine.local APP_NAME="IPAEngine Local" sh tools/overlay/build.sh
 ```
 
 - `prebuilt.sh` takes the Mac-built and GPU parts from the APK into `artifacts/`. Run it once for each iDroid release.
 - `build.sh` builds `out/ipa-engine.apk`, signed with your key if you set one in `local.properties` (see [Signing](overlay.md#signing)). If not, it creates a debug key and uses that.
 
-GitHub builds the APK for pull requests and releases ([Publishing a release](overlay.md#publishing-a-release)).
+Pushes run host tests. Code pull requests and manual dispatches can compile the APK ([Publishing a release](overlay.md#publishing-a-release)).
 
 [overlay.md](overlay.md) covers the layout, the overrides and moving to a new iDroid release (`tools/overlay/sync.sh`).
 
@@ -47,10 +49,10 @@ The file `/private/var/idroid/app-mode` in iOS holds the bundle ID of the app to
 To set it by hand for an installed app, write it, then restart iOS (Git Bash):
 
 ```
-adb shell "run-as ma7moud3ly.ipaengine sh -c 'mkdir -p files/root/private/var/idroid && echo com.example.app > files/root/private/var/idroid/app-mode'"
+adb shell "run-as dev.wenli767.ipaengine.local sh -c 'mkdir -p files/root/private/var/idroid && echo com.example.app > files/root/private/var/idroid/app-mode'"
 ```
 
-SpringBoard and its Home Screen run only when the file is missing, which is useful for development: `adb shell run-as ma7moud3ly.ipaengine rm files/root/private/var/idroid/app-mode`, then restart iOS. Opening an app from IpaEngine's list writes the file again.
+SpringBoard and its Home Screen run only when the file is missing, which is useful for development: `adb shell run-as dev.wenli767.ipaengine.local rm files/root/private/var/idroid/app-mode`, then restart iOS. Opening an app from IpaEngine's list writes the file again.
 
 `ipa-launch` (`overlay/guest/applaunch`) is a fallback for an APK built without `ipa-board`: SpringBoard then runs in app mode, and `ipa-launch` has it open the app.
 

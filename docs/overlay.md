@@ -84,64 +84,16 @@ debug key to yours means uninstalling once, and that deletes the app's data (iOS
 
 ## Publishing a release
 
-At a start the app compares its version with the latest release of `Ma7moud3ly/IpaEngine` on
-GitHub, and offers a newer one in a dialog with its notes. Download opens the APK in the browser.
-The app asks once each time its process starts, and when **Check for updates** in the settings is
-tapped.
+[Standalone CI](../.github/workflows/build.yml) validates the pinned overlay, media service, JIT, logging, keyboard, update channel and Android packaging. Source pushes on main and new work branches run the host suite. Code pull requests and manual runs compile a disposable APK by default. Only an explicit signed dispatch from main can use `TEST_SIGNING_BUNDLE`. A signed artifact is still a candidate.
 
-GitHub builds and publishes the release (`.github/workflows/build.yml`) when a version tag is
-pushed. The tag has to be on `main`:
-
-```
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-It runs the tests, builds the APK, checks its version and signing certificate, and publishes it as
-`IpaEngine-v0.1.0.apk`. Last, it checks that the app will find the release.
+1. Choose a version code higher than all standalone installs, including the keyboard candidate 103243. Check the [promoted channel](../channels/standalone019.properties), historical packages and certificate first.
+2. Verify the exact APK package, version, signer, updater route, assets, digest and upgrade path. Keep other package families separate. Record device acceptance separately.
+3. For an authorized testing release, publish the verified bytes under `standalone-v<VERSION>-<CODE>` with asset `IPAEngine-<VERSION>-Standalone.apk` at the exact source commit. Mark it prerelease and keep it out of Latest. Download and compare the bytes before promoting its metadata on main.
+4. The new updater reads only the promoted standalone metadata, checks the installed signer and Android package, compares integer codes and derives the GitHub URL. Preserve the existing channel if verification fails. The archived control predates this logic.
 
 ### Release notes
 
-Write a release's notes in `docs/releases/TAG.md`, such as `docs/releases/v0.1.0.md`, before the tag:
-
-- The release takes its notes from that file, and so do its pre-releases (`v0.1.0-rc1`). Without the
-  file, the notes are the commits since the last release.
-- A change to the file on `main` updates the release on GitHub (`.github/workflows/notes.yml`).
-  Notes edited on GitHub are replaced by the file's then.
-- The app's update dialog shows the notes as plain text: headings and lists stay readable, tables do
-  not. It shows only the part before a line `---`.
-
-### Pre-releases
-
-A tag with a `-`, such as `v0.1.0-rc1`, makes a pre-release, which the app does not offer. A phone
-with `0.1.0-rc1` is not offered `0.1.0` either: install it by hand.
-
-### GitHub secrets
-
-A release needs the signing key, as secrets of the repository: Settings > Secrets and variables >
-Actions > New repository secret. The values are those of `local.properties` ([Signing](#signing)):
-
-| Secret | Value | |
-|---|---|---|
-| `KEYSTORE_BASE64` | the file `storeFile` names, in base64 | required |
-| `KEYSTORE_PASSWORD` | `storePassword` | required |
-| `KEY_ALIAS` | `keyAlias` | only if the keystore has more than one key |
-| `KEY_PASSWORD` | `keyPassword` | only if it is not the same as `storePassword` |
-
-This copies the keystore in base64 to the clipboard (PowerShell):
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("path\to\release.jks")) | Set-Clipboard
-```
-
-Every release is signed with the same key, or phones cannot update to it. The workflow stops at
-another one: `CERT_SHA256` in it is the key's certificate. A fork sets its own.
-
-### Pull requests
-
-A pull request to `main` runs the tests and builds the APK, without the secrets. The APK is on the
-run's page for 14 days. It is signed with a key made for that run, so it does not install over
-a release. Changes to the docs alone do not start a build.
+Keep the package, source, signer, checksum and device status with the release. Legacy tag-triggered publishing instructions are historical. A push to main does not issue an APK update.
 
 ## Moving to a new iDroid release
 
@@ -163,6 +115,8 @@ Files that disappeared upstream are reported and kept; move their changes to wha
 them.
 
 ## The overrides
+
+Selected entries follow. See [overlay.lock](../overlay.lock) for pinned overrides and [stage.sh](../tools/overlay/stage.sh) for patches.
 
 | File | Our change |
 |---|---|
@@ -207,7 +161,7 @@ them.
 | `app/.../Installer.java` | Shows `InstallDialog`; records each payload's size and stops a cancelled job. |
 | `app/.../PanelView.java` | In app mode the start screen fades 0.3 s after ipa-board's ready signal when the app's picture came before it, and both edges are Android's back gesture along their whole length. |
 | `app/.../BatteryLink.java`, `CameraLink.java`, `VideoDecoderLink.java` | Read their sockets through `SocketInput.java`, so a connection iOS resets does not abort a debuggable build. |
-| `app/.../UpdateSite.java` | The update check asks for IpaEngine's releases on GitHub. |
+| `app/.../UpdateSite.java` | GitHub project links. `UpdateCheck.java` and `StandaloneUpdate.java` gate upgrades. |
 | `app/.../BackgroundService.java` | The running notification has a Stop button (`StopRuntime.java`): it ends iOS, the lazy store and the app. |
 
 ## The app's own screens

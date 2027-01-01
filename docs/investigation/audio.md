@@ -6,9 +6,20 @@
 
 ## Standalone 0.3.17 · 2930386
 
-December 30 long capture, 592 re-primes and 1,109 AudioTrack underruns. All 525 targeted writer samples returned status 3 (stale, reused or changed identity). Partitions overwrote older records. The counters cannot establish when individual audible glitches coincided with frame gaps. [Archived run](https://github.com/wenli767/IpaEngine/blob/6159406f09f2972d6c707d0d1a1d42a960c5451a/PENDING.md).
+December 30 long capture, 592 re-primes and 1,109 AudioTrack underruns. All 525 targeted writer samples returned legacy status 3. The sampler also uses this code when the initial process or task stat read fails. Stale identity alone is unproven. Partitions overwrote older records. The counters cannot establish when individual audible glitches coincided with frame gaps. [Archived run](https://github.com/wenli767/IpaEngine/blob/6159406f09f2972d6c707d0d1a1d42a960c5451a/PENDING.md).
 
 December 31 owner report, normal Android mixer via internal `audio-effects=true`, removing the low-latency flag. Perhaps slightly better, no meaningful improvement. Activation and rollback were not independently read back. No Hardware or System audio effects control in the [standalone settings](../s20-adb-performance-experiments.md#standalone-v0317-settings-inventory-2026-12-31). Do not infer the current mixer state.
+
+## Standalone short boots
+
+January 1 offline replay of two private December 30 S20 Share Logs exports, version 0.3.17, standalone019, schema 3. Logging was selected and attached. The exports identify version and package but do not attest a source digest. No Playable markers. Do not pool these with the long recording.
+
+| Export time | Boot | Event 122 success / target unavailable / legacy status 3 | Event 97 counter samples |
+| --- | --- | --- | --- |
+| 21:11:07 | 29622373895937 | 30 / 22 / 0 | 28 |
+| 21:30:20 | 30792679841376 | 19 / 13 / 4 | 22 |
+
+Neither retained a positive AudioTrack underrun delta event. These are boot-inclusive recordings. Neither proves uninterrupted audio or an in-game scheduling cause. Count event 122 rows once per boot, even after writer re-enrollment. [Reporter](https://github.com/wenli767/IpaEngine/blob/679482f11632f5a99fc4f22942f3cd752adbd3c8/tools/performance/report.py) · [Frame intervals](graphics.md#standalone-and-hardware-acceleration) · [QoS check](scheduling-ipc.md#s20-adb-tests).
 
 ## Writer and playback
 

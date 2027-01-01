@@ -66,6 +66,8 @@ Inventory verifies the matching APK, not a live S20 UI dump. Current selections 
 
 ## CPU scheduling follow-up (2026-12-31)
 
+[January 1 saved-log check](investigation/scheduling-ipc.md#s20-adb-tests) was inconclusive. Select the intended S20 with `adb -s "$SERIAL"` when multiple devices are listed.
+
 [Experiment status and limits](investigation/scheduling-ipc.md#s20-adb-tests) · [Normal mixer result](investigation/audio.md). For `--no-qos-nice`, source `2930386` parses the argument in `overlay/kernel/main.cpp` and gates `threads::g_nice_usable` in `overlay/kernel/threads.cpp`. Read the active boot log and argument file first.
 
 ```sh

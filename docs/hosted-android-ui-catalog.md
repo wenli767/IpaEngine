@@ -31,7 +31,7 @@ Those images belong to the run's evidence artifact (currently retained for 7 day
 
 ## Read-only exploration on subsequent runs
 
-The [ARM64 test harness](../tools/ci/ipaengine-native-arm64-game.sh) now records a separate `ui-catalog.md` **inside each run's evidence artifact**, listing only actually captured screens, their screenshot/XML pairs, visible labels, state flags and observed navigation paths.
+The [ARM64 test harness](https://github.com/wenli767/IpaEngine/blob/4231a12916f858ca10641adb7155cc5099fb8a0a/tools/ci/ipaengine-native-arm64-game.sh) now records a separate `ui-catalog.md` **inside each run's evidence artifact**, listing only actually captured screens, their screenshot/XML pairs, visible labels, state flags and observed navigation paths.
 
 It starts from Home, uses Android's accessibility/UI hierarchy for known labels, and attempts to photograph these paths **without selecting or changing options**:
 
@@ -56,4 +56,4 @@ If a control cannot be located, the harness records that failure and retains a s
 3. Record **observed** settings/options here with a dated run link. Keep source-only expectations explicitly unverified. Do not add guessed screen states or maintain a second catalogue elsewhere.
 4. Revisit the catalogue when the installed IPAEngine version or screen layout changes; the raw evidence artifact may expire.
 
-[Hosted testing architecture and operation](github-hosted-android-testing.md) · [Workflow](../.github/workflows/arm64-staging-syntax.yml)
+[Hosted testing architecture and operation](github-hosted-android-testing.md) · [Workflow](https://github.com/wenli767/IpaEngine/blob/4231a12916f858ca10641adb7155cc5099fb8a0a/.github/workflows/arm64-staging-syntax.yml)

@@ -10,11 +10,13 @@ overlay/           IpaEngine's files, at the paths they have in iDroid
 tools/             building, making a slim iOS, measuring
 docs/              these documents
 overlay.lock       the iDroid files overlay/ replaces, and the version each was made from
-.github/           the workflows: building pull requests and releases, and updating release notes
+.github/           host checks, APK verification and legacy release notes
 ```
 
 Not tracked: `artifacts/` (prebuilt parts of iDroid's APK), `prebuilt/`, `out/` (the build),
 `local.properties` (the signing key's settings), and everything of Apple's.
+
+Start with [the current control](../PENDING.md) and [investigation routes](investigation/INDEX.md). The standalone overlay includes `jit_pauth.h`, `threads.cpp`, `PerformanceCapture.java`, `WriterIdentity.java` and the GPU host patches. [Offline reports](investigation/scheduling-ipc.md#log-export-by-build) live under `tools/performance/`.
 
 ## The parts at run time
 
@@ -59,7 +61,7 @@ Java files are in `src/dev/idroid/panel/`. "Override" is a changed copy of an iD
 | `Device.java`, `PhoneDisplay.java`, `PanelView.java` (overrides) | iOS's screen size and picture |
 | `Setup.java` (override) | The phone's requirements |
 | `SocketInput.java`; `BatteryLink.java`, `CameraLink.java`, `VideoDecoderLink.java` (overrides) | Links between Android and iOS |
-| `UpdateSite.java` (override) | Where new releases are looked for |
+| `UpdateSite.java` (override) | Project links. `UpdateCheck.java` and `StandaloneUpdate.java` read [the promoted channel](../channels/standalone019.properties) |
 
 `res/` has the icons (the launcher's are overrides), the colors and the text
 (`values/strings-ipa.xml`, and Arabic in `values-ar/`). `AndroidManifest.xml` and `res/xml/shortcuts.xml` are overrides.
@@ -149,7 +151,7 @@ The recipes in `slim/recipes/`:
 | `ipa-board.md` | The system app in SpringBoard's place |
 | `lse.md` | Older processors (Armv8.0): iOS's atomic and half-precision instructions in software |
 | `fast-launch.md` | The plan for faster starts, and what is done of it |
-| `releases/` | Each release's notes, which GitHub publishes with it |
+| `releases/` | Historical release notes |
 | `images/` | The logo and the README's screenshots |
 
 ## Where to change what

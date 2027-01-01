@@ -2,14 +2,18 @@
 
 <img src="docs/images/logo.svg" width="128" alt="IpaEngine logo">
 
-# IpaEngine
+# IPAEngine · standalone fork
 
 **Run iOS apps on Android. One tap, one app, about 1.2 GB.**
 
 Import an `.ipa`, tap it, and it opens like any Android app.<br>
 **No full iOS. No emulator. No app farm. No TestFlight.** Just the parts of iOS your app uses, running natively on your own phone.
 
-### [Download the APK](https://github.com/Ma7moud3ly/IpaEngine/releases/latest)
+### [Standalone 0.3.17 APK · S20 reference build](https://github.com/wenli767/IpaEngine/releases/download/standalone-v0.3.17-103242/IPAEngine-0.3.17-Standalone.apk)
+
+[Current status](PENDING.md) · [Investigation index](docs/investigation/INDEX.md) · [Upstream](https://github.com/Ma7moud3ly/IpaEngine)
+
+The reference APK uses `dev.wenli767.ipaengine.standalone019`, code 103242. If already installed, keep it and its data. Ignore its legacy updater prompt for the experimental package. Development on `main` starts from this build. Changes in source do not change installed APKs.
 
 [How to install](#install)
 
@@ -44,7 +48,7 @@ Import an `.ipa`, tap it, and it opens like any Android app.<br>
 
 ## Install
 
-1. Download the APK from [Releases](https://github.com/Ma7moud3ly/IpaEngine/releases/latest) on your Android phone and open it.
+1. Download the APK from [the standalone testing release](https://github.com/wenli767/IpaEngine/releases/tag/standalone-v0.3.17-103242) on your Android phone and open it.
 2. Open IpaEngine and tap **Download iOS**. It gets 1.5 GB from Apple's server, so use Wi-Fi. You do this once.
 3. Tap **Import IPA**, pick your `.ipa`, and tap the app to open it.
 
@@ -171,7 +175,7 @@ The design notes behind each step are in [docs/lazy-store.md](docs/lazy-store.md
 - iOS and its keyboard are in English only. Your app keeps its own languages.
 - Not tested yet: taking a picture with the camera, a GPS position, in-app purchases, and phones with 4 GB of RAM.
 
-Found another one? [Open an issue](https://github.com/Ma7moud3ly/IpaEngine/issues).
+Found another one? [Open an issue](https://github.com/wenli767/IpaEngine/issues).
 
 ## Structure
 
@@ -192,15 +196,17 @@ Every file is described in [docs/structure.md](docs/structure.md).
 
 ## Building
 
+Local builds below use a separate package and data directory. See [release verification](docs/overlay.md#publishing-a-release) for standalone signing.
+
 In Git Bash, with Docker:
 
 ```
-git clone https://github.com/Ma7moud3ly/IpaEngine.git
+git clone https://github.com/wenli767/IpaEngine.git
 cd IpaEngine
 git submodule update --init
 docker build -t ipa-apk-builder tools/apk-builder
 sh tools/overlay/prebuilt.sh path/to/iDroid-v0.11.0.apk
-sh tools/overlay/build.sh
+APP_ID=dev.wenli767.ipaengine.local APP_NAME="IPAEngine Local" sh tools/overlay/build.sh
 ```
 
 `prebuilt.sh` takes the Mac-built and GPU parts from the APK of the pinned iDroid release, which you download from
