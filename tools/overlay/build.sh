@@ -37,11 +37,8 @@ OUT=${OUT:-$ROOT/out}
 export OUT
 sh "$ROOT/tools/overlay/stage.sh"
 sh "$ROOT/tools/overlay/build-gpu-host.sh" "$OUT/tree"
-APP_ID=${APP_ID:-ma7moud3ly.ipaengine}
-# The version: this repository's last tag ("v0.1.0" makes 0.1.0; 0.0 without one), with what
-# came after it. The update check (UpdateCheck.compare) reads the numbers before the first
-# "-", and whether a word follows it ("0.3.0-rc1", a test version). The code is the
-# number of this repository's commits, which only grows.
+APP_ID=${APP_ID:-dev.wenli767.ipaengine.local}
+# CI supplies the standalone name and code. Local builds use Git identity.
 VERSION_CODE=${VERSION_CODE:-$(git -C "$ROOT" rev-list --count HEAD)}
 if [ -z "$VERSION_NAME" ]; then
   VERSION_NAME=$(git -C "$ROOT" describe --tags --match 'v[0-9]*' --dirty 2>/dev/null | sed 's/^v//')

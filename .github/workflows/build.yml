@@ -8,6 +8,9 @@ on:
     paths-ignore: ['**/*.md', 'docs/**']
   workflow_call:
     inputs:
+      profile:
+        type: string
+        default: standalone
       compile:
         type: boolean
         default: false
@@ -31,6 +34,8 @@ env:
 
 jobs:
   test:
+    env:
+      PROFILE: ${{ inputs.profile || 'standalone' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -42,9 +47,24 @@ jobs:
         with:
           go-version: 1.26.0
           cache: false
+      - name: Identify source profile
+        run: |
+          set -eu
+          case "$PROFILE" in
+            standalone) ;;
+            keyboard)
+              echo 'APP_NAME=IPAEngine 0.3.17.1' >> "$GITHUB_ENV"
+              ;;
+            recovery)
+              echo 'APP_ID=dev.wenli767.ipaengine.experimental' >> "$GITHUB_ENV"
+              echo 'APP_NAME=IPAEngine 0.3.30' >> "$GITHUB_ENV"
+              ;;
+            *) exit 1 ;;
+          esac
       - name: Stage (iDroid with the overlay)
         run: sh tools/overlay/stage.sh
       - name: GPU block release safety and synchronous control
+        if: env.PROFILE != 'recovery'
         run: python3 out/tree/tests/host/test_gpu_block_return.py
       - name: Check bounded performance ring and report attribution
         run: |
@@ -55,18 +75,28 @@ jobs:
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Ioverlay/kernel \
             tools/performance/diagnostic-test.cpp -o "$RUNNER_TEMP/diagnostic-test"
           "$RUNNER_TEMP/diagnostic-test"
-          (cd tools/performance && python3 -m unittest report_test assessment_test standalone_test test_ipa_capture)
-          python3 tools/ci/verify-standalone.py
+          case "$PROFILE" in
+            standalone)
+              (cd tools/performance && python3 -m unittest report_test assessment_test standalone_test test_ipa_capture)
+              python3 tools/ci/verify-standalone.py ;;
+            keyboard) python3 tools/performance/report_test.py ;;
+            recovery)
+              (cd tools/performance && python3 -m unittest report_test assessment_test test_ipa_capture)
+              g++ -O2 -std=c++20 -Wall -Wextra -Werror -Iout/tree/kernel tools/performance/cache-map-test.cpp -o "$RUNNER_TEMP/cache-map"
+              "$RUNNER_TEMP/cache-map" ;;
+          esac
       - name: Verify JIT alias provenance and atomic branch replacement
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror -pthread -Iout/tree/kernel \
             tools/performance/jit-pauth-test.cpp -o "$RUNNER_TEMP/jit-pauth"
           "$RUNNER_TEMP/jit-pauth"
       - name: Verify guest-app and compositor requested scheduling policies
+        if: env.PROFILE != 'recovery'
         run: |
           g++ -O2 -std=c++20 -Wall -Wextra -Werror out/tree/tests/host/qosnicetest.cpp -o "$RUNNER_TEMP/qos-nice"
           "$RUNNER_TEMP/qos-nice"
       - name: Check preload ranges against the firmware index
+        if: env.PROFILE != 'recovery'
         run: python3 tools/overlay/check-preload.py out/tree/app/ios
       - name: fwprep's tests
         working-directory: out/tree/tools/fwprep
@@ -77,19 +107,22 @@ jobs:
         working-directory: tools/slim
         run: go test ./...
       - name: Check number pad packets, trace bounds and updater
+        if: env.PROFILE != 'recovery'
         run: |
           set -euo pipefail
           P=out/tree/app/src/dev/idroid/panel
           grep -Fq 'REPO = "wenli767/IpaEngine"' "$P/UpdateSite.java"
           javac --release 8 -d "$RUNNER_TEMP" "$P/PadKeys.java" tools/keyboard/PadKeysTest.java
           java -cp "$RUNNER_TEMP" dev.idroid.panel.PadKeysTest
-          javac --release 8 -d "$RUNNER_TEMP" "$P/UpdateSite.java" "$P/StandaloneUpdate.java" "$P/WriterIdentity.java" tools/keyboard/StandaloneTest.java
-          java -ea -cp "$RUNNER_TEMP" dev.idroid.panel.StandaloneTest channels/standalone019.properties
+          if [ "$PROFILE" = standalone ]; then
+            javac --release 8 -d "$RUNNER_TEMP" "$P/UpdateSite.java" "$P/StandaloneUpdate.java" "$P/WriterIdentity.java" tools/keyboard/StandaloneTest.java
+            java -ea -cp "$RUNNER_TEMP" dev.idroid.panel.StandaloneTest channels/standalone019.properties
+          fi
           g++ -std=c++20 -Ioverlay/kernel overlay/kernel/timeline.cpp tools/keyboard/trace-test.cpp -o "$RUNNER_TEMP/trace-test"
           "$RUNNER_TEMP/trace-test"
 
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.compile
+    if: (inputs.profile || 'standalone') == 'standalone' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.compile)
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60

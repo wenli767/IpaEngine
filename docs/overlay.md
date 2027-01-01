@@ -49,10 +49,10 @@ Steps:
 1. `check.sh` refuses overrides made from another iDroid version than the pinned one.
 2. `stage.sh` writes `out/tree`: the pinned iDroid, `overlay/` over it, then `artifacts/`
    in its `build/`. It then names the app:
-   - `APP_ID` (default `ma7moud3ly.ipaengine`) is the installed package. It is also used
+   - `APP_ID` (default `dev.wenli767.ipaengine.local`) is the installed package. It is also used
      for authorities, intent actions, the GPU socket, the shortcuts' target and `run-as`
      in the device scripts.
-   - `APP_NAME` (default `IpaEngine`) is the launcher's label and the app's name in its
+   - `APP_NAME` (default `IPAEngine Local`) is the launcher's label and the app's name in its
      text, in every language. The iOS helpers keep their names (iDroid Assistant, iDroid
      Clip).
    - The Java classes keep iDroid's package, `dev.idroid.panel`.
@@ -84,7 +84,7 @@ debug key to yours means uninstalling once, and that deletes the app's data (iOS
 
 ## Publishing a release
 
-[Standalone CI](../.github/workflows/build.yml) validates the pinned overlay, media service, JIT, logging, keyboard, update channel and Android packaging. Source pushes on main and new work branches run the host suite. Code pull requests and manual runs compile a disposable APK by default. Only an explicit signed dispatch from main can use `TEST_SIGNING_BUNDLE`. A signed artifact is still a candidate.
+[Standalone CI](../.github/workflows/build.yml) validates the pinned overlay, media service, JIT, logging, keyboard, update channel and Android packaging. Source pushes on main and new work branches run the host suite. Code pull requests and manual runs compile a disposable APK by default. The keyboard and recovery branches call the same host tests with their own profiles on source pushes. Their legacy signing workflows stay isolated. Only an explicit signed dispatch from main can use `TEST_SIGNING_BUNDLE`. A signed artifact is still a candidate.
 
 1. Choose a version code higher than all standalone installs, including the keyboard candidate 103243. Check the [promoted channel](../channels/standalone019.properties), historical packages and certificate first.
 2. Verify the exact APK package, version, signer, updater route, assets, digest and upgrade path. Keep other package families separate. Record device acceptance separately.

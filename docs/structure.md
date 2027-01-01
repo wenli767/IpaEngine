@@ -18,6 +18,8 @@ Not tracked: `artifacts/` (prebuilt parts of iDroid's APK), `prebuilt/`, `out/` 
 
 Start with [the current control](../PENDING.md) and [investigation routes](investigation/INDEX.md). The standalone overlay includes `jit_pauth.h`, `threads.cpp`, `PerformanceCapture.java`, `WriterIdentity.java` and the GPU host patches. [Offline reports](investigation/scheduling-ipc.md#log-export-by-build) live under `tools/performance/`.
 
+[Build profiles](overlay.md#publishing-a-release) separate offline checks from signing. Local builds default to `dev.wenli767.ipaengine.local`.
+
 ## The parts at run time
 
 | Part | Runs in | Made from |
