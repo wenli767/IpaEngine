@@ -1,0 +1,30 @@
+name: Close temporary stabilization branches
+on:
+  push:
+    branches: [work/preserve-standalone-103242]
+    paths: ['.github/workflows/finish-stabilization.yml']
+permissions:
+  contents: write
+jobs:
+  finish:
+    if: github.repository == 'wenli767/IpaEngine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify integrated source and archive maintenance history
+        run: |
+          set -euo pipefail
+          source=52e0ebfdb0f6831573e6ee9a61df8edfeb992add
+          test "$(git rev-parse refs/remotes/origin/main)" = "$source"
+          test "$(git rev-parse refs/remotes/origin/work/standalone-stabilization)" = "$source"
+          test "$(git rev-parse refs/remotes/origin/work/preserve-standalone-103242)" = "$GITHUB_SHA"
+          tag=refs/tags/archive/work/preserve-standalone-103242
+          git push origin "$GITHUB_SHA:$tag"
+          test "$(git ls-remote origin "$tag" | cut -f1)" = "$GITHUB_SHA"
+          git push --atomic origin \
+            --force-with-lease="refs/heads/work/standalone-stabilization:$source" \
+            --force-with-lease="refs/heads/work/preserve-standalone-103242:$GITHUB_SHA" \
+            :refs/heads/work/standalone-stabilization :refs/heads/work/preserve-standalone-103242
